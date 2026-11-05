@@ -517,6 +517,9 @@ def speed_checks():
     net._fast.add(site)
     net.configure(speed="careful")
     check(net._rhythm(site_url, True)[0] == 1.0, "careful keeps what a quiet forum has earned")
+    net.configure(speed="careful", tune={"files": 3.0})
+    check(net._rhythm(site_url, True)[0] == 3.0, "a files slider the user moved rules a quiet forum too")
+    net.configure(speed="careful", tune={})
     net._fast.clear()
 
     saved, jitter, pace = copy.deepcopy(net.PROFILES), net.JITTER, net.LOGIN_PACE           # the lanes in time: seconds shrunk tenfold, the ratios are the point
@@ -1040,7 +1043,7 @@ def tune_checks():
     client.put("/api/speed", json={"reset": "limits"})
     client.put("/api/settings", json={"speed": "normal"})
     net._state["unfriendly"], net._state["paused"], net._state["spent"] = {}, {}, {}
-    state = client.get("/api/state").get_json()["speed"]
+    state = client.get("/api/state?speed=full").get_json()["speed"]
     names = {k["key"] for k in state["knobs"]}
     want = {"parallel", "per_host", "login_files", "pause", "pace", "files", "every", "rest", "gap_min", "gap_max", "look", "preview_n", "browse_n",
             "limit_pixiv", "limit_patreon", "limit_x", "limit_pixivfanbox", "limit_fantia", "limit_poipiku", "limit_instagram", "limit_other"}
@@ -1073,10 +1076,20 @@ def tune_checks():
 
     client.put("/api/speed", json={"reset": "sliders"})
     check(set(net.tuning()) == {"limit_x"} and net.profile() is net.PROFILES["normal"], "reset takes the sliders back to the level and keeps the limits", net.tuning())
-    got = client.put("/api/speed", json={"tune": {"parallel": 999, "pace": 99, "per_host": 24, "pause": 0.1, "files": "soon"}}).get_json()["speed"]["values"]
+    got = client.put("/api/speed", json={"tune": {"parallel": 999, "pace": 99, "per_host": 24, "pause": 0.1}}).get_json()["speed"]["values"]
     client.put("/api/speed", json={"tune": {"pace": None}})
-    check(got["parallel"] == 64 and got["pace"] == 10 and got["per_host"] == 24 and "pause" not in net.tuning() and "files" not in net.tuning(),
-          "a value is clamped into its range; one that equals the level's, or is no number, is no change", (got, net.tuning()))
+    check(got["parallel"] == 64 and got["pace"] == 10 and got["per_host"] == 24 and "pause" not in net.tuning(),
+          "a value is clamped into its range; one that equals the level's is no change", (got, net.tuning()))
+    before = net.tuning()
+    check(client.put("/api/speed", json={"tune": {"files": "soon"}}).status_code == 400 and net.tuning() == before, "a value that is no number is refused and changes nothing")
+    guards_before = net.stored_guards()
+    check(client.put("/api/speed", json={"guards": {"rests": "rests" not in guards_before}, "tune": {"files": "soon"}}).status_code == 400
+          and net.stored_guards() == guards_before, "a refused call writes nothing, not even the guards it carried")
+    brief = client.get("/api/state").get_json()["speed"]
+    check("knobs" not in brief and "guards" in brief and "values" in brief, "/api/state leaves the fixed slider tables out unless asked for them", sorted(brief))
+    client.put("/api/speed", json={"tune": {"gap_min": 20, "gap_max": 5}})
+    check(net.profile()["gap"] == (20, 20) and net.tuning().get("gap_max") == 20, "a gap's end below its start is raised where the page sees it", net.tuning())
+    client.put("/api/speed", json={"tune": {"gap_min": None, "gap_max": None}})
     check(client.put("/api/speed", json={"tune": {"nonsense": 1}}).status_code == 400 and client.put("/api/speed", json={"tune": [1]}).status_code == 400,
           "an unknown slider and a wrong shape are refused")
     client.put("/api/speed", json={"tune": {"parallel": None}})
@@ -1135,7 +1148,7 @@ def settings_checks():
     check(client.put("/api/settings", json={"parallel": "8"}).status_code == 400, "the old keys are gone")
     check(client.put("/api/settings", json={"show_days": "1"}).status_code == 400 and "show_days" not in client.get("/api/settings").get_json()["settings"],
           "Show days is gone: By date always draws the days")
-    state = client.get("/api/state").get_json()
+    state = client.get("/api/state?speed=full").get_json()
     check(bool(state.get("speed", {}).get("knobs")) and state["settings"]["speed"] == "careful", "/api/state carries them for the page")
     client.put("/api/settings", json={"speed": "normal"})
 
