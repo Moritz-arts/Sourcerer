@@ -1403,12 +1403,18 @@ document.addEventListener("error", function (e) {
 }, true);
 
 // ---- Show days (Settings > Appearance): a line between the groups of posts made Today, Yesterday, 2 days ago ... ----------------------
-// The gallery already hands its posts out newest first, so this only draws: no sorting, no request. A post with no date (PoiPiku's, some forums') has no
-// group of its own and stays in the one before it; a gallery with no dates at all has no lines. Tiles of a site that is switched off do not count.
-function dayLabel(posted) {
-  if (!posted) return "";
+// The server hands the posts out newest first, but not strictly: All artists lets a slow source (X, a forum) come with a later page, whose newest posts would stand
+// below older ones and bring "Today" back after "1 week ago". So with the setting on the tiles are put in order of their date here (galOrder: the DOM only -- no
+// request, and the items keep their numbers), then the lines are drawn. A post with no date (PoiPiku's, some forums') has no group of its own and stays with the one
+// before it; a gallery with no dates at all has no lines. Tiles of a site that is switched off do not count for a line.
+function postedDate(posted) {
+  if (!posted) return null;
   var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(posted), at = m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(posted);       // (a bare date is that day here, not in UTC)
-  if (isNaN(at.getTime())) return "";
+  return isNaN(at.getTime()) ? null : at;
+}
+function dayLabel(posted) {
+  var at = postedDate(posted);
+  if (!at) return "";
   var now = new Date(), d = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(at.getFullYear(), at.getMonth(), at.getDate())) / 864e5);
   function ago(n, one, many) { return n === 1 ? "1 " + one + " ago" : n + " " + many + " ago"; }
   if (d <= 0) return "Today";
@@ -1419,10 +1425,39 @@ function dayLabel(posted) {
   if (d < 365) return ago(Math.min(11, Math.floor(d / 30)), "month", "months");
   return ago(Math.floor(d / 365), "year", "years");
 }
+// The tiles newest first (stable: tiles of one time keep their places; an undated one takes the time of the one before it). Only the tiles from the first
+// one out of place are moved, so a page that adds to the end leaves the rest alone.
+function galOrder(grid, byNumber) {
+  var tiles = Array.prototype.slice.call(grid.children).filter(function (t) { return !t.classList.contains("gal-day"); });
+  var time = Infinity, keyed = tiles.map(function (t, n) {
+    var it = G.items[+t.dataset.i], at = it && postedDate(it.posted);
+    if (at) time = at.getTime();
+    return { t: t, k: byNumber ? -(+t.dataset.i) : time, n: n };
+  });
+  keyed.sort(function (a, b) { return (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
+  var from = 0;
+  while (from < tiles.length && keyed[from].t === tiles[from]) from++;
+  for (var n = from; n < keyed.length; n++) grid.appendChild(keyed[n].t);
+}
+// The tile after or before this one as the grid shows them (the viewer steps on in that order), -1 at the end.
+function galNeighbour(i, by) {
+  if (S.settings.show_days !== "1") {
+    do { i += by; } while (G.items[i] && G.hidden[G.items[i].source]);
+    return G.items[i] ? i : -1;
+  }
+  var t = $("gal-grid").querySelector('.gal-tile[data-i="' + i + '"]');
+  while (t) {
+    t = by > 0 ? t.nextElementSibling : t.previousElementSibling;
+    if (t && t.classList.contains("gal-tile") && !t.classList.contains("hidden")) return +t.dataset.i;
+  }
+  return -1;
+}
 function galDays() {
   var grid = $("gal-grid");
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
-  if (!G || S.settings.show_days !== "1") return;
+  if (!G) return;
+  if (S.settings.show_days !== "1") return void galOrder(grid, true);          // (off again: the tiles go back to the order the server gave)
+  galOrder(grid);
   var last = "";
   Array.prototype.slice.call(grid.children).forEach(function (t) {
     if (t.classList.contains("hidden")) return;
@@ -1623,9 +1658,8 @@ function galDlState(it) {
 var galPre = [];
 function galPrefetch(i) {
   galPre = [];                                    // held until the next call so the browser does not drop them
-  for (var n = i + 1, left = 2; G && G.items[n] && left; n++) {
+  for (var n = galNeighbour(i, 1), left = 2; G && n >= 0 && left; n = galNeighbour(n, 1)) {
     var it = G.items[n];
-    if (G.hidden[it.source]) continue;            // step() skips those too
     left--;
     if (it.video || !it.large) continue;
     var im = new Image();
@@ -1637,9 +1671,8 @@ function galPrefetch(i) {
 
 function step(by) {
   if (!G) return;
-  var i = G.view;
-  do { i += by; } while (G.items[i] && G.hidden[G.items[i].source]);
-  if (G.items[i]) viewItem(i);
+  var i = galNeighbour(G.view, by);
+  if (i >= 0) viewItem(i);
 }
 
 function closeView() {
