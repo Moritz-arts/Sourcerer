@@ -33,6 +33,8 @@ FIELDS = {"url": "{_url!j}", "post": "{id!j}", "num": "{num!j}", "file": "{fileI
           "cover": "{isCoverImage!j}", "title": "{title!j}", "w": "{width!j}", "h": "{height!j}",
           "locked": "{isRestricted!j}", "fee": "{feeRequired!j}"}      # (a post the account may not read comes with its cover only: said, not silent)
 _told = set()             # (creator, posts) said in the activity log, once per run
+_SKIP = re.compile(r"Skipping post (\d+) \((.*)\)\s*$")       # gallery-dl's word when it cannot read a post's body
+SKIP_LIMIT = 3            # posts it could not read before the walk is given up (the site is refusing, not one post gone)
 
 
 def _creator(url):
@@ -155,7 +157,13 @@ def pages(url):
         raise LoginRequired("pixivFanbox shows its posts only to a logged-in account")
     creator = _creator(url)
     net._stopped(HOME)
-    listing = _gdl.items(normalize(url), "fanbox", _options(), FIELDS, site=HOME)       # (its requests count against the day's budget)
+    skipped = {}                             # post -> why gallery-dl could not read it
+    def warn(line):
+        hit = _SKIP.search(line)
+        if hit:
+            skipped[hit.group(1)] = hit.group(2)
+        return False                         # (the line is logged as ever)
+    listing = _gdl.items(normalize(url), "fanbox", _options(), FIELDS, site=HOME, warn=warn)       # (its requests count against the day's budget)
     posts, files, locked = set(), 0, {}      # what this walk read: posts with a file, files, posts that came with a cover only (post -> fee)
     try:
         while True:
@@ -163,7 +171,7 @@ def pages(url):
             try:
                 batch = _run(next, listing)
             except StopIteration:
-                return
+                break
             for f in batch:
                 if f.get("cover") and f.get("locked") and f.get("post"):
                     locked[f["post"]] = f.get("fee") or 0
@@ -177,14 +185,35 @@ def pages(url):
                          headers=HEADERS, large=f["url"], width=f.get("w") or 0, height=f.get("h") or 0,
                          preview_headers=HEADERS, **kinds.typed(f.get("ext")))        # (a clip, a sound or a plain attachment is no picture)
                    for f in found]
+            if len(skipped) >= SKIP_LIMIT:
+                break                          # the site is refusing the posts: asking on only spends the day's requests
     finally:
-        _say(url, creator, posts, files, {p: fee for p, fee in locked.items() if p not in posts})
+        listing.close()
+        _say(url, creator, posts, files, {p: fee for p, fee in locked.items() if p not in posts}, skipped)
+    if skipped and (len(skipped) >= SKIP_LIMIT or not posts):
+        _unread(skipped)
 
 
-def _say(url, creator, posts, files, locked):
+def _unread(skipped):
+    """gallery-dl asks every post for its body; when that fails it says "Skipping post" and goes on with the post's COVER only, which `pages` leaves
+    out -- so a creator whose posts the site refused looked empty, with no error, and the source was counted as read to its end. A walk that lost
+    SKIP_LIMIT posts (or every post) fails now, with the site's words: rate limit rests the site, a refused login asks for a new one."""
+    from . import LoginRequired
+    why = next(iter(skipped.values()))
+    low = " ".join(skipped.values()).lower()
+    if "429" in low or "rate limit" in low or "too many" in low:
+        net.pause(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down")
+        raise net.SlowDown("pixivFanbox asked Sourcerer to slow down; it rests for a while")
+    if "401" in low or "403" in low:
+        raise LoginRequired("pixivFanbox refused the posts (%s): log in again" % why[:120])
+    raise RuntimeError("pixivFanbox could not read %d posts (%s); they are tried again at the next look" % (len(skipped), why[:160]))
+
+
+def _say(url, creator, posts, files, locked, skipped=None):
     """What a walk found, in the log -- 'my Fanbox shows only what pixiv has' must be answerable: a post only a supporter may read comes with its cover and
     nothing else (gallery-dl says it at debug level), so such posts are counted and told once per run, with the plan they need."""
-    log.info("pixivFanbox %s: %d files of %d posts%s", creator, files, len(posts), "; %d posts need a plan this account does not have" % len(locked) if locked else "")
+    log.info("pixivFanbox %s: %d files of %d posts%s%s", creator, files, len(posts), "; %d posts need a plan this account does not have" % len(locked) if locked else "",
+             "; %d posts could not be read" % len(skipped) if skipped else "")
     if locked and (creator, len(locked)) not in _told:
         _told.add((creator, len(locked)))
         fee = min((int(f) for f in locked.values() if str(f).isdigit() and int(f) > 0), default=0)
