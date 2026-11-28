@@ -1187,10 +1187,10 @@ def get_json(url, params=None, headers=None):
         return _get(url, params, headers=headers).json()
 
 
-def post_read(url, json=None, headers=None):
-    """A POST that only reads (Misskey's whole API is one): the site's ordinary lane, retried like a GET."""
+def post_read(url, json=None, headers=None, data=None):
+    """A POST that only reads (Misskey's whole API is one, PoiPiku's links of a post another): the site's ordinary lane, retried like a GET."""
     with _Polite(url, _carries_login(url, headers)):
-        return _get(url, headers=headers, method="POST", json=json, tries=RETRIES).json()
+        return _get(url, headers=headers, method="POST", json=json, data=data, tries=RETRIES).json()
 
 
 def get_json_next(url, params=None, headers=None):
