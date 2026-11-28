@@ -28,7 +28,7 @@ import webbrowser
 
 from werkzeug.serving import make_server
 
-from . import config, db, follows, net, server, sync
+from . import avatars, config, db, follows, net, server, sync
 
 log = logging.getLogger("sourcerer")
 RUNNING = config.USERDATA / "running.json"
@@ -302,6 +302,7 @@ def main(argv=None):
             return 0
     _logging()
     db.init()
+    avatars.prune()                         # (kept profile pictures of cards that are gone)
     shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)    # an update that never got installed
     # Up to v0.5 the cards' pictures were copied into Userdata/Thumbs; they are
     # made in memory now, and the copies are only clutter.

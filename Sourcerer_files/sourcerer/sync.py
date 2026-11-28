@@ -41,7 +41,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from . import accounts, config, db, imaging, net, snapshots, sources
+from . import accounts, avatars, config, db, imaging, net, snapshots, sources
 
 log = logging.getLogger(__name__)
 
@@ -744,6 +744,7 @@ def merge(into_id, other_id, auto=False):
             if x != into_id:
                 con.execute("INSERT OR IGNORE INTO apart (a, b) VALUES (?, ?)", (min(x, into_id), max(x, into_id)))
         con.execute("DELETE FROM artists WHERE id = ?", (other_id,))
+    avatars.path(other_id).unlink(missing_ok=True)          # (the card that goes takes its kept profile picture with it)
     if not auto:
         event("info", "%s is part of %s now" % (b["name"], a["name"]))
     return moved
@@ -918,7 +919,11 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             _speed.clear()
     if not scanning:             # (a scan of hundreds of cards would fill the log with "Checking" and ask every profile again)
         event("start", "Checking %d %s" % (len(srcs), "source" if len(srcs) == 1 else "sources"), artist)
-        refresh_avatar(artist_id)
+        if auto:
+            refresh_avatar(artist_id)
+        else:                        # a card asked for by name (Refresh, Download): its profile picture is looked for again now, and its kept file at the next view
+            refresh_avatar(artist_id, force=True)
+            avatars.stale(artist_id)
 
     todo, walked, logins, looked = [], {}, set(), set()
     gave_up = {r[0] for r in held if r[1] >= GIVE_UP}      # a look does not count what was given up on

@@ -20,7 +20,7 @@ import urllib.parse
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from . import accounts, config, db, follows, gallery, imaging, net, security, sources, sync, updater
+from . import accounts, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, updater
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
@@ -178,9 +178,14 @@ def _save(con, artist_id, data):
     """Keep the sources still listed (with their history), add new, drop the rest."""
     current = {r["url"]: r["id"] for r in con.execute(
         "SELECT id, url FROM sources WHERE artist_id = ?", (artist_id,))}
+    removed = False
     for url, sid in current.items():
         if url not in data["urls"]:
             con.execute("DELETE FROM sources WHERE id = ?", (sid,))
+            removed = True
+    if removed:                      # the kept profile picture may have been that account's: it goes, the next look takes one from what is left
+        con.execute("UPDATE artists SET avatar_url = NULL, avatar_headers = NULL, avatar_checked = NULL, avatar_for = NULL WHERE id = ?", (artist_id,))
+        avatars.path(artist_id).unlink(missing_ok=True)
     for url in data["urls"]:
         if url not in current:
             con.execute("INSERT INTO sources (artist_id, url, kind, alias) VALUES (?, ?, ?, ?)",
@@ -602,52 +607,77 @@ def delete_artist(artist_id):
                     "phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL",
                     (artist_id,))
         con.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
+    avatars.forget(artist_id)                    # (the kept profile picture goes with the card)
     return jsonify(ok=True)
 
 
-_avatars = collections.OrderedDict()     # (artist id, address) -> the 128 px JPEG: memory only, nothing is kept on disk
 _avatar_hosts = {}                       # host -> whether it is a public one (net.public_https), for the run
 _avatar_failed = {}                      # (artist id, address) -> when the site did not give it: not asked again for 10 minutes
+_avatar_busy = set()                     # (artist id, address) being looked for again in the background
+_avatar_gate = threading.Semaphore(3)    # ... at most three at once: a page of old ones must not become a burst
 _avatar_lock = threading.Lock()
-AVATARS_KEPT = 4000
+
+
+def _avatar_make(artist_id, url, headers):
+    """Fetch the picture from the address a site gave, make it 128 px and keep it (avatars.py)."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host not in _avatar_hosts:
+        _avatar_hosts[host] = net.public_https(url)          # an address a site handed out: never into this machine
+    if not _avatar_hosts[host]:
+        raise ValueError("not a public https address")
+    _ctype, raw = net.fetch_picture(url, headers=json.loads(headers) if headers else None, limit=6 << 20, allow_video=False)
+    data = imaging.avatar(io.BytesIO(raw))
+    avatars.store(artist_id, url, data)
+    return data
+
+
+def _avatar_again(artist_id, url, headers):
+    """A kept picture older than avatars.DAYS: shown as it is, looked for again in the background (once at a time per card; a failure
+    keeps the old file and waits ten minutes)."""
+    key = (artist_id, url)
+    with _avatar_lock:
+        if key in _avatar_busy or time.monotonic() - _avatar_failed.get(key, -1e9) < 600:
+            return
+        _avatar_busy.add(key)
+
+    def run():
+        try:
+            with _avatar_gate:
+                _avatar_make(artist_id, url, headers)
+        except Exception:
+            _avatar_failed[key] = time.monotonic()
+        finally:
+            with _avatar_lock:
+                _avatar_busy.discard(key)
+    _background(run)
 
 
 @app.get("/api/avatar/<int:artist_id>")
 def avatar(artist_id):
-    """The artist's profile picture, fetched from the address the site gave (artists.avatar_url) and made small in
-    memory. Sourcerer keeps no picture files: a restart asks the site again, for the cards that are looked at."""
+    """The artist's profile picture: the kept file when there is one (avatars.py; looked for again after avatars.DAYS days, in the
+    background), else fetched from the address the site gave (artists.avatar_url), made small and kept."""
     with db.connect() as con:
-        row = con.execute("SELECT avatar_url, avatar_headers FROM artists WHERE id = ?", (artist_id,)).fetchone()
+        row = con.execute("SELECT avatar_url, avatar_headers, avatar_for FROM artists WHERE id = ?", (artist_id,)).fetchone()
     url = row["avatar_url"] if row else None
     if not url:
         abort(404)
-    key = (artist_id, url)
-    with _avatar_lock:
-        data = _avatars.get(key)
-        if data is not None:
-            _avatars.move_to_end(key)
-    if data is None and time.monotonic() - _avatar_failed.get(key, -1e9) < 600:
-        abort(404)
-    if data is None:
-        host = urllib.parse.urlsplit(url).hostname or ""
-        if host not in _avatar_hosts:
-            _avatar_hosts[host] = net.public_https(url)      # an address a site handed out: never into this machine
-        if not _avatar_hosts[host]:
+    kept = avatars.read(artist_id, row["avatar_for"], url)
+    if kept:
+        data, age = kept
+        if age >= avatars.DAYS:
+            _avatar_again(artist_id, url, row["avatar_headers"])
+    else:
+        key = (artist_id, url)
+        if time.monotonic() - _avatar_failed.get(key, -1e9) < 600:
             abort(404)
         try:
-            _ctype, raw = net.fetch_picture(url, headers=json.loads(row["avatar_headers"]) if row["avatar_headers"] else None,
-                                            limit=6 << 20, allow_video=False)
-            data = imaging.avatar(io.BytesIO(raw))
+            data = _avatar_make(artist_id, url, row["avatar_headers"])
         except net.SlowDown:
             abort(503)                          # (the site rests: no line per card, and no ten minutes of "failed" -- the picture comes as soon as the rest ends)
         except Exception as e:
             log.info("profile picture of card %d: %s", artist_id, net.reason(e))
             _avatar_failed[key] = time.monotonic()
             abort(404)
-        with _avatar_lock:
-            _avatars[key] = data
-            while len(_avatars) > AVATARS_KEPT:
-                _avatars.popitem(last=False)
     resp = app.response_class(data, mimetype="image/jpeg")
     resp.cache_control.max_age = 86400          # the page asks with ?v=<when the address was looked for>
     return resp
