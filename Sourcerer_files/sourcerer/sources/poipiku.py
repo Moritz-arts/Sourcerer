@@ -201,6 +201,51 @@ def _lock_of(post):
         return _locks.setdefault(post, threading.Lock())
 
 
+def _cached(post, base):
+    """The link of the file `base` from what the site said of its post lately (until the first of them runs low), or None."""
+    got = _fresh.get(post)
+    if got and got[1] - time.time() > RENEW:
+        return next((u for u in got[0] if u.partition("?")[0] == base), None)
+
+
+def _ask(user, post, base):
+    """The post's links, asked of the site (ShowIllustDetailF.jsp, as gallery-dl's listing asks it) and kept; the link of the file `base`. Raises when the site gives none for it."""
+    page = "%s/%s/%s.html" % (HOME, user, post)
+    cookie = accounts.headers_for(HOME + "/").get("Cookie", "")
+    cookie = "; ".join(([cookie] if cookie else []) + ["%s=%s" % kv for kv in (("LANG", "en"), ("POIPIKU_CONTENTS_VIEW_MODE", "1")) if kv[0] + "=" not in cookie])  # (what gallery-dl's listing sends)
+    with net.guess():
+        data = net.post_read(HOME + "/f/ShowIllustDetailF.jsp", data={"ID": user, "TD": post, "AD": "-1", "PAS": password_of(page)},
+                             headers={"Accept": "application/json, text/javascript, */*; q=0.01", "X-Requested-With": "XMLHttpRequest",
+                                      "Origin": HOME, "Referer": page, "Cookie": cookie})
+    links = [u.replace("&amp;", "&") for u in _SRC.findall(data.get("html") or "")] if not data.get("error_code") else []
+    links = [u for u in links if _FILE.match(u)]
+    found = next((u for u in links if u.partition("?")[0] == base), None)
+    if not found:
+        raise RuntimeError("PoiPiku gave no new link for this file (the login ran out, or the post changed)")
+    runs = [e for e in map(_left, links) if e is not None]
+    _fresh[post] = (links, time.time() + min(runs) if runs else 0)
+    _forget(_fresh, lambda v: v[1] > time.time())
+    return found
+
+
+def _forget(table, alive):
+    """Drops what is no longer of use from a table that is only written under a post's lock."""
+    for k in [k for k, v in table.items() if not alive(v)]:
+        table.pop(k, None)
+
+
+def _failure(post, error):
+    """A post that got no new link is left alone for FAILED_FOR; SITE_AFTER of them in that time stop the whole site (a login that ran out is no post's fault)."""
+    global _site_off
+    now = time.time()
+    _failed[post] = now
+    _forget(_failed, lambda t: now - t < FAILED_FOR)
+    log.warning("PoiPiku: no new link for post %s: %s", post, net.reason(error))
+    if len(_failed) >= SITE_AFTER and now - _site_off > SITE_FAILED_FOR:
+        _site_off = now
+        log.warning("PoiPiku: no new link for %d posts in a row -- the login may have run out (Manage Accounts); not asked again for %d minutes", SITE_AFTER, SITE_FAILED_FOR // 60)
+
+
 def _link(url, drop=False):
     """The new link of the file `url` names, asked of the site (once per post at a time: its files are fetched side by side and wait for the same answer). Raises when it cannot be had.
     drop: the link in hand was just refused, so what is kept of its post is not to be believed."""
@@ -211,51 +256,27 @@ def _link(url, drop=False):
     user, post, base = str(int(m.group(1))), str(int(m.group(2))), url.partition("?")[0]
     if drop:
         _fresh.pop(post, None)
-
-    def good():
-        got = _fresh.get(post)
-        if got and got[1] - time.time() > RENEW:
-            return next((u for u in got[0] if u.partition("?")[0] == base), None)
-    if good():
-        return good()
+    found = _cached(post, base)
+    if found:
+        return found
     with _lock_of(post):
-        if good():
-            return good()
+        found = _cached(post, base)
+        if found:
+            return found
         if time.time() - _failed.get(post, 0) < FAILED_FOR:
             raise RuntimeError("PoiPiku gave no new link for this post a moment ago")
         if time.time() - _site_off < SITE_FAILED_FOR:
             raise RuntimeError("PoiPiku gave no new links for several posts a moment ago")
         net._stopped(HOME)
-        page = "%s/%s/%s.html" % (HOME, user, post)
-        cookie = accounts.headers_for(HOME + "/").get("Cookie", "")
-        cookie = "; ".join(([cookie] if cookie else []) + ["%s=%s" % kv for kv in (("LANG", "en"), ("POIPIKU_CONTENTS_VIEW_MODE", "1")) if kv[0] + "=" not in cookie])  # (what gallery-dl's listing sends)
         try:
-            with net.guess():
-                data = net.post_read(HOME + "/f/ShowIllustDetailF.jsp", data={"ID": user, "TD": post, "AD": "-1", "PAS": password_of(page)},
-                                     headers={"Accept": "application/json, text/javascript, */*; q=0.01", "X-Requested-With": "XMLHttpRequest",
-                                              "Origin": HOME, "Referer": page, "Cookie": cookie})
-            links = [u.replace("&amp;", "&") for u in _SRC.findall(data.get("html") or "")] if not data.get("error_code") else []
-            links = [u for u in links if _FILE.match(u)]
-            if not [u for u in links if u.partition("?")[0] == base]:
-                raise RuntimeError("PoiPiku gave no new link for this file (the login ran out, or the post changed)")
+            found = _ask(user, post, base)
         except net.SlowDown:
             raise
         except Exception as e:
-            now = time.time()
-            _failed[post] = now
-            log.warning("PoiPiku: no new link for post %s: %s", post, net.reason(e))
-            if len([t for t in _failed.values() if now - t < FAILED_FOR]) >= SITE_AFTER and now - _site_off > SITE_FAILED_FOR:
-                _site_off = now
-                log.warning("PoiPiku: no new link for %d posts in a row -- the login may have run out (Manage Accounts); not asked again for %d minutes", SITE_AFTER, SITE_FAILED_FOR // 60)
+            _failure(post, e)
             raise
         _site_off = 0.0
-        runs = [e for e in map(_left, links) if e is not None]
-        _fresh[post] = (links, time.time() + min(runs) if runs else 0)
-        for old in [k for k, v in _fresh.items() if v[1] < time.time()]:       # (only written under a post's lock; a stale one is dropped on the way)
-            _fresh.pop(old, None)
-        for old in [k for k, v in _failed.items() if time.time() - v > FAILED_FOR]:
-            _failed.pop(old, None)
-        return next(u for u in links if u.partition("?")[0] == base)
+        return found
 
 
 def resolve(media):

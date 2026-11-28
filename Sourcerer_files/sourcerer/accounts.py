@@ -157,16 +157,9 @@ def forum_base(url):
     return "https://%s%s" % (parts.netloc.lower(), path.rstrip("/"))
 
 
-# Hosts that serve public renditions and signed links (PoiPiku's): they need no cookie, and with one every thumbnail and file went through the careful login lane
-# and was counted in the site's daily budget (1000: a gallery and a sync spent it in minutes, and the whole site rested).
-NO_LOGIN = ("cdn.poipiku.com", "img.poipiku.com")
-
-
 def key_for(url):
     """The cookie account a URL's host belongs to, or None."""
     host = host_of(url)
-    if host in NO_LOGIN:
-        return None
     for key, (_label, _login, domains, _ok) in SITES.items():
         if any(host == d or host.endswith("." + d) for d in domains):
             return key
@@ -325,15 +318,16 @@ def logged_in(key):
     return describe(key)[3](jar(key)) or bool(data.get("page_login"))
 
 
-# A forum's own static files -- avatars and the media gallery's thumbnails -- are public (nginx serves them by their address): with the login every one went
-# through the careful lane and was counted in the forum's daily budget (allthefallen.moe: 130 avatars and 3000 requests gone by 04:29, then no picture all day).
-PUBLIC_FORUM_PATHS = ("/data/avatars/", "/data/xfmg/thumbnail/")
+# What carries no login although its site has one: public files, which with the cookie went through the careful login lane and were counted in the site's
+# daily budget (PoiPiku's picture hosts: a gallery and a sync spent its 1000 in minutes; a forum's avatars and gallery thumbnails: 3000 requests gone by 04:29, then no picture all day).
+PUBLIC_HOSTS = ("cdn.poipiku.com", "img.poipiku.com")        # renditions and signed links
+PUBLIC_FORUM_PATHS = ("/data/avatars/", "/data/xfmg/thumbnail/")      # nginx serves them by their address
 
 
 def account_for(url):
     """The key of the saved cookie login a request to url would use, or None."""
     host = host_of(url)
-    if not host:
+    if not host or host in PUBLIC_HOSTS:
         return None
     key = key_for(url)
     if key:
