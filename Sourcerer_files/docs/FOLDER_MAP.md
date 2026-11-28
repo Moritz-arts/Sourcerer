@@ -21,6 +21,7 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │   │                           (also a site's pause, the day's requests, the next auto sync)
     │   ├─ net.py                 HTTP (requests, TLS 1.3 first): JSON, downloads, per-site
     │   │                           limits, a login's slow lane, site pauses, daily budgets
+    │   ├─ avatars.py             profile pictures kept on disk (Userdata/Avatars), weekly refresh, removed with the card
     │   ├─ imaging.py             fingerprints, sizes, small copies made in memory (Pillow)
     │   ├─ gdl_run.py             gallery-dl's entry point; reports the limits X announces (listings) and, for X's follows, traces X's answers (standalone: imports nothing of ours)
     │   ├─ sources/               one module per site

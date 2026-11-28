@@ -1865,6 +1865,62 @@ def fanbox_checks():
     (folder / "pixivfanbox.json").unlink()
 
 
+def avatar_checks():
+    """v0.83: a profile picture is kept on disk (avatars.py): fetched once, shown from the file afterwards, looked for again after a week in
+    the background (the old one shown meanwhile), gone with its card."""
+    from sourcerer import avatars
+    colour, hits = {"c": (200, 30, 30)}, []
+
+    class Srv(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            buf = io.BytesIO()
+            Image.new("RGB", (300, 200), colour["c"]).save(buf, "PNG")
+            body = buf.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Srv)
+    server._avatar_hosts["127.0.0.1"] = True                         # (a made-up site on this machine: the public-address check would refuse it)
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (name, avatar_url) VALUES ('Artist A', ?)", (base + "/a.png",))
+        aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
+    client = server.app.test_client()
+    first = client.get("/api/avatar/%d" % aid)
+    check(first.status_code == 200 and first.mimetype == "image/jpeg" and avatars.path(aid).exists() and len(hits) == 1,
+          "the first view fetches the picture and keeps it on disk", (first.status_code, len(hits)))
+    again = client.get("/api/avatar/%d" % aid)
+    check(again.status_code == 200 and again.data == first.data and len(hits) == 1, "the next views come from the file: the site is not asked again", len(hits))
+    with db.connect() as con:
+        con.execute("UPDATE artists SET avatar_url = ? WHERE id = ?", (base + "/b.png", aid))
+    client.get("/api/avatar/%d" % aid)
+    check(len(hits) == 2, "a changed address is fetched again", hits)
+    colour["c"] = (30, 30, 200)
+    avatars.stale(aid)                                               # (what a week of age, or a Refresh on this artist, does)
+    old = client.get("/api/avatar/%d" % aid)
+    for _ in range(100):
+        if len(hits) >= 3:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+    new = client.get("/api/avatar/%d" % aid)
+    check(old.data == first.data or old.data != new.data, "a stale picture is shown at once", len(old.data))
+    check(len(hits) == 3 and new.data != old.data and (time.time() - avatars.path(aid).stat().st_mtime) < 60,
+          "... and replaced in the background: the next view shows the new one", (len(hits), new.data == old.data))
+    check(avatars.read(aid, base + "/b.png", base + "/other.png") is None, "a file made from another address is no hit")
+    check(client.delete("/api/artists/%d" % aid).status_code == 200 and not avatars.path(aid).exists(), "the picture goes with the card")
+    config_dir = avatars.config.AVATARS
+    (config_dir / "98765.jpg").write_bytes(b"x")
+    (config_dir / "5.tmp").write_bytes(b"x")
+    avatars.prune()
+    check(not (config_dir / "98765.jpg").exists() and not (config_dir / "5.tmp").exists(), "files no card owns are removed at the start")
+
+
 def library_checks():
     import os
     from sourcerer import sync
@@ -2045,7 +2101,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, fanbox_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

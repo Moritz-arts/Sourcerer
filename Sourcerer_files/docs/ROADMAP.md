@@ -37,7 +37,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
   upgraded between releases). Pixiv, Patreon, Mastodon, Misskey, Bluesky and the boorus use Sourcerer's own code on the sites' JSON.
 - **Gentle with sites, always:** an honest User-Agent, few parallel requests, logins in their own slow lane with random gaps,
   daily budgets, a site that objects rests for hours. Protecting accounts comes before speed.
-- **Sourcerer stores no pictures of its own:** thumbnails, previews and profile pictures live in memory only.
+- **Only profile pictures are stored on disk** (small, per artist, looked for again weekly or when the artist is refreshed, removed with the artist); thumbnails and previews live in memory only.
 - **Refresh and Download are separate.** Refresh looks (and keeps the newest posts as snapshots), Download fetches.
   Each artist has an Auto-download switch.
 - **Browse opens from snapshots** and checks the site meanwhile. *All artists* never asks a login site: it shows the snapshots,

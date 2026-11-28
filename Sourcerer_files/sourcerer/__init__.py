@@ -6,6 +6,7 @@ Layers, each importing only the ones above it:
     db         SQLite: artists, their sources, every file seen, settings
     accounts   logins: session cookies per site, from a login window or cookies.txt
     net        HTTP (requests): JSON and downloads, polite to every site
+    avatars    profile pictures kept on disk, one small file per artist
     imaging    picture fingerprints, sizes, small copies made in memory (Pillow)
     sources/   one module per site; each turns a URL into pages of media
     snapshots  the newest posts of a source as last seen, shared by sync and Browse

@@ -126,6 +126,7 @@ COLUMNS = {
         "avatar_url": "TEXT",             # where the site has the profile picture: the page shows it through /api/avatar
         "avatar_headers": "TEXT",         # JSON: what that address wants with the request (pixiv: a Referer)
         "avatar_checked": "TEXT",         # when the profile picture's address was last looked for
+        "avatar_for": "TEXT",             # the address the kept file Userdata/Avatars/<id>.jpg was made from (avatars.py); NULL: no file
         "previews_at": "TEXT",            # (v0.32 and older: previews; unused)
         # 1: a sync that finds new posts downloads them too (sync alone only refreshes: it looks at the
         # sources and counts what is new). Cards made before this setting keep downloading: see init().
