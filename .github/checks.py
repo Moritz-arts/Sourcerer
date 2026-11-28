@@ -1567,6 +1567,69 @@ def resume_checks():
 
 # ---- what a card already has, and the date of a saved file ------------------------------------------------------------------------------------
 
+def sweep_checks():
+    """2026-11-28: a source that never became complete (a few files that never came) was read page by page to its very first post at every start -- minutes on a big forum
+    artist, with other cards waiting. A sweep (the scan at start, the automatic sync, Refresh all) takes what is new: it stops at the first known post; a download asked for on the card
+    still walks the whole history, and a source with nothing saved is walked to its end as ever."""
+    from sourcerer import sources, sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-sweep-"))
+    reads = []
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            n = int(self.path.strip("/").split(".")[0])
+            body = jpeg(((n * 37) % 256, (n * 91) % 256, (n * 53) % 256), (64, 48))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Cdn)
+
+    def pages(url):
+        for first in range(0, 30, 10):                                    # three pages of ten, newest first
+            reads.append((url, first))
+            yield [Media(remote_key="s%d" % n, url="%s/%d.jpg" % (base, n), post_url="p", posted="", name="n%d" % n, filename="") for n in range(first, first + 10)]
+    fake = types.SimpleNamespace(KIND="fake", LABEL="Sweepsite", match=lambda url: url.startswith("https://sweep.test/"), pages=pages, profile=lambda url: {})
+    sources.SITES.insert(0, fake)
+    try:
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id IN (41, 42, 43)")
+            for aid, name, complete, known in ((41, "Sweep A", 0, 10), (42, "Sweep B", 1, 10), (43, "Sweep C", 0, 0)):
+                folder = root / name
+                folder.mkdir()
+                con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', 'keep_all', 1, 0)", (aid, name, str(folder)))
+                con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (?, ?, 'fake', ?, ?)", (aid, aid, "https://sweep.test/%d" % aid, complete))
+                for n in range(known):                                    # (the newest ten are saved already)
+                    path = folder / ("s%d.jpg" % n)
+                    path.write_bytes(jpeg((n, n, n), (8, 8)))
+                    con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (?, ?, ?, ?, ?)", (aid, aid, "s%d" % n, "h%d" % n, str(path)))
+
+        def count(aid):
+            with db.connect() as con:
+                return (con.execute("SELECT COUNT(*) FROM files WHERE artist_id = ? AND path IS NOT NULL", (aid,)).fetchone()[0],
+                        con.execute("SELECT complete FROM sources WHERE artist_id = ?", (aid,)).fetchone()[0])
+        reads.clear()
+        sync._sync_artist(41, auto=True)
+        check(len(reads) == 1 and count(41) == (10, 0), "a sweep stops an incomplete source at its first known post: one page, nothing old downloaded, still not complete", (reads, count(41)))
+        reads.clear()
+        sync._sync_artist(42, auto=True)
+        check(len(reads) == 1 and count(42) == (10, 1), "... as a complete source always did", (reads, count(42)))
+        reads.clear()
+        sync._sync_artist(43, auto=True)
+        check(len(reads) == 3 and count(43) == (30, 1), "a source with nothing saved has no known post to stop at: a sweep walks it to its end, and it is complete then", (reads, count(43)))
+        reads.clear()
+        sync._sync_artist(41)                                              # the card's own Download / Refresh: the whole history
+        check(len(reads) == 3 and count(41) == (30, 1), "a download asked for on the card walks the whole history and completes the source", (reads, count(41)))
+    finally:
+        sources.SITES.remove(fake)
+        for aid in (41, 42, 43):
+            sync._running.pop(aid, None)
+
+
 def library_checks():
     import os
     from sourcerer import sync
@@ -1747,7 +1810,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
