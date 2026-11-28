@@ -34,7 +34,9 @@ OPEN_SLEEP = "2.5-4.0"      # ... while somebody waits for the page (an artist's
 FIELDS = {"url": "{_url!j}", "post": "{post_id!j}", "num": "{num!j}", "user": "{user_id!j}", "key": "{filename!j}", "ext": "{extension!j}"}
 # Only a file on the site's own picture hosts: <host>/<user, nine digits>/<name> (the post's lock and warning icons are on /img/ and /assets/).
 # A member's original is a signed CloudFront link (<name>?Expires=...&Signature=...&Key-Pair-Id=...): without the query every logged-in file was dropped.
-_FILE = re.compile(r"^https://(?:cdn|img)\.poipiku\.com/(?:user_img\d+/)?\d{9}/[^/?#]+(?:\?[^#\s]*)?$")
+# img-org.poipiku.com is where a member's originals are served from (poipiku-dl, a downloader of 2020, takes every link of a post's answer that names it): a
+# listing of a logged-in account found no file at all when only cdn. and img. were known.
+_FILE = re.compile(r"^https://(?:cdn|img|img-org)\.poipiku\.com/(?:user_img\d+/)?\d{9}/[^/?#]+(?:\?[^#\s]*)?$")
 _COPY = re.compile(r"^(.+?)\.(\w+)_(?:120|360|640)\.jpg$")            # a rendition: <name>.<ext>_640.jpg, the original is <name>.<ext>
 
 
@@ -139,8 +141,8 @@ def _run(fn, *args):
 
 def _thumb(base):
     """The site's small rendition of a file: public and unsigned, under <host>/<nine digits>/ -- cdn.poipiku.com, also for a member's original served from another path
-    (user_img..); a file listed on img.poipiku.com keeps its own host (its rendition may live there only)."""
-    m = re.match(r"https://(cdn|img)\.poipiku\.com/(user_img\d+/)?(\d{9})/([^/?#]+)$", base)
+    (user_img..) or from img-org.; a file listed on img.poipiku.com keeps its own host (its rendition may live there only)."""
+    m = re.match(r"https://(cdn|img|img-org)\.poipiku\.com/(user_img\d+/)?(\d{9})/([^/?#]+)$", base)
     if not m:
         return base + "_360.jpg"
     return "https://%s.poipiku.com/%s/%s_360.jpg" % ("img" if m.group(1) == "img" and not m.group(2) else "cdn", m.group(3), m.group(4))
@@ -301,6 +303,7 @@ def renew(url):
 
 net.RENEWERS["cdn.poipiku.com"] = renew
 net.RENEWERS["img.poipiku.com"] = renew
+net.RENEWERS["img-org.poipiku.com"] = renew
 
 
 # ---- posts a password closes -------------------------------------------------------------------------------------------------------------

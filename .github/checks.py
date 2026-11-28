@@ -1177,6 +1177,11 @@ def poipiku_checks():
           "the small rendition is the site's own, under cdn.poipiku.com/<nine digits>/, wherever the original is served from")
     check(poipiku._thumb("https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg") == "https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg_360.jpg",
           "a file listed on img.poipiku.com keeps its host for the small rendition")
+    org = poipiku._media({"url": "https://img-org.poipiku.com/000000002/013202411_YJMjMxhKf.png?Expires=1893456000&Signature=aB-c~d_e&Key-Pair-Id=K2ABC", "post": "13202427", "num": 1, "user": "2"})
+    check(org is not None and org.remote_key == "poipiku:13202427:1" and org.filename == "013202411_YJMjMxhKf.png" and org.thumb == "https://cdn.poipiku.com/000000002/013202411_YJMjMxhKf.png_360.jpg",
+          "a member's original on img-org.poipiku.com is listed (a listing of a logged-in account found nothing there), its small rendition is the public one on cdn.", org and (org.filename, org.thumb))
+    check(accounts.account_for("https://img-org.poipiku.com/000000002/x.png") is None and "img-org.poipiku.com" in net.RENEWERS and poipiku._IDS.match(org.url),
+          "... it carries no login (public, signed), and a signed link of it is renewed like the others")
     check(accounts.account_for("https://cdn.poipiku.com/000000002/x.png") is None and accounts.account_for("https://img.poipiku.com/x") is None and accounts.account_for("https://poipiku.com/f/x") == "poipiku",
           "the login's cookie goes to the site, not to the picture hosts: they serve public renditions and signed links, and with a cookie every thumbnail spent the day's budget")
     posted, answer = [], {}
