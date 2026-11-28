@@ -3,6 +3,10 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.80 — 2026-11-28
+
+- Fanbox is renamed pixivFanbox, and its saved login and settings move over by themselves
+
 ## v0.79 — 2026-11-28
 
 - PoiPiku: a member's download no longer fails with 403 when the links of a long listing ran out before their files
