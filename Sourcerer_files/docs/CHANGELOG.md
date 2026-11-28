@@ -3,6 +3,11 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.81 — 2026-11-28
+
+- pixivFanbox: the followed creators are read from whatever shape the site answers with, and a list that cannot be read is said in the log
+- Forums: avatars and gallery thumbnails carry the login again, and a member the gallery does not know is read from its attachments
+
 ## v0.80 — 2026-11-28
 
 - Fanbox is renamed pixivFanbox, and its saved login and settings move over by themselves
