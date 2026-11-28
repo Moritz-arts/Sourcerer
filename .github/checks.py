@@ -1865,6 +1865,22 @@ def fanbox_checks():
               "an answer nothing can be read from is named in the log by its kind and field names", shapes)
     finally:
         net.get_json = real
+    # a post only a supporter may read comes with its cover and nothing else: it is counted and told, the posts with files are listed as ever
+    from sourcerer import sync
+    from sourcerer.sources import _gdl
+    def listing(*args, **kw):
+        yield [{"url": "https://downloads.fanbox.cc/images/post/1/a.jpeg", "post": "1", "num": 1, "file": "f1", "key": "a", "ext": "jpeg", "user": "artist-a", "locked": False, "fee": 0},
+               {"url": "https://downloads.fanbox.cc/images/post/2/c.jpeg", "post": "2", "num": 0, "cover": True, "locked": True, "fee": 500, "user": "artist-a"},
+               {"url": "https://downloads.fanbox.cc/images/post/3/c.jpeg", "post": "3", "num": 0, "cover": True, "locked": True, "fee": 1000, "user": "artist-a"}]
+    said, real = [], (_gdl.items, _gdl.available, accounts.logged_in, sync.event)
+    _gdl.items, _gdl.available, accounts.logged_in, sync.event = listing, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
+    pixivfanbox._told.clear()
+    try:
+        got = [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page]
+    finally:
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
+    check([m.remote_key for m in got] == ["fanbox:1:f1"], "only a post with a file is listed (a cover is a cut of one of its pictures)", [m.remote_key for m in got])
+    check(len(said) == 1 and "2 posts of artist-a are for supporters" in said[0] and "from 500 yen" in said[0], "posts for supporters are told once, with the plan they need", said)
     folder = db.config.USERDATA / "Accounts"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "S", "cookies": [{"name": "FANBOXSESSID", "value": "v", "domain": ".fanbox.cc", "path": "/"}]}), encoding="utf-8")

@@ -30,7 +30,9 @@ OPTIONS = {"sleep-request": "2.0-4.0", "ratelimit": "abort", "embeds": False}
 HEADERS = {"Referer": HOME + "/"}
 FIELDS = {"url": "{_url!j}", "post": "{id!j}", "num": "{num!j}", "file": "{fileId!j}", "key": "{filename!j}",
           "ext": "{extension!j}", "date": '"{date:%Y-%m-%dT%H:%M:%SZ}"', "user": "{creatorId!j}",
-          "cover": "{isCoverImage!j}", "title": "{title!j}", "w": "{width!j}", "h": "{height!j}"}
+          "cover": "{isCoverImage!j}", "title": "{title!j}", "w": "{width!j}", "h": "{height!j}",
+          "locked": "{isRestricted!j}", "fee": "{feeRequired!j}"}      # (a post the account may not read comes with its cover only: said, not silent)
+_told = set()             # (creator, posts) said in the activity log, once per run
 
 
 def _creator(url):
@@ -154,17 +156,44 @@ def pages(url):
     creator = _creator(url)
     net._stopped(HOME)
     listing = _gdl.items(normalize(url), "fanbox", _options(), FIELDS, site=HOME)       # (its requests count against the day's budget)
-    while True:
-        net._stopped(HOME)                 # spent or refused meanwhile: gallery-dl cannot see a pause
+    posts, files, locked = set(), 0, {}      # what this walk read: posts with a file, files, posts that came with a cover only (post -> fee)
+    try:
+        while True:
+            net._stopped(HOME)                 # spent or refused meanwhile: gallery-dl cannot see a pause
+            try:
+                batch = _run(next, listing)
+            except StopIteration:
+                return
+            for f in batch:
+                if f.get("cover") and f.get("locked") and f.get("post"):
+                    locked[f["post"]] = f.get("fee") or 0
+            found = [f for f in batch if f.get("url") and not f.get("cover") and "fanbox" in f["url"]]
+            posts.update(f["post"] for f in found)
+            files += len(found)
+            yield [Media(remote_key="fanbox:%s:%s" % (f["post"], f.get("file") or "n%s" % f["num"]), url=f["url"],
+                         post_url="%s/@%s/posts/%s" % (HOME, f.get("user") or creator, f["post"]),
+                         posted=f.get("date") or "", name="%s_%s" % (f["post"], f["num"]),
+                         filename="%s.%s" % (f["key"], f["ext"]) if f.get("key") and f.get("ext") else "",
+                         headers=HEADERS, large=f["url"], width=f.get("w") or 0, height=f.get("h") or 0,
+                         preview_headers=HEADERS, **kinds.typed(f.get("ext")))        # (a clip, a sound or a plain attachment is no picture)
+                   for f in found]
+    finally:
+        _say(url, creator, posts, files, {p: fee for p, fee in locked.items() if p not in posts})
+
+
+def _say(url, creator, posts, files, locked):
+    """What a walk found, in the log -- 'my Fanbox shows only what pixiv has' must be answerable: a post only a supporter may read comes with its cover and
+    nothing else (gallery-dl says it at debug level), so such posts are counted and told once per run, with the plan they need."""
+    log.info("pixivFanbox %s: %d files of %d posts%s", creator, files, len(posts), "; %d posts need a plan this account does not have" % len(locked) if locked else "")
+    if locked and (creator, len(locked)) not in _told:
+        _told.add((creator, len(locked)))
+        fee = min((int(f) for f in locked.values() if str(f).isdigit() and int(f) > 0), default=0)
+        text = "pixivFanbox: %d posts of %s are for supporters%s -- skipped; they open when the account supports the creator" % (
+            len(locked), creator, " (from %d yen)" % fee if fee else "")
         try:
-            batch = _run(next, listing)
-        except StopIteration:
-            return
-        found = [f for f in batch if f.get("url") and not f.get("cover") and "fanbox" in f["url"]]
-        yield [Media(remote_key="fanbox:%s:%s" % (f["post"], f.get("file") or "n%s" % f["num"]), url=f["url"],
-                     post_url="%s/@%s/posts/%s" % (HOME, f.get("user") or creator, f["post"]),
-                     posted=f.get("date") or "", name="%s_%s" % (f["post"], f["num"]),
-                     filename="%s.%s" % (f["key"], f["ext"]) if f.get("key") and f.get("ext") else "",
-                     headers=HEADERS, large=f["url"], width=f.get("w") or 0, height=f.get("h") or 0,
-                     preview_headers=HEADERS, **kinds.typed(f.get("ext")))        # (a clip, a sound or a plain attachment is no picture)
-               for f in found]
+            from .. import db, sync
+            with db.connect() as con:
+                row = con.execute("SELECT a.id, a.name FROM sources s JOIN artists a ON a.id = s.artist_id WHERE s.url = ? LIMIT 1", (normalize(url),)).fetchone()
+            sync.event("info", text, {"id": row["id"], "name": row["name"]} if row else None)
+        except Exception:
+            log.exception("pixivFanbox: the card of a link")
