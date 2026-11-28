@@ -1031,9 +1031,17 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Replacing deletes only a file Sourcerer itself saved.
 - **Folder layout per artist:** `together` → `<library>/<artist>/`,
   `per_source` → `<library>/<artist>/<site>/`. A change applies to new files.
-- **A sync scans first, then downloads**, so the card can show "downloading 87 / 240".
+- **A sync scans first, then downloads -- except a download asked for on the card, which streams** (v0.86, `sync._sync_artist`: `stream`, `hand_over`, `_scan(emit=)`, `_stamp_run`; the user: "Checking sources" of an artist with
+  thousands of files took minutes before the first file came). The classic path reads the whole listing, then `_hold_rest`, `_timeline`, downloads: the card can show "downloading 87 / 240" and a sweep is capped.
+  A streamed run gives each page's new files to the download pool the moment `_scan` has read the page (`emit`, after the site's cap), so the window says *Downloading 12 / 340+* (`cur["scanning"]` while a source is still
+  being read; the total grows) from the first page on. **What the end of the classic path does with the whole list is done per page** (`hand_over`): the source is set `complete = 0` at its first files
+  (stopped half way, its early stop would skip what was never saved), `net.clean_parts` once per folder, the per-source counts of what is left (`remaining`, `unsettled`, which `_set_pending` and `_held` read). **Not streamed:**
+  a sweep (the automatic sync, the scan at start, Refresh all: capped at `SWEEP_FILES` and held by `_hold_rest`, which needs the whole list) and several sources under `master` (the master's copies must be there first).
+  **Times:** `_timeline` needs the whole listing (the images of one post a few milliseconds apart, an undated post between its dated neighbours, a file saved again at the time it had), so a streamed file is saved with what it carries
+  (its post's date, else the time it was saved) and `_stamp_run` puts the run's times on the files when the downloads are done. A run that never gets there (the program closed) leaves those first times; *Put files in upload
+  order* sets them right. The listing and the downloads of one site now run at the same time (lanes of their own: pages on the login lane, files on the bulk lane / another host), but they count against one daily budget.
   Artists wait in a queue; cancelling stops after the current file. A source is
-  marked complete only after a sync went all the way without a failure.
+  marked complete only after a sync went all the way without a failure. `checks.py` (`stream_checks`: a listing that waits before its third page; Cancel; a failing listing; a sweep; `master`).
 - **CSS class names are global.** `.empty` is the empty-state block (10vh
   margins): a status dot with that class grew 188 px tall; `.error:empty`
   (hide an empty form message) hid every `.dot.error`, which is always

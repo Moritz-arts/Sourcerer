@@ -909,9 +909,13 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     # instead of replacing theirs one by one afterwards.
     srcs = sorted((s for s in rows if sources.site_for(s["url"]) and (not only or s["id"] in only)),
                   key=lambda s: s["id"] != master)
+    # A download asked for on the card starts with the first page it reads: the files of each page go to the download pool at once, while the rest of the history is still being read
+    # ("Checking sources" of an artist with thousands of files took minutes before the first one). Not a sweep (it is capped and held by _hold_rest, which needs the whole list), and not
+    # with several sources under `master` (the master's copies must be there first: its listing and downloads come before the others').
+    stream = download and not auto and (master is None or len(srcs) <= 1)
     cur = {"artist_id": artist_id, "name": artist["name"], "phase": "scan", "done": 0, "total": 0,
            "first": any(not s["complete"] for s in srcs), "new": 0, "duplicates": 0,
-           "failed": 0, "existing": 0, "file": "", "size": 0, "found": 0,
+           "failed": 0, "existing": 0, "file": "", "size": 0, "found": 0, "scanning": len(srcs) if stream else 0,
            "mode": "download" if download else "scan" if scanning else "order" if ordering else "refresh"}
     with _lock:
         _running[artist_id] = cur
@@ -930,6 +934,59 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     with _lock:
         focused = artist_id in _focused                    # Browse opened this card: its sites' pauses are the short ones
         _focused.discard(artist_id)
+
+    failed_sources = set()
+    remaining = collections.Counter()                                             # per source: still to download
+    unsettled = collections.defaultdict(set)                                      # ... and which
+    when = {}                                                                     # (source id, remote key) -> the time its file gets (_timeline)
+
+    def one(job):
+        src, site, media = job
+        if _cancelled(cur):
+            return
+        if cur.get("offline"):                     # the connection is down: nothing more is tried this time, the next sync carries on
+            failed_sources.add(src["id"])
+            return
+        done = _fetch(artist, src, site, media, cur, when.get((src["id"], media.remote_key)))
+        settled = bool(done)
+        if done is None:                           # its site rests: not tried, not counted
+            failed_sources.add(src["id"])
+        elif _gave_up(artist_id, media.remote_key, not done):
+            settled = True                         # nobody waits for it any more
+            event("warn", "Gave up on %s after %d failed syncs" % (media.post_url or media.url, GIVE_UP), artist,
+                  post=media.post_url or "", key=media.remote_key)
+        elif not done:
+            failed_sources.add(src["id"])
+        with _lock:
+            cur["done"] += 1
+            if settled:
+                remaining[src["id"]] -= 1
+                unsettled[src["id"]].discard(media.remote_key)
+
+    # What a streamed download does with each page instead of with the whole list at the end (the classic path below): the downloads of a source that was complete are not "complete" until they are
+    # all there, the folder's leftovers of a cut-off download are cleaned, the numbers the window shows and the per-source counts of what is left.
+    jobs, futures, begun, cleaned = [], [], set(), set()
+    if stream:
+        net.apply_settings()
+        pool = ThreadPoolExecutor(max_workers=net.profile()["parallel"])
+
+    def hand_over(src, site, items):
+        batch = [(src, site, m) for m in items]
+        with _lock:
+            first = src["id"] not in begun
+            begun.add(src["id"])
+            cur.update(phase="download", total=cur["total"] + len(batch))
+            remaining[src["id"]] += len(batch)
+            unsettled[src["id"]].update(m.remote_key for m in items)
+            jobs.extend(batch)
+        if first and src["complete"]:
+            with db.connect() as con:
+                con.execute("UPDATE sources SET complete = 0 WHERE id = ?", (src["id"],))
+        folder = target_folder(artist, site.LABEL)
+        if folder not in cleaned:
+            cleaned.add(folder)
+            net.clean_parts(folder)                # (what a download that was cut off left behind)
+        futures.extend(pool.submit(one, job) for job in batch)
 
     def look(src):
         """One source looked at: what it found, or why not. None: left alone (cancelled, or read lately: _cooling)."""
@@ -964,7 +1021,10 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                 if download or ordering:
                     # A sweep (the scan at start, the automatic sync, Refresh all) takes what is new: a source that is not complete stops at its first known post too
                     # (walked None: no word about completeness), or one stuck at "not complete" -- a few files that never came -- was read page by page to its very first post at every start.
-                    fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download and not pending)
+                    fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download and not pending,
+                                                                       emit=(lambda items: hand_over(src, site, items)) if stream else None)
+                    if stream:
+                        fresh = []                                    # (all of it is on its way: nothing is left for the classic path)
                 elif scanning:
                     fresh, capped = _peek(src, site, cur), False
                 else:
@@ -1002,6 +1062,9 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                 results[src["id"]] = look(src)
             except Exception:
                 log.exception("looking at %s", src["url"])
+            finally:
+                with _lock:
+                    cur["scanning"] = max(0, cur["scanning"] - 1) if stream else 0
 
     if len(by_site) > 1:
         with ThreadPoolExecutor(max_workers=len(by_site)) as pool:
@@ -1028,51 +1091,37 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         return _ordered(artist, {sid: out for sid, out in results.items() if out}, cur, logins)
     if not download:
         return _looked(artist, todo, cur, logins, looked)
-    todo, cut = _hold_rest(artist, todo, walked) if auto else (todo, [])
-    everything = todo + cut
-    with _lock:
-        cur.update(phase="download", total=len(todo))
-    failed_sources = set()
-    # A source that was complete is not complete until this sync has got everything it found: stopped half way (a crash, the connection, the window
-    # closed, Cancel), the next sync must walk on, or its early stop at the first known page would skip what was never saved.
-    unfinished = [(src["id"],) for src in {s["id"]: s for s, _site, _m in everything}.values() if src["complete"]]
-    if unfinished:
-        with db.connect() as con:
-            con.executemany("UPDATE sources SET complete = 0 WHERE id = ?", unfinished)
-    for folder in {target_folder(artist, site.LABEL) for _src, site, _m in todo}:
-        net.clean_parts(folder)                    # (what a download that was cut off left behind)
-    remaining = collections.Counter(src["id"] for src, _site, _m in everything)   # per source: still to download
-    unsettled = collections.defaultdict(set)                                      # ... and which
-    for src, _site, m in everything:
-        unsettled[src["id"]].add(m.remote_key)
-    net.apply_settings()
-    when = _timeline(artist_id, todo, {sid: out["order"] for sid, out in results.items() if out})
-
-    def one(job):
-        src, site, media = job
-        if _cancelled(cur):
-            return
-        if cur.get("offline"):                     # the connection is down: nothing more is tried this time, the next sync carries on
-            failed_sources.add(src["id"])
-            return
-        done = _fetch(artist, src, site, media, cur, when.get((src["id"], media.remote_key)))
-        settled = bool(done)
-        if done is None:                           # its site rests: not tried, not counted
-            failed_sources.add(src["id"])
-        elif _gave_up(artist_id, media.remote_key, not done):
-            settled = True                         # nobody waits for it any more
-            event("warn", "Gave up on %s after %d failed syncs" % (media.post_url or media.url, GIVE_UP), artist,
-                  post=media.post_url or "", key=media.remote_key)
-        elif not done:
-            failed_sources.add(src["id"])
+    if stream:
+        # Everything is on its way already; what is left is to wait for it. A file that raised is raised here, as pool.map did.
+        try:
+            for future in futures:
+                future.result()
+        finally:
+            pool.shutdown(wait=True)
         with _lock:
-            cur["done"] += 1
-            if settled:
-                remaining[src["id"]] -= 1
-                unsettled[src["id"]].discard(media.remote_key)
-
-    with ThreadPoolExecutor(max_workers=net.profile()["parallel"]) as pool:
-        list(pool.map(one, todo))
+            cur["scanning"] = 0
+        todo = jobs
+        _stamp_run(artist_id, jobs, {sid: out["order"] for sid, out in results.items() if out})
+    else:
+        todo, cut = _hold_rest(artist, todo, walked) if auto else (todo, [])
+        everything = todo + cut
+        with _lock:
+            cur.update(phase="download", total=len(todo))
+        # A source that was complete is not complete until this sync has got everything it found: stopped half way (a crash, the connection, the window
+        # closed, Cancel), the next sync must walk on, or its early stop at the first known page would skip what was never saved.
+        unfinished = [(src["id"],) for src in {s["id"]: s for s, _site, _m in everything}.values() if src["complete"]]
+        if unfinished:
+            with db.connect() as con:
+                con.executemany("UPDATE sources SET complete = 0 WHERE id = ?", unfinished)
+        for folder in {target_folder(artist, site.LABEL) for _src, site, _m in todo}:
+            net.clean_parts(folder)                    # (what a download that was cut off left behind)
+        remaining.update(collections.Counter(src["id"] for src, _site, _m in everything))
+        for src, _site, m in everything:
+            unsettled[src["id"]].add(m.remote_key)
+        net.apply_settings()
+        when.update(_timeline(artist_id, todo, {sid: out["order"] for sid, out in results.items() if out}))
+        with ThreadPoolExecutor(max_workers=net.profile()["parallel"]) as classic:
+            list(classic.map(one, todo))
     left = [m.remote_key for _src, site, m in todo if getattr(site, "SKIPS_KNOWN", False)]
     if left:
         with db.connect() as con:
@@ -1302,13 +1351,15 @@ def _walk_again(src, site):
     return (datetime.datetime.now(datetime.timezone.utc) - last).days >= days
 
 
-def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False):
+def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, emit=None):
     """What this source has that is new: (media newest first, walked-to-the-end
     flag, stopped-at-a-cap flag, the listing as it was walked, known posts too: _timeline places the new ones among them). skip: what a site that can skip what is known
     without asking for it (pixiv's chunks) may leave out; retry: some file is
     unfinished, so such a site walks on instead of stopping at the first known page.
     shallow: a sweep -- a source that is not complete stops at its first known page as a complete one does, and the flag says None (it was not walked to the end,
-    and nothing is claimed of it). A source with nothing saved has no known post to stop at: it is walked to its end as ever."""
+    and nothing is claimed of it). A source with nothing saved has no known post to stop at: it is walked to its end as ever.
+    emit: a function that is given the new files of each page as soon as the page is read (a streamed download: the first files are on their way while the rest of the history is still
+    being read); what the site's cap leaves of a page is all it gets."""
     fresh, seen, order = [], set(), []
     skips = getattr(site, "SKIPS_KNOWN", False)
     listing = site.pages(src["url"], skip) if skips else site.pages(src["url"])
@@ -1324,6 +1375,8 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False):
         # A site that limits how much one sync may take (pixiv's terms): the
         # rest comes with the next sync, which walks on from where this stopped.
         cap = getattr(site, "MAX_NEW", 0)
+        if emit and new:
+            emit(new[:cap - (len(fresh) - len(new))] if cap else new)
         if cap and len(fresh) >= cap:
             event("info", "%s: %d new files this time; the next sync fetches more." % (site.LABEL, cap))
             if skips:                      # a work cut in two must be listed again
@@ -1651,6 +1704,27 @@ def _timeline(artist_id, todo, orders=None):
         if run:
             settle(out, sid, run, hi, None)
     return out
+
+
+def _stamp_run(artist_id, jobs, orders):
+    """The times of a streamed run, put on its files at the end. The files were saved while the listing was still being read, with what they carried -- their post's date, or the time they were
+    saved -- because a time between the neighbours of a post (_timeline) needs the whole listing: the images of one post a few milliseconds apart, an undated post between its dated neighbours, a
+    file saved again at the time it had. A run that never gets here (the program was closed) leaves its files with those first times; Put files in upload order sets them right."""
+    if not jobs:
+        return
+    when = _timeline(artist_id, jobs, orders)
+    if not when:
+        return
+    with db.connect() as con:
+        rows = {r["remote_key"]: (r["id"], r["path"], r["stamp"])
+                for r in con.execute("SELECT id, remote_key, path, stamp FROM files WHERE artist_id = ? AND path IS NOT NULL", (artist_id,))}
+        for (_sid, key), ts in when.items():
+            row = rows.get(key)
+            if not row or (row[2] is not None and abs(row[2] - ts) < 0.0005):
+                continue
+            done = _stamp(row[1], ts)
+            if done is not None:
+                con.execute("UPDATE files SET stamp = ? WHERE id = ?", (done, row[0]))
 
 
 _k32 = []
