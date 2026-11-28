@@ -9,9 +9,12 @@ embedded videos of other sites (YouTube...) are no files of Fanbox's.
 A login is what gets banned: the listing is paced like X's (a random gap, a rate limit ends it and the site
 rests), and the day's requests (counted from gallery-dl's log) count against net.BUDGETS[KIND].
 """
+import json
 import logging
 import random
 import re
+import threading
+import time
 
 import requests
 
@@ -34,7 +37,11 @@ FIELDS = {"url": "{_url!j}", "post": "{id!j}", "num": "{num!j}", "file": "{fileI
           "locked": "{isRestricted!j}", "fee": "{feeRequired!j}"}      # (a post the account may not read comes with its cover only: said, not silent)
 _told = set()             # (creator, posts) said in the activity log, once per run
 _SKIP = re.compile(r"Skipping post (\d+) \((.*)\)\s*$")       # gallery-dl's word when it cannot read a post's body
+_FEE = re.compile(r"Skipping post (\d+) \(feeRequired of (\d+) [<>] (\d+)\)")      # ... and when a post needs more than `fee-max` (the plan the account pays): no request was made for it
 SKIP_LIMIT = 3            # posts it could not read before the walk is given up (the site is refusing, not one post gone)
+PLANS_KEPT = 600          # seconds the account's list of plans is kept: one request for every creator of a sweep
+_plans = {"at": 0.0, "stamp": None, "fees": None}
+_plans_mu, _kept_mu = threading.Lock(), threading.Lock()
 
 
 def _creator(url):
@@ -55,8 +62,10 @@ def normalize(url):
     return "https://%s.fanbox.cc" % _creator(url)
 
 
-def _options():
-    return dict(OPTIONS, cookies=accounts.jar(KIND, fresh=True))
+def _options(fee=None):
+    """gallery-dl's options. fee: the most the account pays this creator, in yen. A post that needs more is closed to it (the list says `isRestricted`), and gallery-dl asks the site
+    for the body of EVERY post -- a request each, 2-4 s apart, from the day's budget -- to find `body: null`; `fee-max` makes it leave those out without asking."""
+    return dict(OPTIONS, cookies=accounts.jar(KIND, fresh=True), **({"fee-max": fee} if fee is not None else {}))
 
 
 def still_logged_in(key):
@@ -149,6 +158,95 @@ def _run(fn, *args):
         raise
 
 
+def _plan_fees():
+    """What the account pays each creator it supports -- {creator (lower case): yen a month, the dearest of its plans} -- or None when that is not known: the list could not be
+    read, is empty, or has an entry that names no creator or no fee (the shape is the site's, written from other tools). Not knowing leaves nothing out: every post is asked for, as before."""
+    stamp = accounts.saved(KIND)
+    with _plans_mu:
+        if _plans["stamp"] == stamp and time.time() - _plans["at"] < PLANS_KEPT:
+            return _plans["fees"]
+        fees = None
+        try:
+            with net.guess():                  # (a guess of ours: a 403 on it is no verdict on the login)
+                body = net.get_json("https://api.fanbox.cc/plan.listSupporting", headers={"Origin": HOME}).get("body")
+            fees = {}
+            for plan in _entries(body):
+                creator = str(plan.get("creatorId") or "").lower() if isinstance(plan, dict) else ""
+                fee = plan.get("fee") if isinstance(plan, dict) else None
+                fee = int(fee) if isinstance(fee, str) and fee.isdigit() else fee
+                if not creator or isinstance(fee, bool) or not isinstance(fee, int):
+                    log.info("pixivFanbox: plan.listSupporting has an entry with no creator or fee (%s); every post is asked for", _shape([plan]))
+                    fees = None
+                    break
+                fees[creator] = max(fees.get(creator, 0), fee)
+        except Exception as e:                 # noqa: BLE001
+            log.info("pixivFanbox: the plans the account pays for could not be read (%s); every post is asked for", net.reason(e))
+        _plans.update(at=time.time(), stamp=stamp, fees=fees or None)
+        return _plans["fees"]
+
+
+def _fee_limit(creator):
+    """The most the account pays this creator (0: it supports it with no plan), None when that is not known: nothing is then left out."""
+    fees = _plan_fees()
+    return None if fees is None else fees.get(creator.lower(), 0)
+
+
+def _plan_changed(creator, limit, url):
+    """A dearer plan opens posts that were closed. A source that is complete stops at its first known page, and those posts are older than what it has: it would never look at them, so it
+    is walked to its end again at the next look."""
+    if limit is None:
+        return
+    from .. import db
+    with _kept_mu:
+        try:
+            kept = json.loads(db.get_setting("fanbox_plans") or "{}")
+        except (ValueError, TypeError):
+            kept = {}
+        kept = kept if isinstance(kept, dict) else {}
+        before = kept.get(creator.lower())
+        if before == limit:
+            return
+        kept[creator.lower()] = limit
+        db.set_setting("fanbox_plans", json.dumps(kept))
+    if isinstance(before, int) and limit > before:
+        with db.connect() as con:
+            con.execute("UPDATE sources SET complete = 0 WHERE lower(url) = lower(?)", (url,))
+        log.info("pixivFanbox %s: the plan went from %d to %d yen; the posts it opens are fetched at the next look", creator, before, limit)
+
+
+def _in_order(batches):
+    """The list's first post may be the creator's PINNED one. The site's first page (withPinned=true) puts it on top whatever its date, and gallery-dl's post.info drops the flag, so it is
+    told by its date -- older than the post after it -- and its files go where that date belongs. Left on top, a known pinned post made `sync._scan` see a page with something known and stop
+    there (a complete source ends at the first such page): the files beyond the first page that were new never came. Seen on the site's own list: 2026-09-29 first, then 2026-11-27."""
+    first, held, state = [], [], "first"
+    try:
+        for batch in batches:
+            out = []
+            for f in batch:
+                if state == "first":
+                    if not first or f.get("post") == first[0].get("post"):
+                        first.append(f)
+                        continue
+                    state = "rest"
+                    a, b = first[0].get("date") or "", f.get("date") or ""
+                    if a and b and a < b:
+                        held = first
+                        log.info("pixivFanbox: the first post of the list (%s) is older than the next, a pinned post: it is listed by its date", first[0].get("post"))
+                    else:
+                        out += first
+                    first = []
+                while held and f.get("date") and (held[0].get("date") or "") >= f["date"]:
+                    out += held
+                    held = []
+                out.append(f)
+            if out:
+                yield out
+        if first or held:
+            yield first + held
+    finally:
+        batches.close()
+
+
 def pages(url):
     from . import LoginRequired, Media
     if not _gdl.available():
@@ -157,13 +255,19 @@ def pages(url):
         raise LoginRequired("pixivFanbox shows its posts only to a logged-in account")
     creator = _creator(url)
     net._stopped(HOME)
-    skipped = {}                             # post -> why gallery-dl could not read it
+    limit = _fee_limit(creator)              # what the account pays this creator: posts that need more are left out without a request each (None: not known)
+    _plan_changed(creator, limit, url)
+    skipped, closed = {}, {}                 # post -> why gallery-dl could not read it | post -> the fee it needs (left out: more than the plan)
     def warn(line):
+        fee = _FEE.search(line)
+        if fee:
+            closed[fee.group(1)] = int(fee.group(2))
+            return True                      # (counted and said once at the end, not one line per post)
         hit = _SKIP.search(line)
         if hit:
             skipped[hit.group(1)] = hit.group(2)
         return False                         # (the line is logged as ever)
-    listing = _gdl.items(normalize(url), "fanbox", _options(), FIELDS, site=HOME, warn=warn)       # (its requests count against the day's budget)
+    listing = _in_order(_gdl.items(normalize(url), "fanbox", _options(limit), FIELDS, site=HOME, warn=warn))       # (its requests count against the day's budget)
     posts, files, locked = set(), 0, {}      # what this walk read: posts with a file, files, posts that came with a cover only (post -> fee)
     try:
         while True:
@@ -189,7 +293,7 @@ def pages(url):
                 break                          # the site is refusing the posts: asking on only spends the day's requests
     finally:
         listing.close()
-        _say(url, creator, posts, files, {p: fee for p, fee in locked.items() if p not in posts}, skipped)
+        _say(url, creator, posts, files, {p: fee for p, fee in {**locked, **closed}.items() if p not in posts}, skipped, limit)
     if skipped and (len(skipped) >= SKIP_LIMIT or not posts):
         _unread(skipped)
 
@@ -209,16 +313,17 @@ def _unread(skipped):
     raise RuntimeError("pixivFanbox could not read %d posts (%s); they are tried again at the next look" % (len(skipped), why[:160]))
 
 
-def _say(url, creator, posts, files, locked, skipped=None):
+def _say(url, creator, posts, files, locked, skipped=None, limit=None):
     """What a walk found, in the log -- 'my Fanbox shows only what pixiv has' must be answerable: a post only a supporter may read comes with its cover and
-    nothing else (gallery-dl says it at debug level), so such posts are counted and told once per run, with the plan they need."""
+    nothing else (gallery-dl says it at debug level), so such posts are counted and told once per run, with the plan they need and the plan the account has (limit)."""
     log.info("pixivFanbox %s: %d files of %d posts%s%s", creator, files, len(posts), "; %d posts need a plan this account does not have" % len(locked) if locked else "",
              "; %d posts could not be read" % len(skipped) if skipped else "")
     if locked and (creator, len(locked)) not in _told:
         _told.add((creator, len(locked)))
         fee = min((int(f) for f in locked.values() if str(f).isdigit() and int(f) > 0), default=0)
-        text = "pixivFanbox: %d posts of %s are for supporters%s -- skipped; they open when the account supports the creator" % (
-            len(locked), creator, " (from %d yen)" % fee if fee else "")
+        plan = ("; the account has no plan with %s" % creator if limit == 0 else "; the account's plan with %s is %d yen" % (creator, limit) if limit else
+                "; they open when the account supports the creator")
+        text = "pixivFanbox: %d posts of %s are for supporters%s -- skipped%s" % (len(locked), creator, " (from %d yen)" % fee if fee else "", plan)
         try:
             from .. import db, sync
             with db.connect() as con:

@@ -93,14 +93,17 @@ in-app update for the Python version and the installed Windows copy; *Actions �
 1. **One feed per login site instead of one read per account** — X's following timeline, pixiv's `follow_latest`, Patreon's stream,
    the Mastodon / Misskey home timeline, a forum's news feed — filling a metadata-only timeline so *All artists* opens without
    asking every site. First measure with a real login whether a feed shows every post of every followed account.
-2. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss.
-3. **Limits, tuned by the request tally** — a daily backfill quota, Refresh all in the order of the oldest read, follow lists weekly.
-4. **Standalone builds** — in-app update for macOS, the AppImage and portable copies; first runs on real desktops; signing and notarising.
-5. **Forums behind a Cloudflare challenge without a login** (through the login window's browser engine).
-6. **Mastodon:** an artist on a server you have no account on, read through your own server.
-7. **A licence for Sourcerer** (gallery-dl stays a separate process until then).
-8. **DeviantArt.**
-9. **Updater:** first real run on Windows and macOS.
-10. **TrackImage hand-over:** where files are passed on and how duplicates are matched.
-11. **X:** resume a long first sync where it stopped. **Quiet hours** for logged-in sites. **Gallery:** a filter by date.
-12. **A background refresh** of the snapshots of cards nobody opened, so *All artists* is complete without opening each artist.
+2. **pixivFanbox: an own lister instead of gallery-dl** — no `post.info` for posts already saved (a full walk asks it for every post today), the site's real answers
+   instead of warnings read from a log, the pinned post by its flag, and perhaps one feed request that says which creators have anything new. Everything known about the
+   API, its shapes and the risks is in `.claude/CLAUDE.md` ("TODO: an own lister for pixivFanbox"); it cannot be tried with a login here, so read every shape tolerantly.
+3. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss.
+4. **Limits, tuned by the request tally** — a daily backfill quota, Refresh all in the order of the oldest read, follow lists weekly.
+5. **Standalone builds** — in-app update for macOS, the AppImage and portable copies; first runs on real desktops; signing and notarising.
+6. **Forums behind a Cloudflare challenge without a login** (through the login window's browser engine).
+7. **Mastodon:** an artist on a server you have no account on, read through your own server.
+8. **A licence for Sourcerer** (gallery-dl stays a separate process until then).
+9. **DeviantArt.**
+10. **Updater:** first real run on Windows and macOS.
+11. **TrackImage hand-over:** where files are passed on and how duplicates are matched.
+12. **X:** resume a long first sync where it stopped. **Quiet hours** for logged-in sites. **Gallery:** a filter by date.
+13. **A background refresh** of the snapshots of cards nobody opened, so *All artists* is complete without opening each artist.
