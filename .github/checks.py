@@ -1918,6 +1918,115 @@ def fanbox_checks():
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
         net._state["paused"] = {}
+    # v0.85: gallery-dl asks post.info of EVERY post, the ones the account's plan does not open too (a request each, 2-4 s apart): `fee-max` leaves them out. The list of plans is the
+    # site's, written from other tools, so anything unreadable means "not known" and nothing is left out.
+    asked, answer = [], {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}, {"creatorId": "Artist-B", "fee": "1000"}, {"creatorId": "artist-b", "fee": 300}]}}
+
+    def get_plans(url, *a, **k):
+        asked.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    real_get, real_saved = net.get_json, accounts.saved
+    net.get_json = get_plans
+
+    def fresh_plans():
+        pixivfanbox._plans.update(at=0.0, stamp=None, fees=None)
+        asked.clear()
+    try:
+        fresh_plans()
+        check(pixivfanbox._fee_limit("artist-a") == 500 and pixivfanbox._fee_limit("ARTIST-B") == 1000 and pixivfanbox._fee_limit("artist-c") == 0 and len(asked) == 1,
+              "the plan with a creator is the dearest of its plans, a creator the account does not support costs it nothing, one request serves every creator", (asked, pixivfanbox._plans["fees"]))
+        accounts.saved = lambda key: "another login"
+        pixivfanbox._fee_limit("artist-a")
+        check(len(asked) == 2, "a new login asks again", asked)
+        accounts.saved = real_saved
+        for text, bad in (("an empty list (the account supports nobody, or the answer changed)", {"body": []}), ("an entry with no fee", {"body": [{"creatorId": "artist-a"}]}),
+                          ("an entry with no creator", {"body": [{"creatorId": "artist-a", "fee": 500}, {"fee": 300}]}), ("a request that failed", OSError("down")), ("nothing readable", {"body": {"x": 1}})):
+            fresh_plans()
+            answer = bad
+            check(pixivfanbox._fee_limit("artist-a") is None, "not known, nothing left out: " + text, pixivfanbox._plans["fees"])
+        answer = {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}]}}
+        check("fee-max" not in pixivfanbox._options(None) and pixivfanbox._options(500)["fee-max"] == 500 and pixivfanbox._options(0)["fee-max"] == 0,
+              "gallery-dl is told to leave out what the plan does not open, only when the plan is known (a creator with no plan: 0)")
+
+        # a walk: closed posts are counted and told, not asked for, not mistaken for posts the site refused
+        def closed_walk(*args, **kw):
+            seen.update(args[2])
+            for post, fee in (("101", 800), ("102", 1000), ("103", 1000)):
+                check(kw["warn"]("[fanbox][warning] Skipping post %s (feeRequired of %d > 500)" % (post, fee)) is True, "the line of a post left out for its fee is taken over, not logged one by one")
+            yield [{"url": "https://downloads.fanbox.cc/images/post/1/a.jpeg", "post": "1", "num": 1, "file": "f1", "key": "a", "ext": "jpeg", "user": "artist-a", "locked": False, "fee": 0}]
+        seen, said = {}, []
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event = closed_walk, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
+        pixivfanbox._told.clear()
+        fresh_plans()
+        try:
+            got = [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page]
+        finally:
+            _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
+        check(seen.get("fee-max") == 500 and [m.remote_key for m in got] == ["fanbox:1:f1"], "the walk hands gallery-dl the plan, and lists what it opens", (seen.get("fee-max"), [m.remote_key for m in got]))
+        check(len(said) == 1 and "3 posts of artist-a are for supporters (from 800 yen)" in said[0] and "plan with artist-a is 500 yen" in said[0],
+              "three posts left out for their fee are told once, with the plan they need and the plan the account has -- and are no 'posts the site refused'", said)
+        # a dearer plan opens posts that were closed: a complete source would never look at them again, so it is walked to its end
+        with db.connect() as con:
+            con.execute("INSERT INTO artists (name) VALUES ('Artist A')")
+            aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
+            con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (?, 'https://artist-a.fanbox.cc', 'pixivfanbox', 1)", (aid,))
+        def complete():
+            with db.connect() as con:
+                return con.execute("SELECT complete FROM sources WHERE artist_id = ?", (aid,)).fetchone()[0]
+        db.set_setting("fanbox_plans", "{}")
+        pixivfanbox._plan_changed("artist-a", 500, "https://artist-a.fanbox.cc")
+        pixivfanbox._plan_changed("artist-a", 300, "https://artist-a.fanbox.cc")
+        pixivfanbox._plan_changed("artist-a", 300, "https://artist-a.fanbox.cc")
+        check(complete() == 1, "the first time a plan is seen, and a cheaper plan, leave a complete source alone")
+        pixivfanbox._plan_changed("artist-a", 1000, "https://ARTIST-A.fanbox.cc")
+        check(complete() == 0 and json.loads(db.get_setting("fanbox_plans")) == {"artist-a": 1000}, "a dearer plan has the source walked to its end again, and the plan is kept")
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+    finally:
+        net.get_json, accounts.saved = real_get, real_saved
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
+        fresh_plans()
+    # the creator's pinned post stands first in the list whatever its date (the site's first page: withPinned=true); gallery-dl's post.info does not say it is pinned, so its date does
+    def item(post, date, num=1):
+        return {"post": post, "num": num, "file": "f%s%d" % (post, num), "key": "k", "ext": "jpeg", "user": "artist-a", "url": "https://downloads.fanbox.cc/images/post/%s/%d.jpeg" % (post, num),
+                "date": date, "cover": False, "locked": False, "fee": 0}
+
+    def feed(*batches):
+        for b in batches:
+            yield b
+    order = lambda batches: [(i["post"], i["num"]) for b in pixivfanbox._in_order(feed(*batches)) for i in b]       # noqa: E731
+    pinned = [item("9", "2026-09-29T07:00:00Z", 1), item("9", "2026-09-29T07:00:00Z", 2)]
+    page = [item("8", "2026-11-27T09:48:17Z"), item("7", "2026-11-20T08:00:00Z"), item("6", "2026-10-01T02:00:00Z"), item("5", "2026-09-18T01:00:00Z"), item("4", "2026-09-01T01:00:00Z")]
+    check(order([pinned + page[:3], page[3:]]) == [("8", 1), ("7", 1), ("6", 1), ("9", 1), ("9", 2), ("5", 1), ("4", 1)], "a pinned post older than the post after it is listed where its date belongs",
+          order([pinned + page[:3], page[3:]]))
+    check(order([pinned[:1], pinned[1:] + page[:2], page[2:]]) == order([pinned + page[:2], page[2:]]) and order([pinned[:1], page]) == [("8", 1), ("7", 1), ("6", 1), ("9", 1), ("5", 1), ("4", 1)],
+          "... also when its files come in two batches, or are the only ones of the batch")
+    new_top = [item("10", "2026-11-28T09:00:00Z")]
+    check(order([new_top + page]) == [("10", 1)] + [(i["post"], 1) for i in page], "a post pinned that is the newest one stays on top")
+    check(order([page]) == [(i["post"], 1) for i in page] and order([pinned]) == [("9", 1), ("9", 2)] and order([]) == [], "a list in order, a creator with one post and an empty list are left as they are")
+    check(order([pinned + page[:1], [item("3", "2026-10-02T00:00:00Z")]]) == [("8", 1), ("3", 1), ("9", 1), ("9", 2)] and order([pinned + [dict(item("8", ""), date=None)], page[1:]])[0] == ("9", 1),
+          "an item with no date never moves a post, and nothing is lost when the list ends before the date is reached")
+    # ... and why it matters: a complete source stops at the first page with something known -- the pinned post, known and on top, ended the walk after page one
+    from sourcerer import sync as _sync
+    known = {"fanbox:9:f91", "fanbox:4:f41"}
+    def listing2(*args, **kw):
+        yield [item("9", "2026-09-29T07:00:00Z")] + [item("8", "2026-11-27T09:48:17Z", n) for n in (1, 2, 3)] + [item("7", "2026-11-20T08:00:00Z", n) for n in (1, 2, 3)]
+        yield [item("6", "2026-10-01T02:00:00Z", n) for n in (1, 2, 3)] + [item("5", "2026-09-18T01:00:00Z", n) for n in (1, 2, 3)] + [item("4", "2026-09-01T01:00:00Z")]
+    _gdl.items, _gdl.available, accounts.logged_in = listing2, (lambda: True), (lambda key: True)
+    answer = {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}]}}
+    net.get_json = get_plans
+    fresh_plans()
+    try:
+        site = types.SimpleNamespace(pages=pixivfanbox.pages, LABEL="pixivFanbox")
+        fresh, walked, capped, listed = _sync._scan({"id": 0, "url": "https://artist-a.fanbox.cc", "complete": 1, "artist_id": 0}, site, known, {"found": 0})
+    finally:
+        _gdl.items, _gdl.available, accounts.logged_in = real[:3]
+        net.get_json = real_get
+        fresh_plans()
+    got = sorted({m.remote_key.split(":")[1] for m in fresh})
+    check(got == ["5", "6", "7", "8"] and walked, "a complete source reads past a known pinned post: the new files on the second page are fetched, it stops at the first page whose posts are older and known", (got, walked))
     folder = db.config.USERDATA / "Accounts"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "S", "cookies": [{"name": "FANBOXSESSID", "value": "v", "domain": ".fanbox.cc", "path": "/"}]}), encoding="utf-8")
