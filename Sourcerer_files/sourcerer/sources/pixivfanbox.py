@@ -9,6 +9,7 @@ embedded videos of other sites (YouTube...) are no files of Fanbox's.
 A login is what gets banned: the listing is paced like X's (a random gap, a rate limit ends it and the site
 rests), and the day's requests (counted from gallery-dl's log) count against net.BUDGETS[KIND].
 """
+import logging
 import random
 import re
 
@@ -17,6 +18,7 @@ import requests
 from . import _gdl, kinds
 from .. import accounts, net
 
+log = logging.getLogger(__name__)
 KIND = "pixivfanbox"          # (not "fanbox": other sites carry that name too; the files keep the "fanbox:" key, remote_key is forever)
 LABEL = "pixivFanbox"
 HOME = "https://www.fanbox.cc"
@@ -64,29 +66,53 @@ def still_logged_in(key):
         raise
 
 
+def _entries(body):
+    """The creators of a list answer. The API is not documented: a list, or an object that holds the list under one key (`creators`, `plans`)."""
+    if isinstance(body, dict):
+        for name in ("creators", "plans", "items"):
+            if isinstance(body.get(name), list):
+                return body[name]
+        return next((v for v in body.values() if isinstance(v, list)), [])
+    return body if isinstance(body, list) else []
+
+
+def _shape(body):
+    """What an answer looked like -- kinds and field names only, never a value of the account: the log's way to say that the site changed its answer."""
+    if isinstance(body, dict):
+        return "an object with " + ", ".join(sorted(str(k) for k in body)[:12])
+    if isinstance(body, list):
+        first = body[0] if body else None
+        return "a list of %d%s" % (len(body), " (entries with " + ", ".join(sorted(str(k) for k in first)[:12]) + ")" if isinstance(first, dict) else "")
+    return type(body).__name__
+
+
 def following(key):
     """(list name, pages) of the creators the login follows and supports: [{"url", "name", "avatar"}]. The lists are the
-    account's own (a visitor is answered with a 400)."""
+    account's own (a visitor is answered with a 400). An entry is flat (`creatorId`, `name`, `iconUrl`) or carries a `user`."""
     def pages():
         seen = set()
         for endpoint, name in (("creator.listFollowing", "following"), ("plan.listSupporting", "supporting")):
             try:
                 with net.guess(name == "supporting"):    # (the bonus list is a guess: a 403 on it is no verdict on the login)
-                    body = net.get_json("https://api.fanbox.cc/" + endpoint, headers={"Origin": HOME}).get("body") or []
+                    body = net.get_json("https://api.fanbox.cc/" + endpoint, headers={"Origin": HOME}).get("body")
             except Exception:
                 if name == "supporting":         # the second list is a bonus: its shape is the site's to change
                     break
                 raise
-            out = []
-            for item in body if isinstance(body, list) else []:
+            out, listed = [], _entries(body)
+            for item in listed:
+                if not isinstance(item, dict):
+                    continue
                 creator = item.get("creatorId") or ""
-                user = item.get("user") or {}
+                user = item["user"] if isinstance(item.get("user"), dict) else item
                 if creator and creator.lower() not in seen and _creator("https://%s.fanbox.cc" % creator):
                     seen.add(creator.lower())
                     from . import bio_links, profile_links
                     out.append({"url": "https://%s.fanbox.cc" % creator, "name": user.get("name") or creator,
                                 "avatar": user.get("iconUrl") or "", "avatar_headers": HEADERS,
                                 "links": profile_links(item.get("profileLinks")), "mentions": bio_links(item.get("description"))})
+            if not out and name == "following":
+                log.warning("pixivFanbox: %s answered with %s, and no creator could be read from it", endpoint, _shape(body))
             yield out
     yield "", pages()
 

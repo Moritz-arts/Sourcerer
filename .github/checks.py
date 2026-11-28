@@ -1805,6 +1805,35 @@ def fanbox_checks():
         con.commit()
     finally:
         con.close()
+    # the follow list: the site's answer is not documented -- a list of entries with a `user`, a flat list, or one wrapped in an object
+    flat = {"creatorId": "artist-a", "name": "Artist A", "iconUrl": "https://img.example/a.png", "userId": "1"}
+    nested = {"creatorId": "artist-b", "user": {"name": "Artist B", "iconUrl": "https://img.example/b.png"}}
+    answers = {"fanbox/creator.listFollowing": {"body": [nested, flat]}, "fanbox/plan.listSupporting": {"body": {"plans": [dict(nested, creatorId="artist-c")]}}}
+    real = net.get_json
+    net.get_json = lambda url, *a, **k: answers["fanbox/" + url.rsplit("/", 1)[1]]
+    try:
+        got = [acc for _name, pages in pixivfanbox.following("pixivfanbox") for page in pages for acc in page]
+        check([a["url"] for a in got] == ["https://artist-b.fanbox.cc", "https://artist-a.fanbox.cc", "https://artist-c.fanbox.cc"]
+              and [a["name"] for a in got] == ["Artist B", "Artist A", "Artist B"],
+              "the follow list is read from entries with a user, flat entries and a list wrapped in an object", [(a["url"], a["name"]) for a in got])
+        check(got and got[1]["avatar"] == "https://img.example/a.png" and got[0]["avatar"] == "https://img.example/b.png", "... with the picture of either kind")
+        answers["fanbox/creator.listFollowing"] = {"body": {"creators": [flat]}}
+        got = [acc for _name, pages in pixivfanbox.following("pixivfanbox") for page in pages for acc in page]
+        check(got and got[0]["url"] == "https://artist-a.fanbox.cc", "a list wrapped under `creators` is read too")
+        shapes = []
+        import logging
+        class Catch(logging.Handler):
+            def emit(self, record):
+                shapes.append(record.getMessage())
+        handler = Catch()
+        pixivfanbox.log.addHandler(handler)
+        answers["fanbox/creator.listFollowing"] = {"body": {"total": 3, "weird": "x"}}
+        got = [acc for _name, pages in pixivfanbox.following("pixivfanbox") for page in pages for acc in page]
+        pixivfanbox.log.removeHandler(handler)
+        check(not [a for a in got if a["url"] != "https://artist-c.fanbox.cc"] and any("an object with total, weird" in s for s in shapes),
+              "an answer nothing can be read from is named in the log by its kind and field names", shapes)
+    finally:
+        net.get_json = real
     folder = db.config.USERDATA / "Accounts"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "S", "cookies": [{"name": "FANBOXSESSID", "value": "v", "domain": ".fanbox.cc", "path": "/"}]}), encoding="utf-8")
