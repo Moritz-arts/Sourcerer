@@ -1395,6 +1395,12 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`siteLogo`, a 64 px square `<img>`), and it loads long before a proxied thumbnail -- it was heard first, `data-ar` became 1 for every tile and
   **Full looked exactly like Squares** on those sites (the user, 2026-11-03: "I change the view and nothing happens"). A test of the layout needs
   thumbnails that arrive later than the icon (proxied: `/api/gallery/<g>/<n>/thumb`, delayed) -- with data URLs the thumbnail wins the race and the bug hides.
+- **Show days** (v0.79, Settings > Appearance, `show_days`, default off; `galDays` / `dayLabel` in app.js): a line with a label between the groups of the gallery -- Today, Yesterday, 2 days ago, 3+ days ago (3-6),
+  1 / 2 / 3 weeks ago (to 29 days), 1 month ago ... 11 months ago, 1 year ago ... -- in one artist's gallery and in "All artists". **It only draws**: the server already hands the posts out newest first, so no
+  sorting and no request; the groups are consecutive runs of `item.posted` by calendar day in the local time (a bare date is that day here, not in UTC). A post with no date (PoiPiku, some forums) has no group of
+  its own and stays in the one before it, a gallery with no dates has no lines, tiles of a site switched off do not count. The lines are `.gal-day` elements **inside `#gal-grid`** (`grid-column: 1 / -1`,
+  `flex: 0 0 100%`): code that walks `grid.children` must skip them (`galLayout` ends the row at one; `galSharpen` finds no item for them) -- rebuilt by `galDays` after tiles are added, a gallery comes back from aside,
+  a site chip is switched and the setting changes (`applySettings`). Checked in Chromium against made-up items (both layouts); `checks.py` has the setting.
 - **Sourcerer keeps no pictures of its own** (the user's rule, v0.33): no thumbnails, no previews, no profile pictures on
   disk. v0.32 and older kept `Userdata/Avatars/<artist>.jpg` and `Userdata/Previews/<artist>/*.jpg` (the cards' small
   copies of the newest posts, which nothing showed any more, made by a background look at *every* card -- `previews.py`, now

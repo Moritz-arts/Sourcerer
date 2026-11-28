@@ -153,6 +153,8 @@ function applySettings() {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   document.documentElement.classList.toggle("no-tile-logo", S.settings.tile_logo === "0");
+  var days = S.settings.show_days === "1";
+  if (days !== S.days) { S.days = days; if (G) { galDays(); galLayout(); } }        // (a gallery that is open is divided, or not, at once)
 }
 
 // ---- artists ---------------------------------------------------------------
@@ -1296,7 +1298,7 @@ function galResume(g, a) {
   $("gal-sources").innerHTML = "";
   if (g.sources) galSources(g.sources);
   galEnd(g);
-  galWatch(); galLayout();
+  galWatch(); galDays(); galLayout();
   $("gal-body").scrollTop = g.scroll || 0;
   if (!g.id) return;                            // still waiting for its opening: the answer shows it
   galSavedRefresh();                            // what the library has may have changed while it was aside
@@ -1353,7 +1355,7 @@ function moreGallery() {
     g.items = g.items.concat(d.items);
     if (g !== G) return;                        // kept aside: shown from memory when it comes back
     $("gal-grid").insertAdjacentHTML("beforeend", d.items.map(function (it, k) { return tileHtml(it, start + k); }).join(""));
-    galWatch(); galLayout();
+    galWatch(); galDays(); galLayout();
     galSources(d.sources); galHead();
     if (g.loading) galPoll(g);
     galEnd(g);
@@ -1399,6 +1401,37 @@ document.addEventListener("error", function (e) {
     : '<span class="gal-site">' + esc(img.alt) + "</span>";
   img.replaceWith(t.content.firstChild);
 }, true);
+
+// ---- Show days (Settings > Appearance): a line between the groups of posts made Today, Yesterday, 2 days ago ... ----------------------
+// The gallery already hands its posts out newest first, so this only draws: no sorting, no request. A post with no date (PoiPiku's, some forums') has no
+// group of its own and stays in the one before it; a gallery with no dates at all has no lines. Tiles of a site that is switched off do not count.
+function dayLabel(posted) {
+  if (!posted) return "";
+  var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(posted), at = m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(posted);       // (a bare date is that day here, not in UTC)
+  if (isNaN(at.getTime())) return "";
+  var now = new Date(), d = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(at.getFullYear(), at.getMonth(), at.getDate())) / 864e5);
+  function ago(n, one, many) { return n === 1 ? "1 " + one + " ago" : n + " " + many + " ago"; }
+  if (d <= 0) return "Today";
+  if (d === 1) return "Yesterday";
+  if (d === 2) return "2 days ago";
+  if (d < 7) return "3+ days ago";
+  if (d < 30) return ago(Math.min(3, Math.floor(d / 7)), "week", "weeks");
+  if (d < 365) return ago(Math.min(11, Math.floor(d / 30)), "month", "months");
+  return ago(Math.floor(d / 365), "year", "years");
+}
+function galDays() {
+  var grid = $("gal-grid");
+  Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
+  if (!G || S.settings.show_days !== "1") return;
+  var last = "";
+  Array.prototype.slice.call(grid.children).forEach(function (t) {
+    if (t.classList.contains("hidden")) return;
+    var it = G.items[+t.dataset.i], label = it ? dayLabel(it.posted) : "";
+    if (!label || label === last) return;
+    last = label;
+    t.insertAdjacentHTML("beforebegin", '<div class="gal-day"><span>' + esc(label) + "</span></div>");
+  });
+}
 
 function tileHtml(it, i) {
   var proxied = /^\/api\/gallery\//.test(it.thumb || "");
@@ -1660,7 +1693,7 @@ $("gal-sources").addEventListener("click", function (e) {
   // The filter only hides: every site is asked whatever it says, so showing one again needs no request.
   if (!G.hidden[label]) galWatch();
   if (galEndNear()) moreGallery();
-  galLayout();
+  galDays(); galLayout();
 });
 $("gal-view").addEventListener("click", function (e) {
   var b = e.target.closest("[data-gal]");
@@ -2045,6 +2078,7 @@ function galLayout() {
   }
   Array.prototype.forEach.call(grid.children, function (t) {
     if (t.classList.contains("hidden")) return;
+    if (t.classList.contains("gal-day")) { if (row.length) place(true); return; }      // a day's line ends the row before it
     row.push(t); sum += shape(t);
     if (sum * target + GAL_GAP * (row.length - 1) >= width) place(false);
   });
@@ -2517,6 +2551,7 @@ function fillSettings() {
   $("set-follows").checked = st.import_follows === "1";
   $("set-scanstart").checked = st.scan_on_start !== "0";
   $("set-tilelogo").checked = st.tile_logo !== "0";
+  $("set-showdays").checked = st.show_days === "1";
   $("set-browselib").checked = st.browse_library !== "0";
   $("set-auto").checked = st.auto_sync === "1";
   $("set-hours").value = st.auto_hours; $("set-hours").disabled = st.auto_sync !== "1";
@@ -2579,6 +2614,7 @@ $("btn-browse").addEventListener("click", function () {
   }).catch(fail);
 });
 $("set-tilelogo").addEventListener("change", function () { saveSetting({ tile_logo: this.checked ? "1" : "0" }); });
+$("set-showdays").addEventListener("change", function () { saveSetting({ show_days: this.checked ? "1" : "0" }); });
 $("set-browselib").addEventListener("change", function () { saveSetting({ browse_library: this.checked ? "1" : "0" }); });
 $("set-scanstart").addEventListener("change", function () { saveSetting({ scan_on_start: this.checked ? "1" : "0" }); });
 $("set-follows").addEventListener("change", function () { saveSetting({ import_follows: this.checked ? "1" : "0" }); });
