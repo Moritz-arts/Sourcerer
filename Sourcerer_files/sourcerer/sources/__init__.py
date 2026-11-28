@@ -23,11 +23,11 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
-from . import bluesky, booru, fanbox, fantia, mastodon, misskey, patreon, pixiv, poipiku, x, xenforo
+from . import bluesky, booru, fantia, mastodon, misskey, patreon, pixiv, pixivfanbox, poipiku, x, xenforo
 
 # booru before mastodon: a booru's /users/ pages look like the fediverse's. misskey too: its profile
 # links are Mastodon's, told apart by the server (known or learned).
-SITES = [bluesky, pixiv, x, patreon, fanbox, fantia, poipiku, xenforo, booru, misskey, mastodon]
+SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, xenforo, booru, misskey, mastodon]
 log = logging.getLogger(__name__)
 
 
@@ -98,7 +98,7 @@ def kind_of(url):
 # Any other link -- a second account, another site -- goes into a row below.
 FIELDS = [("Bluesky", "bsky.app/profile/name"), ("Mastodon", "mastodon.social/@name"), ("Misskey", "misskey.io/@name"),
           ("XenForo", "forum.example/media/users/name.123"), ("Patreon", "patreon.com/name"),
-          ("X", "x.com/name"), ("Pixiv", "pixiv.net/users/12345"), ("Fanbox", "name.fanbox.cc"), ("Fantia", "fantia.jp/fanclubs/12345"), ("PoiPiku", "poipiku.com/12345"),
+          ("X", "x.com/name"), ("Pixiv", "pixiv.net/users/12345"), ("pixivFanbox", "name.fanbox.cc"), ("Fantia", "fantia.jp/fanclubs/12345"), ("PoiPiku", "poipiku.com/12345"),
           ("Booru", "danbooru.donmai.us/posts?tags=artist_name")]
 
 
@@ -192,7 +192,7 @@ MAX_LINKS = 20
 
 def profile_links(*things):
     """The accounts on sites Sourcerer knows that a profile names itself -- its bio, its fields, the links it declares
-    (pixiv's `social`, Fanbox's `profileLinks`, a Mastodon field): the strongest sign that two accounts are one artist,
+    (pixiv's `social`, pixivFanbox's `profileLinks`, a Mastodon field): the strongest sign that two accounts are one artist,
     which no display name is. Each as the profile address a card would keep, lower-cased; no request is made (a pixiv work's
     link would need one: only pixiv's own profile addresses count). things: strings (text or HTML), lists and dicts of them."""
     out, todo = [], list(things)

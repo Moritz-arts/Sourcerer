@@ -4,6 +4,7 @@ One connection per call site and thread -- the server's request threads and the
 sync thread each open their own, and WAL lets them read while one writes.
 """
 import json
+import os
 import shutil
 import sqlite3
 
@@ -241,6 +242,79 @@ def init():
                             del data[site]
                     con.execute("UPDATE settings SET value = ? WHERE key = ?", (json.dumps(data), key))
             con.execute("INSERT INTO settings (key, value) VALUES ('budget_units_v1', '1')")
+        # Fanbox became pixivFanbox (v0.80: other sites carry the name Fanbox too, so the key could not stay): every place that kept the old
+        # key moves once. Not touched: files.remote_key ("fanbox:<post>:<file>") -- a key is forever, or every file would download again.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'pixivfanbox_v1'").fetchone():
+            _rename_fanbox(con)
+            con.execute("INSERT INTO settings (key, value) VALUES ('pixivfanbox_v1', '1')")
+    _move_fanbox_login()
+
+
+def _rename_json(con, key, rename):
+    """The setting `key` is a JSON object: its entries named in `rename` ({old: new}) go under their new names."""
+    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    try:
+        data = json.loads(row[0]) if row else None
+    except ValueError:
+        return
+    if isinstance(data, dict) and any(old in data for old in rename):
+        for old, new in rename.items():
+            if old in data and new not in data:
+                data[new] = data[old]
+            data.pop(old, None)
+        con.execute("UPDATE settings SET value = ? WHERE key = ?", (json.dumps(data), key))
+
+
+def _rename_fanbox(con):
+    """Fanbox -> pixivFanbox everywhere the old key was stored: the cards' sources, the follow list's stamps, the day's requests and rests,
+    the limit slider and what the page remembers about the site (hidden, folded)."""
+    con.execute("UPDATE sources SET kind = 'pixivfanbox' WHERE kind = 'fanbox'")
+    for stem in ("follows_seen:", "follows_at:", "follows_read:", "scan_told:"):
+        for key, in con.execute("SELECT key FROM settings WHERE key = ? OR key LIKE ?", (stem + "fanbox", stem + "fanbox:%")).fetchall():
+            con.execute("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = ?",
+                        (stem + "pixivfanbox" + key[len(stem + "fanbox"):], key))
+            con.execute("DELETE FROM settings WHERE key = ?", (key,))
+    for key in ("spent", "paused", "tally", "unfriendly"):
+        _rename_json(con, key, {"fanbox": "pixivfanbox"})
+    _rename_json(con, "speed_tune", {"limit_fanbox": "limit_pixivfanbox"})
+    row = con.execute("SELECT value FROM settings WHERE key = 'ui_prefs'").fetchone()
+    try:
+        prefs = json.loads(row[0]) if row else None
+    except ValueError:
+        prefs = None
+    if isinstance(prefs, dict):
+        for key in ("sourcerer.browse.hidden", "sourcerer.browse.folded"):
+            if isinstance(prefs.get(key), str):
+                try:
+                    shown = json.loads(prefs[key])
+                except ValueError:
+                    continue
+                if isinstance(shown, dict) and "Fanbox" in shown:
+                    shown.setdefault("pixivFanbox", shown["Fanbox"])
+                    del shown["Fanbox"]
+                    prefs[key] = json.dumps(shown)
+        con.execute("UPDATE settings SET value = ? WHERE key = 'ui_prefs'", (json.dumps(prefs),))
+
+
+def _move_fanbox_login():
+    """The saved Fanbox login is Accounts/pixivfanbox.json now (its `key` inside too). At every start, so Login files put back from
+    before the rename (somebody's backup) work as well; a login made anew since is never overwritten."""
+    old, new = config.USERDATA / "Accounts" / "fanbox.json", config.USERDATA / "Accounts" / "pixivfanbox.json"
+    if not old.exists():
+        return
+    try:
+        if not new.exists():
+            data = json.loads(old.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data["key"] = "pixivfanbox"
+                tmp = new.with_suffix(".tmp")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # (readable by this user only, as accounts._write)
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                os.replace(tmp, new)
+        old.unlink()
+    except (OSError, ValueError):
+        pass
 
 
 def _forget_what_was_kept(con):

@@ -1,6 +1,6 @@
 """gallery-dl's entry point for Sourcerer's reads of X's follows (`_gdl.info(..., verbose=True)`).
 
-Plain `gallery-dl` when SOURCERER_GDL_TRACE is not set. When it is "limits" -- the listings of X, Fanbox and Fantia that Sourcerer
+Plain `gallery-dl` when SOURCERER_GDL_TRACE is not set. When it is "limits" -- the listings of X, pixivFanbox and Fantia that Sourcerer
 counts -- one thing is added: the rate limit X announces on its answers goes to stderr (`[sourcerer][limit] UserMedia 50 47 <reset>`:
 what it allows, what is left, when it resets), which is how Sourcerer learns what X really allows an account. When it is "1" -- only
 the two runs that read who the login follows -- two more things are added, both on gallery-dl's own X client (`TwitterAPI`):

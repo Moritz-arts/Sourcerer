@@ -32,7 +32,7 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │   │   ├─ pixiv.py           Pixiv, its own pages' JSON; originals need a Referer
     │   │   ├─ patreon.py         Patreon, its own pages' JSON; media download_url
     │   │   ├─ x.py               X, listed by gallery-dl, logged in
-│   │   ├─ fanbox.py          Fanbox, listed by gallery-dl, cookie login (FANBOXSESSID)
+│   │   ├─ pixivfanbox.py     pixivFanbox, listed by gallery-dl, cookie login (FANBOXSESSID)
 │   │   ├─ fantia.py          Fantia fanclubs, listed by gallery-dl, cookie login (the page says who is in)
 │   │   ├─ poipiku.py         PoiPiku artists, listed by gallery-dl; 640 px copies for a visitor, originals with the login (POIPIKU_LK)
     │   │   ├─ xenforo.py         XenForo forums (media gallery or attachment browser, albums, threads)
@@ -43,7 +43,7 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │   ├─ gallery.py             the gallery: all sources of a card in one stream,
     │   │                           straight from the sites, pictures in memory only
     │   ├─ follows.py             the accounts a login follows become listed cards (Bluesky,
-    │   │                           Mastodon, Misskey, pixiv, X, Fanbox, Fantia); nothing is read or downloaded for them
+    │   │                           Mastodon, Misskey, pixiv, X, pixivFanbox, Fantia); nothing is read or downloaded for them
     │   ├─ snapshots.py           the newest posts of a source as last seen (pickled Media
     │   │                           in the DB): Browse opens from it
     │   ├─ accounts.py            logins: login window, cookies.txt, saved cookies

@@ -734,7 +734,7 @@ def start_sync():
     only = [int(i) for i in body.get("sources") or []] if ids else None
     mode = body.get("mode") if body.get("mode") in ("download", "refresh", "order") else None
     order = [i for i in body.get("order") or [] if isinstance(i, int)] if ids is None else None
-    # No artist: Refresh all -- the accounts every login follows, for new ones (the cheap lists at once; X's, Fanbox's and Fantia's keep their
+    # No artist: Refresh all -- the accounts every login follows, for new ones (the cheap lists at once; X's, pixivFanbox's and Fantia's keep their
     # minimum between two looks: a whole list read on every press would be an account's day), and the cards with auto-download, in the order the
     # list shows them, each held for sync.COOL_HOURS after its last read. The other cards are not scanned: an artist is read when it is opened, and by its own Refresh.
     if ids is None and mode is None:
@@ -1491,7 +1491,7 @@ def info():
 
 # Sites where a login shows posts a visitor never sees: R-18 works, a patron's
 # posts, a forum's members-only media, followers-only posts, a booru's hidden files.
-REVEALS = ("pixiv", "patreon", "fanbox", "fantia", "poipiku", "xenforo:", "mastodon:", "misskey:", "booru:")
+REVEALS = ("pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "xenforo:", "mastodon:", "misskey:", "booru:")
 
 
 def _login_changed(key, how="new"):
