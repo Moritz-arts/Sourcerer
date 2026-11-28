@@ -3,6 +3,10 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.82 — 2026-11-28
+
+- Forums: a member the gallery does not know has nothing to list, and the rest v0.81 put on a forum is lifted
+
 ## v0.81 — 2026-11-28
 
 - pixivFanbox: the followed creators are read from whatever shape the site answers with, and a list that cannot be read is said in the log
