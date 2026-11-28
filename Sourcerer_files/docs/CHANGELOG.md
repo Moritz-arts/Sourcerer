@@ -3,6 +3,13 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.84 — 2026-11-28
+
+- pixivFanbox: a post the site refuses is no longer an empty creator, the walk fails with the site's words
+- PoiPiku: a member's originals served from img-org.poipiku.com are found
+- pixivFanbox: posts the plan does not open cost no request, and the pinned post no longer ends the walk after page one
+- A download asked for on the card starts with the first page it reads, instead of after the whole history
+
 ## v0.83 — 2026-11-28
 
 - Profile pictures are kept on disk, looked for again weekly or when the artist is refreshed, and removed with the artist
