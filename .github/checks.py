@@ -1950,6 +1950,163 @@ def avatar_checks():
     check(not (config_dir / "98765.jpg").exists() and not (config_dir / "5.tmp").exists(), "files no card owns are removed at the start")
 
 
+def stream_checks():
+    """v0.86: a download asked for on the card starts with the first page it reads. "Checking sources" read the whole history (minutes for thousands of files) before the first
+    file came; now the files of each page go to the download pool at once, the total grows while the listing goes on, and the times of the run are put on the files at its end."""
+    import os
+    from sourcerer import sources, sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-stream-"))
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            n = int(self.path.strip("/").split(".")[0])
+            body = jpeg(((n * 37) % 256, (n * 91) % 256, (n * 53) % 256), (64, 48))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Cdn)
+    plan = {}                                                          # url -> {"gate": the listing waits before its third page, "dated", "fail": it fails there}
+
+    def pages(url):
+        mine, tag = plan[url], url.rsplit("/", 1)[1]
+        for first in range(0, 30, 10):                                 # three pages of ten (three images to a post), newest first
+            if first == 20:
+                if mine.get("gate"):
+                    mine["reached"].set()
+                    mine["go"].wait(30)
+                if mine.get("fail"):
+                    raise RuntimeError("the site went away")
+            yield [Media(remote_key="%s%d" % (tag, n), url="%s/%d.jpg" % (base, n), post_url="%s/p%d" % (tag, n // 3), name="n%d" % n, filename="",
+                         posted="2026-03-%02dT10:00:00Z" % (28 - n // 3) if mine.get("dated") else "") for n in range(first, first + 10)]
+    fake = types.SimpleNamespace(KIND="fake", LABEL="Streamsite", match=lambda url: url.startswith("https://stream.test/"), pages=pages, profile=lambda url: {})
+    sources.SITES.insert(0, fake)
+    ids = (61, 62, 63, 64, 65, 66)
+
+    def card(aid, url, dated=False, gate=False, fail=False, complete=0, known=0, dedupe="keep_all", extra=()):
+        folder = root / ("Stream %d" % aid)
+        folder.mkdir()
+        tag = url.rsplit("/", 1)[1]
+        for u in (url,) + tuple(extra):
+            plan[u] = {"dated": dated, "gate": gate, "fail": fail, "reached": threading.Event(), "go": threading.Event()}
+        with db.connect() as con:
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', ?, 1, 0)", (aid, "Stream %d" % aid, str(folder), dedupe))
+            for u in (url,) + tuple(extra):
+                con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (?, ?, 'fake', ?, ?)", (aid if u == url else aid + 100, aid, u, complete))
+            for n in range(20, 20 + known):                            # (saved earlier: the older ones)
+                path = folder / ("s%d.jpg" % n)
+                path.write_bytes(jpeg((n, n, n), (8, 8)))
+                con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (?, ?, ?, ?, ?)", (aid, aid, "%s%d" % (tag, n), "h%d" % n, str(path)))
+        return folder
+
+    def saved(aid):
+        with db.connect() as con:
+            return con.execute("SELECT COUNT(*) FROM files WHERE artist_id = ? AND path IS NOT NULL", (aid,)).fetchone()[0]
+
+    def complete(aid):
+        with db.connect() as con:
+            return con.execute("SELECT complete FROM sources WHERE id = ?", (aid,)).fetchone()[0]
+
+    def start(aid, **kw):
+        t = threading.Thread(target=sync._sync_artist, args=(aid,), kwargs=kw, daemon=True)
+        t.start()
+        return t
+
+    def until(cond, seconds=20):
+        end = time.time() + seconds
+        while time.time() < end:
+            if cond():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def mtimes(aid, tag, n_from, n_to):
+        with db.connect() as con:
+            rows = dict(con.execute("SELECT remote_key, path FROM files WHERE artist_id = ? AND path IS NOT NULL", (aid,)).fetchall())
+        return [os.path.getmtime(rows["%s%d" % (tag, n)]) for n in range(n_from, n_to)]
+    try:
+        with db.connect() as con:
+            for table in ("files", "sources", "failures"):
+                con.execute("DELETE FROM %s WHERE artist_id IN (%s)" % (table, ",".join(map(str, ids))))
+            con.execute("DELETE FROM artists WHERE id IN (%s)" % ",".join(map(str, ids)))
+        # 61: the listing stops before its third page; the files of the first two are saved by then, the window says so, and the total is still growing
+        card(61, "https://stream.test/a", dated=True, gate=True)
+        t = start(61)
+        reached = plan["https://stream.test/a"]["reached"].wait(20)
+        got = until(lambda: saved(61) >= 20)
+        cur = dict(sync._running.get(61) or {})
+        check(reached and got and cur.get("phase") == "download" and cur.get("scanning") == 1 and cur.get("total") == 20,
+              "the first pages are downloaded while the listing is still being read: the window says Downloading, with a total that is still growing", (reached, got, cur.get("phase"), cur.get("scanning"), cur.get("total")))
+        check(complete(61) == 0, "a source with files on their way is not complete yet")
+        plan["https://stream.test/a"]["go"].set()
+        t.join(30)
+        cur = dict(sync._running.get(61) or {})
+        with db.connect() as con:
+            failures = con.execute("SELECT COUNT(*) FROM failures WHERE artist_id = 61").fetchone()[0]
+            pending = con.execute("SELECT pending FROM artists WHERE id = 61").fetchone()[0]
+        check(not t.is_alive() and saved(61) == 30 and complete(61) == 1 and failures == 0 and pending == 0,
+              "the rest follows with the next page, and the source is complete when all of it is there", (t.is_alive(), saved(61), complete(61), failures, pending))
+        post_time = sync._post_time("2026-03-28T10:00:00Z")
+        first = mtimes(61, "a", 0, 3)
+        check(first[0] > first[1] > first[2] and abs(first[0] - post_time) < 0.05 and abs(mtimes(61, "a", 3, 4)[0] - sync._post_time("2026-03-27T10:00:00Z")) < 0.05,
+              "the images of one post are a few milliseconds apart in the listing's order, each post at its date (set at the end of the run)", first)
+        # 62: undated posts: the run's times follow the listing's order whatever order the downloads finished in
+        card(62, "https://stream.test/b")
+        sync._sync_artist(62)
+        times = mtimes(62, "b", 0, 30)
+        check(saved(62) == 30 and complete(62) == 1 and all(a > b for a, b in zip(times, times[1:])),
+              "undated posts get their times from the listing at the end of the run: the newest listed has the newest time", [round(x - times[-1], 1) for x in times][:6])
+        # 63: Cancel while the listing is reading: nothing breaks, what came stays, the source is not complete
+        card(63, "https://stream.test/c", dated=True, gate=True)
+        sync._cancels[63] = threading.Event()
+        t = start(63)
+        plan["https://stream.test/c"]["reached"].wait(20)
+        until(lambda: saved(63) >= 20)
+        sync._cancels[63].set()
+        plan["https://stream.test/c"]["go"].set()
+        t.join(30)
+        check(not t.is_alive() and 0 < saved(63) < 30 and complete(63) == 0, "Cancel stops a streamed download; what was saved stays and the source stays incomplete", (t.is_alive(), saved(63), complete(63)))
+        sync._cancels.pop(63, None)
+        # 64: a sweep reads first, as before (it is capped and held by _hold_rest, which needs the whole list)
+        card(64, "https://stream.test/d", dated=True, gate=True)
+        t = start(64, auto=True)
+        plan["https://stream.test/d"]["reached"].wait(20)
+        time.sleep(0.5)
+        cur = dict(sync._running.get(64) or {})
+        check(cur.get("phase") == "scan" and saved(64) == 0 and not cur.get("scanning"), "a sweep still reads the whole listing before it downloads", (cur.get("phase"), saved(64)))
+        plan["https://stream.test/d"]["go"].set()
+        t.join(30)
+        check(saved(64) == 30, "... and gets everything", saved(64))
+        # 65: a source that was complete and fails in the middle of its listing: what came before it stays, and the source is not complete any more
+        card(65, "https://stream.test/e", dated=True, fail=True, complete=1, known=5)
+        sync._sync_artist(65)
+        check(saved(65) == 25 and complete(65) == 0, "a listing that fails half way keeps what its pages brought, and the source is walked again", (saved(65), complete(65)))
+        # 66: several sources under `master`: the master's copies must be there first, so its listing and downloads come before the others'
+        card(66, "https://stream.test/f", dated=True, gate=True, dedupe="master", extra=("https://stream.test/g",))
+        with db.connect() as con:
+            con.execute("UPDATE artists SET master_source_id = 66 WHERE id = 66")
+        t = start(66)
+        plan["https://stream.test/f"]["reached"].wait(20)
+        time.sleep(0.5)
+        cur = dict(sync._running.get(66) or {})
+        check(cur.get("phase") == "scan" and saved(66) == 0, "with a master source among several, the listing still comes first", (cur.get("phase"), saved(66)))
+        plan["https://stream.test/f"]["go"].set()
+        t.join(30)
+    finally:
+        sources.SITES.remove(fake)
+        with db.connect() as con:
+            for table in ("files", "sources", "failures"):
+                con.execute("DELETE FROM %s WHERE artist_id IN (%s)" % (table, ",".join(map(str, ids))))
+            con.execute("DELETE FROM artists WHERE id IN (%s)" % ",".join(map(str, ids)))
+        for aid in ids:
+            sync._running.pop(aid, None)
+            sync._cancels.pop(aid, None)
+
+
 def library_checks():
     import os
     from sourcerer import sync
@@ -2130,7 +2287,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
