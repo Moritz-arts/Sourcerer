@@ -321,7 +321,7 @@ def logged_in(key):
 # What carries no login although its site has one: public files, which with the cookie went through the careful login lane and were counted in the site's
 # daily budget (PoiPiku's picture hosts: a gallery and a sync spent its 1000 in minutes). NOT a forum's avatars and gallery thumbnails (v0.79 tried): a forum
 # that shows members only answers them with a 403 to a visitor -- every card's picture was "sent no picture" until they carried the login again.
-PUBLIC_HOSTS = ("cdn.poipiku.com", "img.poipiku.com")        # renditions and signed links
+PUBLIC_HOSTS = ("cdn.poipiku.com", "img.poipiku.com", "img-org.poipiku.com")        # renditions and signed links (img-org: a member's originals)
 
 
 def account_for(url):
