@@ -221,7 +221,7 @@ function renderActivity() {
     dyn = { text: cur.mode === "refresh" || cur.mode === "scan" ? "Looking for new posts · " + cur.found + " found"
                   : cur.mode === "order" ? "Reading the listing to put the files in upload order"
                   : scan ? "Checking sources · " + cur.found + " new"
-                  : "Downloading " + cur.done + " / " + cur.total,
+                  : "Downloading " + cur.done + " / " + cur.total + (cur.scanning ? "+ · still reading" : ""),
             bar: pct, speed: cur.speed ? bytes(cur.speed) + "/s" : "", file: cur.file || "" };
     html = '<div class="state">' + avatarHtml(a, "xs") + "<b>" + esc(cur.name) + "</b>" +
       '<span class="num" data-dyn="text"></span>' +
@@ -1200,7 +1200,7 @@ function renderBrowseHead() {
   var cur = a && (S.sync.active || []).filter(function (c) { return c.artist_id === a.id; })[0] || null;
   var queued = a && (S.sync.queue || []).indexOf(a.id) >= 0;
   $("br-progress").textContent = cur ? (cur.mode === "refresh" || cur.mode === "scan" ? "Looking for new posts…" : cur.mode === "order" ? "Putting files in upload order…" : cur.phase === "scan" ? "Checking sources…"
-    : "Downloading " + cur.done + " / " + cur.total) : queued ? "Queued" : a && a.pending ? a.pending + (a.pending >= 120 ? "+" : "") + " to download" : "";
+    : "Downloading " + cur.done + " / " + cur.total + (cur.scanning ? "+" : "")) : queued ? "Queued" : a && a.pending ? a.pending + (a.pending >= 120 ? "+" : "") + " to download" : "";
   // The artist's picture beside the name (not for "All artists"); replaced only when it changed, or it would blink on every poll.
   var av = a ? avatarHtml(a) : "";
   if (av !== brAvatar) { brAvatar = av; $("gal-avatar").innerHTML = av; }
