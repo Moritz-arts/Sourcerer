@@ -874,7 +874,7 @@ def pages(url):
     if not _gdl.available():
         raise RuntimeError("Forums need gallery-dl, which did not install: Settings > Repair")
     listing = _gdl.items(url, None, _options(url), FIELDS, lock="xenforo:" + host, trace="xenforo")
-    last = None                                    # the id of the last picture of the page before
+    last, shown = None, False                      # the id of the last picture of the page before; whether a page came
     while True:
         try:
             batch = next(listing)
@@ -891,9 +891,15 @@ def pages(url):
                 net.pause(url, 6 * 3600, "it let only a browser through")
                 raise net.SlowDown("%s let only a browser through: log in to it under Manage "
                                    "Accounts, so Sourcerer can use your login window's pass" % host) from e
+            if status == "404" and not shown and _parts(url)[1].group(3).lower() in ("members", "media/users"):
+                # a member the Media Gallery does not know has no page there (the forum's front page answered, so it has the addon), but may have
+                # attachments: the other list of a member's files. Without it the card said "could not be reached" at every sweep.
+                yield from _attachment_pages(url)
+                return
             if e.auth or status == "403":
                 raise LoginRequired("this forum shows it to members only") from e
             raise
+        shown = True
         batch = [f for f in batch if f.get("id") and f.get("url")]
         ids = [int(f["id"]) for f in batch if str(f["id"]).isdigit()]
         seq = ([last] if last is not None else []) + ids

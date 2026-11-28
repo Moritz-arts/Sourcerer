@@ -319,9 +319,9 @@ def logged_in(key):
 
 
 # What carries no login although its site has one: public files, which with the cookie went through the careful login lane and were counted in the site's
-# daily budget (PoiPiku's picture hosts: a gallery and a sync spent its 1000 in minutes; a forum's avatars and gallery thumbnails: 3000 requests gone by 04:29, then no picture all day).
+# daily budget (PoiPiku's picture hosts: a gallery and a sync spent its 1000 in minutes). NOT a forum's avatars and gallery thumbnails (v0.79 tried): a forum
+# that shows members only answers them with a 403 to a visitor -- every card's picture was "sent no picture" until they carried the login again.
 PUBLIC_HOSTS = ("cdn.poipiku.com", "img.poipiku.com")        # renditions and signed links
-PUBLIC_FORUM_PATHS = ("/data/avatars/", "/data/xfmg/thumbnail/")      # nginx serves them by their address
 
 
 def account_for(url):
@@ -334,8 +334,7 @@ def account_for(url):
         return key
     if not _path("xenforo:" + host).exists():
         return None
-    path = urllib.parse.urlsplit(url if "://" in url else "https://" + url).path
-    return None if any(public in path for public in PUBLIC_FORUM_PATHS) else "xenforo:" + host
+    return "xenforo:" + host
 
 
 def headers_for(url):
