@@ -325,6 +325,11 @@ def logged_in(key):
     return describe(key)[3](jar(key)) or bool(data.get("page_login"))
 
 
+# A forum's own static files -- avatars and the media gallery's thumbnails -- are public (nginx serves them by their address): with the login every one went
+# through the careful lane and was counted in the forum's daily budget (allthefallen.moe: 130 avatars and 3000 requests gone by 04:29, then no picture all day).
+PUBLIC_FORUM_PATHS = ("/data/avatars/", "/data/xfmg/thumbnail/")
+
+
 def account_for(url):
     """The key of the saved cookie login a request to url would use, or None."""
     host = host_of(url)
@@ -333,7 +338,10 @@ def account_for(url):
     key = key_for(url)
     if key:
         return key
-    return "xenforo:" + host if _path("xenforo:" + host).exists() else None
+    if not _path("xenforo:" + host).exists():
+        return None
+    path = urllib.parse.urlsplit(url if "://" in url else "https://" + url).path
+    return None if any(public in path for public in PUBLIC_FORUM_PATHS) else "xenforo:" + host
 
 
 def headers_for(url):

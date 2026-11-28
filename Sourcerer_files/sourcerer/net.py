@@ -77,8 +77,9 @@ HOSTS = {"www.pixiv.net": (1, 1.5), "i.pximg.net": (2, 0.4), "www.patreon.com": 
          "misskey.io": (2, 0.5),
          # Fanbox, Fantia and PoiPiku read with a login: one request at a time, the login lane spaces them further.
          "downloads.fanbox.cc": (2, 0.6), "api.fanbox.cc": (1, 1.5), "fantia.jp": (1, 1.5), "c.fantia.jp": (2, 0.6),
-         # PoiPiku's robots.txt asks for a crawl delay of 5 s on its pages; its picture hosts are files.
-         "poipiku.com": (1, 5.0), "cdn.poipiku.com": (2, 0.6), "img.poipiku.com": (2, 0.6)}
+         # PoiPiku's robots.txt asks for a crawl delay of 5 s on its pages; its picture hosts (cdn., img.) are a public CDN and keep the speed chosen:
+         # at 2 at once and 0.6 s apart a page of 60 thumbnails took 18 s.
+         "poipiku.com": (1, 5.0)}
 # Not retried on a 429 or a bot check. pixiv's terms forbid "large numbers of
 # actions within a short period"; tools that kept retrying there had accounts restricted.
 STOP_HOSTS = {"www.pixiv.net"}
@@ -536,14 +537,26 @@ def _endpoint(url):
     return re.sub(r"\d{3,}", "#", urllib.parse.urlparse(url).path or "/")[:60]
 
 
+def _lane_text(site):
+    """What the log says of the lane a forum is read on, or "" -- 'why is it slow' must be answerable from the log. Called under _lock."""
+    if site in _fast:
+        return "; quiet lane"
+    until = _stored("unfriendly").get(site, 0)
+    if until > time.time():
+        return "; careful lane until %s (the site said a word)" % time.strftime("%H:%M", time.localtime(until))
+    if site in _clean:
+        return "; careful lane (%d of %d quiet requests to the quiet one)" % (_clean[site], FRIENDLY_AFTER)
+    return ""
+
+
 def _tally_text(site, entry):
     rows = sorted(entry[1].items(), key=lambda kv: -kv[1][0])
     total, refused = sum(r[0] for _, r in rows), sum(r[1] for _, r in rows)
     budget = day_limit(site) if site in BUDGETS else None
-    return "requests today on %s: %d%s (%s%s)" % (
+    return "requests today on %s: %d%s (%s%s)%s" % (
         name_of(site), total, " of %d allowed" % budget if budget else "",
         ", ".join("%s %d" % (e, r[0]) for e, r in rows[:5]) + (", ..." if len(rows) > 5 else ""),
-        "; %d refused" % refused if refused else "")
+        "; %d refused" % refused if refused else "", _lane_text(site))
 
 
 def note(url, endpoint, status=200, n=1):
@@ -609,6 +622,11 @@ def announce(url, headers, name=""):
                  headers.get(names[2]) or "?", ", policy " + headers["RateLimit-Policy"] if headers.get("RateLimit-Policy") else "")
     if warn:
         log.warning("%s: only %d of %d requests are left in this window (resets %s)", where, left, limit, headers.get(names[2]) or "?")
+    # A kind of request with its own small window (X's timelines: 50 in a quarter of an hour) is left alone BEFORE it is empty: the next card is not started
+    # (x.pages asks _stopped between its pages), where bursting down to 3 left ended in a 429 and a rest of 101 minutes -- the account's reputation, not just the hour.
+    if name and limit <= 200 and left <= max(6, limit // 8) and reset and reset > now and not paused(url):
+        pause(url, min(reset - now, MAX_WINDOW) + random.uniform(30, 120),
+              "its rate-limit window is nearly used up (%d of %d left for %s); it reopens then" % (left, limit, name))
 
 
 def _as_time(value):
@@ -725,6 +743,19 @@ def _renewed(url):
         return None
 
 
+_SIGNING = ("expires", "signature", "key-pair-id")
+
+
+def _unsigned(url):
+    """The address without a signed link's signature: a new signature is the same file. The rest of the query stays -- a forum that routes through
+    `index.php?attachments/12/` names its file THERE, and cutting the query would make every file of it one."""
+    base, sep, query = url.partition("?")
+    if not sep:
+        return url
+    keep = [part for part in query.split("&") if part.split("=", 1)[0].lower() not in _SIGNING]
+    return base + ("?" + "&".join(keep) if keep else "")
+
+
 def _refusal(url, ok, file=False):
     """A login refused again and again (401/403) is not asked further for a while.
 
@@ -743,7 +774,7 @@ def _refusal(url, ok, file=False):
         if now - since > 900:
             pages, since, files = 0, now, set()
         if file:
-            files.add(url.partition("?")[0])        # (a signed link is the same file with every new signature)
+            files.add(_unsigned(url))               # (a signed link is the same file with every new signature)
         else:
             pages += 1
         _refused[site] = [pages, since, files]

@@ -594,7 +594,10 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   pace is too much, and waiting it out and going on is what drains an account), it is the random hour or two. A reset header is believed only
   as seconds or milliseconds of a finite time and a window of at most an hour (`net._as_time`, `MAX_WINDOW`): a skewed clock or another unit
   would otherwise be saved as a pause of thousands of years. `x.profile()` counts one request too -- failed ones as well, and only with an X
-  login saved (a guest read is nobody's budget); a profile picture per card every 7 days was X traffic the budget never saw.
+  login saved (a guest read is nobody's budget); a profile picture per card every 7 days was X traffic the budget never saw. **X's windows are small and per kind of request** (the log of 2026-11-28: UserPhotoTimeline and UserVideoTimeline 50 per
+  quarter of an hour, UserByScreenName 150, UserByRestId 500) and a first look is 3 requests: `net.announce` rests X when a kind with a window of at most 200 is down to `max(6, limit / 8)` (BEFORE it is empty: bursting down to 3 left
+  ended in a 429 and a rest of 101 minutes), `x.pages` stops between pages (`_stopped`), and an account is listed **by its id** once X said it (`x._remembered`, setting `x_ids`, `https://x.com/id:<id>/media` -- gallery-dl asks UserByRestId then;
+  not run against a real X login).
 - **A `None` must never go into `gallery._cache`** (v0.46; found in the user's log of 2026-10-20..22): `picture()` asks a site's `animation(m)` for the
   large view of every item, and pixiv's answers `None` for a work that is no ugoira -- `_once` handed that to `_kept`, which stored it and then
   tripped on `len(data[1])`. Every pixiv still logged "animation of ...: 'NoneType' object is not subscriptable", and the entry stayed in the
@@ -629,6 +632,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   counts once however often it is asked for, `FILE_REFUSALS` (8) different ones in a row rest the site ("it refused 8 files in a row"; a new login
   lifts it like the others, `LOGIN_PAUSES`), a refused file is no `_unfriendly` word, and a page, a list or an API call still takes three.
   A success resets both counts. A Cloudflare challenge on a file is still a bot check.
+- **A site that rests is said once, not once per picture** (v0.79): `server.gallery_picture`, `snap_thumb` and the avatar route answer a `net.SlowDown` with 503 and no log line (hundreds of 'gallery picture: ... rests until' lines in 13 minutes
+  drowned the log, the user's only tool), and an avatar is not remembered as failed for ten minutes then. `net._tally_text` ends with the lane a forum is read on (`quiet lane`, `careful lane (5 of 12 quiet requests ...)`,
+  `careful lane until HH:MM (the site said a word)`): 'why is it slow' -- a forum at 0.2 files/s against Normal's 3.85 -- must be answerable from the log.
 - **The activity bar writes what changes at every poll in place** (`data-dyn` text, bar width, speed, file) and rebuilds only when its structure
   changes: comparing the whole markup still rebuilt it at every poll of a running download and swallowed the click on Cancel.
 - **An empty X list may be the right answer for the wrong account** (v0.40's trace: `Following` = ClearCache + cursors and no user anywhere, `HomeLatestTimeline`
@@ -781,6 +787,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   answered back (`accounts.update`); `_attachment_pages` does the same for a link with such a folder in front (both routes again from the root, after the
   link's own two). **The follow list is the members the login follows, not its followers** (a follower is nobody the user chose; the first draft of this
   change imported both lists and made 102 cards of strangers).
+- **A forum's avatars and gallery thumbnails carry no login** (v0.79, `accounts.PUBLIC_FORUM_PATHS`: `/data/avatars/`, `/data/xfmg/thumbnail/`; `account_for` answers None for them): nginx serves them by their address, and with the cookie every one went through the careful lane and was counted in the forum's day (allthefallen.moe: 3000 requests gone by 04:29, 130 of them avatars, then no picture all day). Its pages and attachment copies (`data/attachments/`) still carry it.
 - **A forum that stayed quiet is read faster** (v0.59, `net._friendly` / `_unfriendly`, `FORUM_PACE` 1.0 s, reading breaks 40-80 requests / 6-20 s): after
   `FRIENDLY_AFTER` (12) requests with a forum's login that went through without a word the forum's lane drops from `LOGIN_PACE` (2.0 s) to 1.0 s (the gap is
   still drawn at random, 1.0-1.6 s) -- the careful lane made a list of followed members take twice as long as clicking through it (41.7 s -> 22.1 s for 119 rows).
@@ -902,7 +909,10 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   one global lock held across the lane's wait queued a click behind a whole sync), the answer kept per post (`_fresh`), a post that gave nothing is not asked again for 5 minutes (`_failed`). A file is found by its name
   (the link without its signature), and `_IDS` takes user and post from the link itself. **PoiPiku's picture hosts carry no login** (`accounts.NO_LOGIN`: `cdn.` / `img.poipiku.com`): they serve public renditions and signed links,
   and with the cookie every thumbnail and file went through the careful login lane and was counted in the daily budget (1000), which a gallery plus a sync spent in minutes -- then the whole site rested. `net._refusal` counts a signed
-  link by its path (a new signature of one file is not a new refused file). The small rendition is always `cdn.poipiku.com/<nine digits>/<name>_360.jpg` (`_thumb`), wherever the original is served from.
+  link without its signature (`net._unsigned`: only Expires / Signature / Key-Pair-Id are cut -- **never the whole query**: a forum that routes through `index.php?attachments/12/` names its file there, and every refused file of it was one
+  entry, so "8 different files in a row rest the site" could never fire). The small rendition is `cdn.poipiku.com/<nine digits>/<name>_360.jpg` (`_thumb`), wherever the original is served from -- a file listed on `img.poipiku.com`
+  keeps that host. **A login that ran out fails every post alike**: after `SITE_AFTER` (3) posts without a new link within `FAILED_FOR` the whole site is left alone for `SITE_FAILED_FOR` (10 min; `_site_off`), not asked once per post
+  (300 posts were 300 futile requests, 25 minutes and a third of the day's budget). `cdn.` / `img.poipiku.com` are **not in `net.HOSTS`** any more: a public CDN at 2 at once and 0.6 s apart made a page of 60 thumbnails take 18 s.
   **Checked against made-up answers and a made-up CDN (`checks.py`, `poipiku_checks`); a visitor's listing and download were run against the real site** (640 px copies, 200) -- the signed originals' real lifetime and
   answer were not seen (no login here), so if a member still gets 403s, the log's "PoiPiku: no new link for post ..." or the file's own status decides. Not done: marking an expired PoiPiku login in Manage Accounts (no `still_logged_in`),
   `img-org.poipiku.com` as a possible host of originals (`_FILE` knows `cdn.` and `img.` only).
@@ -1087,11 +1097,16 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Every start looks for new posts** (setting `scan_on_start`, default **on** again since v0.70 -- off from v0.49 to v0.69; `sync.scheduler`, 20-60 s after the start, after the login check): the
   same as Refresh -- cards with auto-download download what they find, listed cards are left out; a source read in the last 12 h is left alone (`_cooling`), so a restart within the day asks no site. Sourcerer's own updates
   are checked at every start too (the dot on the settings button).
-  **A sweep takes what is new, it does not walk the history** (v0.79, `sync._scan(shallow=)`, `_sync_artist(auto=True)`; the user's choice, 2026-11-28, after a start sat 10+ minutes on one forum artist): a
-  source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source), minutes on a big
-  forum artist while the cards behind it waited. In a sweep (the scan at start, the automatic sync, Refresh all) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about
-  completeness: the source stays as it was, and its pending count is left alone -- it is not in `looked`), and the old backlog is fetched by the card's own *Download* / Refresh (`auto=False`: the whole history, as ever).
-  **A source with nothing saved has no known post to stop at**, so a sweep still walks a new card to its end. `checks.py` (`sweep_checks`).
+  **A sweep takes what is new, and a bounded amount of it** (v0.79, `sync._scan(shallow=)`, `SWEEP_FILES`, `_sync_artist(auto=True)`; the user's choice, 2026-11-28, after a start sat 10+ minutes on one forum artist).
+  (1) A source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source). In a sweep (the scan at start,
+  the automatic sync, Refresh all) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about completeness; its pending count is left alone), the old backlog is fetched by the card's
+  own *Download* / Refresh (`auto=False`: the whole history, no limit). **Not while the card has unfinished files** (`pending`: a backlog held below, or files that failed fewer than `GIVE_UP` times): then the sweep walks
+  on. **A source with nothing saved has no known post to stop at**, so a sweep still walks a new card to its end. (2) **That was not the stall in the log** (the user's log of 2026-11-28: the attachment browser's page count
+  stayed at 24 while attachments went 219 -> 634 and post pages 77 -> 198 in 35 minutes): it was a DOWNLOAD of a backlog of hundreds of files, which holds its site's exclusive lane while the cards behind it wait. So a
+  sweep downloads at most `SWEEP_FILES` (200) files of one card, the newest first; the rest is held (`_held`: `failures` rows with count 0, so `pending` is not empty and the next sweep walks on), its sources are not
+  complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours).
+  `checks.py` (`sweep_checks`). The automatic sync that falls due within 30 minutes of the scan at start is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
+  setting `scan_told:<site>`, not at every start.
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow
@@ -1408,12 +1423,14 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`siteLogo`, a 64 px square `<img>`), and it loads long before a proxied thumbnail -- it was heard first, `data-ar` became 1 for every tile and
   **Full looked exactly like Squares** on those sites (the user, 2026-11-03: "I change the view and nothing happens"). A test of the layout needs
   thumbnails that arrive later than the icon (proxied: `/api/gallery/<g>/<n>/thumb`, delayed) -- with data URLs the thumbnail wins the race and the bug hides.
-- **Show days** (v0.79, Settings > Appearance, `show_days`, default off; `galDays` / `dayLabel` in app.js): a line with a label between the groups of the gallery -- Today, Yesterday, 2 days ago, 3+ days ago (3-6),
-  1 / 2 / 3 weeks ago (to 29 days), 1 month ago ... 11 months ago, 1 year ago ... -- in one artist's gallery and in "All artists". **It only draws**: the server already hands the posts out newest first, so no
-  sorting and no request; the groups are consecutive runs of `item.posted` by calendar day in the local time (a bare date is that day here, not in UTC). A post with no date (PoiPiku, some forums) has no group of
-  its own and stays in the one before it, a gallery with no dates has no lines, tiles of a site switched off do not count. The lines are `.gal-day` elements **inside `#gal-grid`** (`grid-column: 1 / -1`,
+- **Show days** (v0.79, Settings > Appearance, `show_days`, default off; `galDays` / `galOrder` / `galNeighbour` / `dayLabel` in app.js): a line with a label between the groups of the gallery -- Today, Yesterday,
+  2 days ago, 3+ days ago (3-6), 1 / 2 / 3 weeks ago (to 29 days), 1 month ago ... 11 months ago, 1 year ago ... -- in one artist's gallery and in "All artists". **It only draws, but it puts the tiles in order first**:
+  the server hands posts out newest first, not strictly (All artists lets a slow source come with a later page, whose newest posts would stand below older ones and bring "Today" back after "1 week ago"),
+  so `galOrder` sorts the TILES (DOM only, stable, from the first one out of place; the items keep their numbers; an undated post takes its predecessor's time) and the viewer's previous / next follow
+  the shown order (`galNeighbour`); switched off, the tiles go back to the server's order. Groups are calendar days in the local time (a bare date is that day here, not in UTC); a post with no date (PoiPiku,
+  some forums) has no group of its own, a gallery with no dates has no lines, tiles of a site switched off do not count. The lines are `.gal-day` elements **inside `#gal-grid`** (`grid-column: 1 / -1`,
   `flex: 0 0 100%`): code that walks `grid.children` must skip them (`galLayout` ends the row at one; `galSharpen` finds no item for them) -- rebuilt by `galDays` after tiles are added, a gallery comes back from aside,
-  a site chip is switched and the setting changes (`applySettings`). Checked in Chromium against made-up items (both layouts); `checks.py` has the setting.
+  a site chip is switched and the setting changes (`applySettings`). Checked in Chromium against made-up items (both layouts, a late batch, the viewer's order); `checks.py` has the setting.
 - **Sourcerer keeps no pictures of its own** (the user's rule, v0.33): no thumbnails, no previews, no profile pictures on
   disk. v0.32 and older kept `Userdata/Avatars/<artist>.jpg` and `Userdata/Previews/<artist>/*.jpg` (the cards' small
   copies of the newest posts, which nothing showed any more, made by a background look at *every* card -- `previews.py`, now

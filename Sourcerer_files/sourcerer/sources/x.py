@@ -15,8 +15,10 @@ a first sync of a long-running account takes at most MAX_NEW files at a
 time, and the day's requests -- X's API calls, counted as gallery-dl makes them --
 count against net.BUDGETS["x"].
 """
+import json
 import logging
 import random
+import threading
 import time
 
 import re
@@ -54,6 +56,29 @@ def match(url):
 
 def _name(url):
     return _URL.match(url.strip()).group(1)
+
+
+_ids, _ids_lock = None, threading.Lock()       # name (lower case) -> the account's id, kept in the settings (x_ids)
+
+
+def _remembered(name, new=None):
+    """An account's id, kept. A listing by name asks UserByScreenName every time (150 per quarter of an hour, 136 of 350 requests in the log of 2026-11-28); by id
+    it asks UserByRestId (500), and the id does not change when the artist renames the account. Only what X itself said (profile) is kept."""
+    global _ids
+    from .. import db
+    key = name.lower()
+    with _ids_lock:
+        if _ids is None:
+            try:
+                _ids = json.loads(db.get_setting("x_ids") or "{}")
+            except (ValueError, TypeError):
+                _ids = {}
+            if not isinstance(_ids, dict):
+                _ids = {}
+        if new and str(new).isdigit() and _ids.get(key) != str(new):
+            _ids[key] = str(new)
+            db.set_setting("x_ids", json.dumps(_ids))
+        return _ids.get(key)
 
 
 def account_key(url):
@@ -247,6 +272,7 @@ def profile(url):
             net.spend("https://x.com")
             net.note("https://x.com", "UserByScreenName")
     user = next((m[-1] for m in messages if m and m[0] == 2 and isinstance(m[-1], dict)), {})
+    _remembered(_name(url), user.get("id"))
     if user.get("media_count") is not None:
         note_total(url, user["media_count"])          # (what X says the account posted with media: the page's "images posted")
     return {"name": user.get("nick") or user.get("name") or _name(url),
@@ -265,7 +291,8 @@ def pages(url):
         raise LoginRequired("X shows a profile's media only to a logged-in account")
     net._stopped("https://x.com")
     # The requests X is asked count against the day's budget as gallery-dl makes them (its API only: /i/api/), read from its log.
-    listing = _gdl.items("https://x.com/%s/media" % _name(url), "twitter", _options(), FIELDS, site="https://x.com", only="/i/api/")
+    who = _remembered(_name(url))
+    listing = _gdl.items("https://x.com/%s/media" % ("id:" + who if who else _name(url)), "twitter", _options(), FIELDS, site="https://x.com", only="/i/api/")
     while True:
         net._stopped("https://x.com")      # spent or refused meanwhile: gallery-dl cannot see a pause
         try:
