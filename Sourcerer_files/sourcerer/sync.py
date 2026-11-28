@@ -1264,7 +1264,7 @@ def _walk_again(src, site):
     return (datetime.datetime.now(datetime.timezone.utc) - last).days >= days
 
 
-def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=auto and download):
+def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False):
     """What this source has that is new: (media newest first, walked-to-the-end
     flag, stopped-at-a-cap flag, the listing as it was walked, known posts too: _timeline places the new ones among them). skip: what a site that can skip what is known
     without asking for it (pixiv's chunks) may leave out; retry: some file is
