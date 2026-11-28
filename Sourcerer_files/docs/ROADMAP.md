@@ -54,6 +54,10 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 - **A saved file's date is the day the source published it,** never when the work was made, and a file manager's "newest first" keeps the upload
   order: the file's modified and created time are set from the post's date, or -- where a site gives none -- from the listing's order among the
   posts around it. Files saved before are put in order from the artist's menu (*Put files in upload order*).
+- **A sweep takes what is new and a bounded amount of it.** The scan at start, the automatic sync and Refresh all stop an incomplete source at its first
+  known post and download at most 200 files of one card; the rest follows with the next sweep, or at once with Download on the card (no limit).
+- **Show days** (Settings > Appearance, off by default): the gallery is put in order by date and divided by lines -- Today, Yesterday, 2 days ago, 3+ days ago,
+  1-3 weeks ago, months, years. It only draws; no request is made for it.
 
 ## Done
 

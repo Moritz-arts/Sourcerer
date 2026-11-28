@@ -638,6 +638,8 @@ def avatar(artist_id):
             _ctype, raw = net.fetch_picture(url, headers=json.loads(row["avatar_headers"]) if row["avatar_headers"] else None,
                                             limit=6 << 20, allow_video=False)
             data = imaging.avatar(io.BytesIO(raw))
+        except net.SlowDown:
+            abort(503)                          # (the site rests: no line per card, and no ten minutes of "failed" -- the picture comes as soon as the rest ends)
         except Exception as e:
             log.info("profile picture of card %d: %s", artist_id, net.reason(e))
             _avatar_failed[key] = time.monotonic()
@@ -947,6 +949,8 @@ def gallery_picture(gallery_id, number, size):
         ctype, data = gallery.picture(gallery_id, number, size)
     except (KeyError, net.NoPicture):
         abort(404)                                  # (a clip with no poster, a zip: the tile keeps its placeholder, nothing to log)
+    except net.SlowDown:
+        abort(503)                                  # (a site that rests: said once when it began, not once per picture -- 330 lines in 13 minutes drowned the log)
     except Exception as e:
         log.info("gallery picture: %s", net.reason(e))
         abort(502)
@@ -972,6 +976,8 @@ def snap_thumb(source_id):
         ctype, data = gallery.snapshot_picture(source_id, request.args.get("k", ""))
     except (KeyError, net.NoPicture):
         abort(404)
+    except net.SlowDown:
+        abort(503)
     except Exception as e:
         log.info("snapshot picture: %s", net.reason(e))
         abort(502)

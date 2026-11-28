@@ -1174,6 +1174,8 @@ def poipiku_checks():
           "a link with time left, an original with no signature and a visitor's copy are fetched as listed: no request")
     check(poipiku._thumb("https://cdn.poipiku.com/user_img02/000000002/013202411_YJMjMxhKf.jpeg") == "https://cdn.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg_360.jpg",
           "the small rendition is the site's own, under cdn.poipiku.com/<nine digits>/, wherever the original is served from")
+    check(poipiku._thumb("https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg") == "https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg_360.jpg",
+          "a file listed on img.poipiku.com keeps its host for the small rendition")
     check(accounts.key_for("https://cdn.poipiku.com/000000002/x.png") is None and accounts.key_for("https://img.poipiku.com/x") is None and accounts.key_for("https://poipiku.com/f/x") == "poipiku",
           "the login's cookie goes to the site, not to the picture hosts: they serve public renditions and signed links, and with a cookie every thumbnail spent the day's budget")
     posted, answer = [], {}
@@ -1206,6 +1208,21 @@ def poipiku_checks():
         except RuntimeError as e:
             raised = "no new link" in str(e)
         check(raised and len(posted) == 1, "...and a refused file's renewal says it, without asking again")
+        # a login that ran out fails every post alike: after SITE_AFTER posts the site is left alone, not asked once per post
+        poipiku._fresh.clear(); poipiku._failed.clear(); poipiku._site_off = 0.0; posted.clear(); answer["error"] = 1
+        sig = lambda post: "https://cdn.poipiku.com/000000002/%09d_AAA.png?Expires=1&Signature=s&Key-Pair-Id=K" % post
+        for post in (13202401, 13202402, 13202403):
+            try:
+                poipiku._link(sig(post))
+            except RuntimeError:
+                pass
+        try:
+            poipiku._link(sig(13202404))
+            raised = False
+        except RuntimeError as e:
+            raised = "several posts" in str(e)
+        check(len(posted) == 3 and raised, "three posts without a new link stop the whole site for a while: the fourth is not even asked", (len(posted), raised))
+        poipiku._site_off = 0.0
         answer.clear(); poipiku._fresh.clear(); poipiku._failed.clear(); posted.clear()
         stale = old_link("ZZZ")
         try:
@@ -1216,7 +1233,7 @@ def poipiku_checks():
         check(raised, "a post that no longer names the file raises: nothing else is saved in its place")
     finally:
         net.post_read = real_post
-        poipiku._fresh.clear(); poipiku._failed.clear()
+        poipiku._fresh.clear(); poipiku._failed.clear(); poipiku._site_off = 0.0
 
     # net: a FILE refused with 403 on a signed link is asked for again once with the link the site gives now; a signed link counts by its path in the refusals
     class Signed(http.server.BaseHTTPRequestHandler):
@@ -1597,8 +1614,8 @@ def sweep_checks():
     sources.SITES.insert(0, fake)
     try:
         with db.connect() as con:
-            con.execute("DELETE FROM artists WHERE id IN (41, 42, 43)")
-            for aid, name, complete, known in ((41, "Sweep A", 0, 10), (42, "Sweep B", 1, 10), (43, "Sweep C", 0, 0)):
+            con.execute("DELETE FROM artists WHERE id IN (41, 42, 43, 44)")
+            for aid, name, complete, known in ((41, "Sweep A", 0, 10), (42, "Sweep B", 1, 10), (43, "Sweep C", 0, 0), (44, "Sweep D", 0, 0)):
                 folder = root / name
                 folder.mkdir()
                 con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', 'keep_all', 1, 0)", (aid, name, str(folder)))
@@ -1624,10 +1641,127 @@ def sweep_checks():
         reads.clear()
         sync._sync_artist(41)                                              # the card's own Download / Refresh: the whole history
         check(len(reads) == 3 and count(41) == (30, 1), "a download asked for on the card walks the whole history and completes the source", (reads, count(41)))
+        # a backlog is not downloaded in one go by a sweep: SWEEP_FILES of it, the rest held for the next sweep, which walks on (nothing is complete until it is all there)
+        real_cap, sync.SWEEP_FILES = sync.SWEEP_FILES, 12
+        try:
+            sync._sync_artist(44, auto=True)
+            with db.connect() as con:
+                held = con.execute("SELECT COUNT(*) FROM failures WHERE artist_id = 44").fetchone()[0]
+                pending = con.execute("SELECT pending FROM artists WHERE id = 44").fetchone()[0]
+            check(count(44) == (12, 0) and held == 18 and pending == 18, "a sweep downloads the newest SWEEP_FILES of a backlog, holds the rest, and the source stays incomplete", (count(44), held, pending))
+            sync._sync_artist(44, auto=True)
+            check(count(44) == (24, 0), "the next sweep walks on (held files mean unfinished, so no early stop) and takes the next ones", count(44))
+            sync._sync_artist(44, auto=True)
+            with db.connect() as con:
+                held = con.execute("SELECT COUNT(*) FROM failures WHERE artist_id = 44").fetchone()[0]
+            check(count(44) == (30, 1) and held == 0, "the last sweep gets the rest, nothing is held, and the source is complete", (count(44), held))
+        finally:
+            sync.SWEEP_FILES = real_cap
     finally:
         sources.SITES.remove(fake)
-        for aid in (41, 42, 43):
+        with db.connect() as con:
+            for table in ("files", "sources", "failures"):
+                con.execute("DELETE FROM %s WHERE artist_id IN (41, 42, 43, 44)" % table)
+            con.execute("DELETE FROM artists WHERE id IN (41, 42, 43, 44)")
+        for aid in (41, 42, 43, 44):
             sync._running.pop(aid, None)
+
+
+def review_checks():
+    """2026-11-28, the review of the first start-scan change and the log of a real start."""
+    from sourcerer import accounts, sync
+    from sourcerer.sources import x as xsrc
+    # 1. a refused file counts by its address, signed or not: a forum that routes through index.php? names its file in the query
+    check(net._unsigned("https://cdn.poipiku.com/1/a.png?Expires=1&Signature=s&Key-Pair-Id=K") == "https://cdn.poipiku.com/1/a.png"
+          and net._unsigned("https://f.example/forum/index.php?attachments/12/") == "https://f.example/forum/index.php?attachments/12/"
+          and net._unsigned("https://f.example/x.php?a=1&Signature=s&b=2") == "https://f.example/x.php?a=1&b=2", "only a signed link's signature is cut from the address of a refused file")
+    net._refused.clear()
+    net._state["paused"], net._state["unfriendly"] = {}, {}
+    try:
+        for n in range(net.FILE_REFUSALS - 1):
+            net._refusal("https://forum.example/forum/index.php?attachments/%d/" % n, False, True)
+        check(net.paused("https://forum.example/") is None, "seven different files of a forum that routes through index.php? are not yet a run of refusals")
+        net._refusal("https://forum.example/forum/index.php?attachments/99/", False, True)
+        check(net.paused("https://forum.example/") is not None, "... the eighth rests the forum: its files are not one file")
+        # 2. a kind of request with a small window of its own (X's timelines) is left alone before it is empty, not at 3 left
+        net._state["paused"], net._state["unfriendly"] = {}, {}
+        reset = str(int(time.time() + 600))
+        net.announce("https://x.com/i/api/graphql/x/UserPhotoTimeline", {"x-rate-limit-limit": "50", "x-rate-limit-remaining": "30", "x-rate-limit-reset": reset}, "UserPhotoTimeline")
+        check(net.paused("https://x.com") is None, "X with most of its window left is not rested")
+        net.announce("https://x.com/i/api/graphql/x/UserPhotoTimeline", {"x-rate-limit-limit": "50", "x-rate-limit-remaining": "5", "x-rate-limit-reset": reset}, "UserPhotoTimeline")
+        rest = net.paused("https://x.com")
+        check(rest is not None and 600 < rest[0] - time.time() < 760 and "nearly used up" in rest[1], "X with 5 of 50 left rests until its window reopens, before 429 and not at 3 left", rest)
+        net._state["paused"], net._state["unfriendly"] = {}, {}
+        net.announce("https://m.example/api/v1/x", {"X-RateLimit-Limit": "300", "X-RateLimit-Remaining": "2", "X-RateLimit-Reset": reset}, "")
+        check(net.paused("https://m.example") is None, "a site whose window is one for all requests (Mastodon's) is waited for by window_wait, not rested")
+        # 3. the log says what lane a forum is read on
+        entry = ["d", {"/forum/index.php": [60, 0]}]
+        net._fast.add("lane.example")
+        check(net._tally_text("lane.example", entry).endswith("; quiet lane"), "the tally names the quiet lane")
+        net._fast.discard("lane.example")
+        net._clean["lane.example"] = 5
+        check("careful lane (5 of %d quiet requests" % net.FRIENDLY_AFTER in net._tally_text("lane.example", entry), "... and the careful one, with how far it is from the quiet one")
+        net._clean.pop("lane.example", None)
+        check(net._tally_text("plain.example", entry).endswith("(/forum/index.php 60)"), "... and nothing for a site with no such lane")
+    finally:
+        net._refused.clear()
+        net._state["paused"], net._state["unfriendly"] = {}, {}
+        net._fast.discard("lane.example")
+        net._clean.pop("lane.example", None)
+
+    # 4. a forum's static files carry no login
+    key = "xenforo:pub.example"
+    accounts._write(key, {"key": key, "saved": accounts._now(), "how": "test", "state": "ok", "checked": accounts._now(), "why": "", "base": "https://pub.example/forum",
+                          "cookies": [{"name": "xf_user", "value": "1,a", "domain": "pub.example", "path": "/", "expires": 0}]})
+    try:
+        check(accounts.account_for("https://pub.example/forum/data/avatars/m/1/2.jpg") is None and accounts.account_for("https://pub.example/forum/data/xfmg/thumbnail/1/2-x.jpg") is None
+              and not accounts.headers_for("https://pub.example/forum/data/avatars/m/1/2.jpg"), "a forum's avatars and gallery thumbnails are asked for without the login (they would spend its day)")
+        check(accounts.account_for("https://pub.example/forum/index.php?members/1/") == key and accounts.account_for("https://pub.example/forum/data/attachments/0/1-x.jpg") == key,
+              "... its pages and its attachment copies still carry it")
+    finally:
+        accounts._path(key).unlink(missing_ok=True)
+
+    # 5. no line per picture while a site rests: a quiet 503, and no "failed" memory for an avatar
+    client = server.app.test_client()
+    real_picture = gallery.picture
+
+    def resting(*a, **k):
+        raise net.SlowDown("Forum rests until 02:26")
+    gallery.picture = resting
+    try:
+        check(client.get("/api/gallery/rest1/0/thumb").status_code == 503, "a picture of a site that rests answers 503 (and the log does not say it once per picture)")
+    finally:
+        gallery.picture = real_picture
+
+    # 6. X is listed by the account's id once it is known: UserByRestId allows 500 per window, UserByScreenName 150
+    saved = (xsrc._ids, xsrc._gdl.available, xsrc._gdl.items, accounts.logged_in)
+    seen = []
+    try:
+        db.set_setting("x_ids", "{}")
+        xsrc._ids = None
+        check(xsrc._remembered("Artist_A") is None and xsrc._remembered("Artist_A", "12345") == "12345" and xsrc._remembered("artist_a") == "12345"
+              and xsrc._remembered("Artist_A", "no") == "12345", "X: an account's id is kept by its name, only a number is believed")
+        xsrc._gdl.available, accounts.logged_in = (lambda: True), (lambda key: True)
+        xsrc._gdl.items = lambda url, *a, **k: (seen.append(url), iter([]))[1]
+        list(xsrc.pages("https://x.com/Artist_A"))
+        list(xsrc.pages("https://x.com/Artist_B"))
+        check(seen == ["https://x.com/id:12345/media", "https://x.com/Artist_B/media"], "X: a known account is listed by its id, an unknown one by its name", seen)
+    finally:
+        xsrc._ids, xsrc._gdl.available, xsrc._gdl.items, accounts.logged_in = saved
+        db.set_setting("x_ids", "{}")
+
+    # 7. the day's "half of today's requests" line is said once a day, not at every start
+    try:
+        db.set_setting("scan_told:w.example", "")
+        sync._scan_said.clear()
+        sync._log.clear()
+        sync._scan_told("w.example", "Wsite")
+        sync._scan_said.clear()                                           # (a restart)
+        sync._scan_told("w.example", "Wsite")
+        check(len([e for e in sync._log if "half of today's requests" in e["text"]]) == 1, "the notice that a site's scans wait for tomorrow is said once a day, also across a restart")
+    finally:
+        db.set_setting("scan_told:w.example", "")
+        sync._scan_said.clear()
 
 
 def library_checks():
@@ -1810,7 +1944,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

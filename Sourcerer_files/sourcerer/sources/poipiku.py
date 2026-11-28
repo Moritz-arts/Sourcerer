@@ -138,9 +138,12 @@ def _run(fn, *args):
 
 
 def _thumb(base):
-    """The site's small rendition of a file: public and unsigned, and only under cdn.poipiku.com/<nine digits>/ -- a member's original may be served from another path or host (user_img..)."""
-    m = re.search(r"/(\d{9})/([^/?#]+)$", base)
-    return "https://cdn.poipiku.com/%s/%s_360.jpg" % (m.group(1), m.group(2)) if m else base + "_360.jpg"
+    """The site's small rendition of a file: public and unsigned, under <host>/<nine digits>/ -- cdn.poipiku.com, also for a member's original served from another path
+    (user_img..); a file listed on img.poipiku.com keeps its own host (its rendition may live there only)."""
+    m = re.match(r"https://(cdn|img)\.poipiku\.com/(user_img\d+/)?(\d{9})/([^/?#]+)$", base)
+    if not m:
+        return base + "_360.jpg"
+    return "https://%s.poipiku.com/%s/%s_360.jpg" % ("img" if m.group(1) == "img" and not m.group(2) else "cdn", m.group(3), m.group(4))
 
 
 def _media(f):
@@ -174,11 +177,13 @@ def _media(f):
 # says what it says. A link that is good, and every visitor's copy (no query), costs no request. The request is a guess lane (net.guess): its 403 is no verdict on the login.
 RENEW = 30
 FAILED_FOR = 300                               # seconds a post whose new links could not be had is left alone
+SITE_AFTER, SITE_FAILED_FOR = 3, 600           # ... and when that many posts failed within it, the whole site (a login that ran out is no post's fault) for this long
 _EXPIRES = re.compile(r"[?&]Expires=(\d+)")
 _IDS = re.compile(r"^https://[^/]+/(?:user_img\d+/)?(\d{9})/(\d{9})_[^/?#]+\?")      # the account's nine digits, then the file's name, which begins with the post's nine
 _SRC = re.compile(r'src="([^"]*)"')
 _fresh = {}                                    # post id -> ([the post's links as the site gave them], the time its first one runs out)
 _failed = {}                                   # post id -> when its last renewal failed
+_site_off = 0.0                                # when several posts in a row got no new link: nothing is asked for SITE_FAILED_FOR seconds
 _locks, _locks_mu = {}, threading.Lock()
 
 
@@ -199,6 +204,7 @@ def _lock_of(post):
 def _link(url, drop=False):
     """The new link of the file `url` names, asked of the site (once per post at a time: its files are fetched side by side and wait for the same answer). Raises when it cannot be had.
     drop: the link in hand was just refused, so what is kept of its post is not to be believed."""
+    global _site_off
     m = _IDS.match(url)
     if not m:
         raise RuntimeError("not a PoiPiku link")
@@ -217,6 +223,8 @@ def _link(url, drop=False):
             return good()
         if time.time() - _failed.get(post, 0) < FAILED_FOR:
             raise RuntimeError("PoiPiku gave no new link for this post a moment ago")
+        if time.time() - _site_off < SITE_FAILED_FOR:
+            raise RuntimeError("PoiPiku gave no new links for several posts a moment ago")
         net._stopped(HOME)
         page = "%s/%s/%s.html" % (HOME, user, post)
         cookie = accounts.headers_for(HOME + "/").get("Cookie", "")
@@ -233,9 +241,14 @@ def _link(url, drop=False):
         except net.SlowDown:
             raise
         except Exception as e:
-            _failed[post] = time.time()
+            now = time.time()
+            _failed[post] = now
             log.warning("PoiPiku: no new link for post %s: %s", post, net.reason(e))
+            if len([t for t in _failed.values() if now - t < FAILED_FOR]) >= SITE_AFTER and now - _site_off > SITE_FAILED_FOR:
+                _site_off = now
+                log.warning("PoiPiku: no new link for %d posts in a row -- the login may have run out (Manage Accounts); not asked again for %d minutes", SITE_AFTER, SITE_FAILED_FOR // 60)
             raise
+        _site_off = 0.0
         runs = [e for e in map(_left, links) if e is not None]
         _fresh[post] = (links, time.time() + min(runs) if runs else 0)
         for old in [k for k, v in _fresh.items() if v[1] < time.time()]:       # (only written under a post's lock; a stale one is dropped on the way)
