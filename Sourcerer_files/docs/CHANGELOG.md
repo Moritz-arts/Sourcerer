@@ -3,6 +3,11 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.83 — 2026-11-28
+
+- Profile pictures are kept on disk, looked for again weekly or when the artist is refreshed, and removed with the artist
+- pixivFanbox: posts only a supporter may read are counted and told, so a creator's missing posts are explained
+
 ## v0.82 — 2026-11-28
 
 - Forums: a member the gallery does not know has nothing to list, and the rest v0.81 put on a forum is lifted
