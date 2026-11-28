@@ -214,6 +214,10 @@ img.ic.logo.fav { object-fit: contain; border-radius: 3px; }          /* a site'
 .gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--gal, 200px), 1fr)); gap: 8px; }
 .gal-grid.justified { display: flex; flex-wrap: wrap; align-content: flex-start; }
 .gal-grid.justified .gal-tile { aspect-ratio: auto; flex: none; }
+/* Show days: a line between the groups of posts, across the whole width in the grid and in Full's rows alike. */
+.gal-day { grid-column: 1 / -1; flex: 0 0 100%; display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.gal-day:first-child { margin-top: 0; }
+.gal-day::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
 .gal-tile { position: relative; aspect-ratio: 1; padding: 0; border: none; border-radius: var(--radius); overflow: hidden;
   background: var(--surface-1); cursor: zoom-in; display: block; }
 .gal-tile:hover { filter: brightness(1.06); }
