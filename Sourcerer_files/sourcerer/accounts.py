@@ -157,9 +157,16 @@ def forum_base(url):
     return "https://%s%s" % (parts.netloc.lower(), path.rstrip("/"))
 
 
+# Hosts that serve public renditions and signed links (PoiPiku's): they need no cookie, and with one every thumbnail and file went through the careful login lane
+# and was counted in the site's daily budget (1000: a gallery and a sync spent it in minutes, and the whole site rested).
+NO_LOGIN = ("cdn.poipiku.com", "img.poipiku.com")
+
+
 def key_for(url):
     """The cookie account a URL's host belongs to, or None."""
     host = host_of(url)
+    if host in NO_LOGIN:
+        return None
     for key, (_label, _login, domains, _ok) in SITES.items():
         if any(host == d or host.endswith("." + d) for d in domains):
             return key

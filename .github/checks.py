@@ -1148,7 +1148,7 @@ def poipiku_checks():
         check(sources.kind_of(url) == "poipiku" and poipiku.normalize(url) == "https://poipiku.com/2/", "a PoiPiku link is the artist's page: " + url)
     for url in ("https://poipiku.com/", "https://poipiku.com/MyHomePcV.jsp?ID=-1", "https://poipiku.com/IllustListPcV.jsp?PG=0&ID=-1", "https://poipiku.com.evil.example/2/"):
         check(sources.kind_of(url) != "poipiku", "...but not " + url)
-    check(sources.account_key("https://poipiku.com/2/") == "poipiku" and accounts.key_for("https://cdn.poipiku.com/x") == "poipiku", "the login's cookies go to the picture host too")
+    check(sources.account_key("https://poipiku.com/2/") == "poipiku" and accounts.key_for("https://poipiku.com/f/x") == "poipiku", "a PoiPiku link names the login")
     check(accounts.SITES["poipiku"][3]({"POIPIKU_LK": ""}) is False and accounts.SITES["poipiku"][3]({"POIPIKU_LK": "abc"}) is True,
           "a visitor's empty POIPIKU_LK is no login")
     guest = poipiku._media({"url": "https://cdn.poipiku.com/000000002/013202411_YJMjMxhKf.png_640.jpg", "post": "13202427", "num": 1, "user": "2"})
@@ -1165,47 +1165,110 @@ def poipiku_checks():
     for icon in ("https://cdn.poipiku.com/img/publish_pass.png", "https://cdn.poipiku.com/assets/img/x.png", "https://evil.example/000000002/a.png", ""):
         check(poipiku._media({"url": icon, "post": "1", "num": 1, "user": "2"}) is None, "an icon or a foreign address is no file of the artist: " + icon)
 
-    # a signed link runs out while its file waits (a sync lists everything first): resolve() asks the site for the post's links again, once per post, and only for a link that is running low
+    # a signed link runs out while its file waits (a sync lists everything first, the gallery shows hour-old snapshots): resolve() asks the site for the post's links again, once per post,
+    # only for a link that is running low, and falls back to the listed link; renew() is net's hook for a signed file that was refused
     import time as _time
-    old_link = lambda n: "https://cdn.poipiku.com/000000002/013202411_%s.png?Expires=%d&Signature=aB-c~d_e&Key-Pair-Id=K2ABC" % (n, _time.time() - 60)
-    live_link = lambda n: "https://cdn.poipiku.com/000000002/013202411_%s.png?Expires=%d&Signature=new-sig&Key-Pair-Id=K2ABC" % (n, _time.time() + 3600)
+    link = lambda n, left, sig: "https://cdn.poipiku.com/000000002/013202427_%s.png?Expires=%d&Signature=%s&Key-Pair-Id=K2ABC" % (n, _time.time() + left, sig)
+    old_link, live_link = (lambda n: link(n, -60, "old")), (lambda n: link(n, 3600, "new"))
     check(poipiku.resolve(mine) is None and poipiku.resolve(guest) is None and poipiku.resolve(member) is None,
           "a link with time left, an original with no signature and a visitor's copy are fetched as listed: no request")
-    posted = []
+    check(poipiku._thumb("https://cdn.poipiku.com/user_img02/000000002/013202411_YJMjMxhKf.jpeg") == "https://cdn.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg_360.jpg",
+          "the small rendition is the site's own, under cdn.poipiku.com/<nine digits>/, wherever the original is served from")
+    check(accounts.key_for("https://cdn.poipiku.com/000000002/x.png") is None and accounts.key_for("https://img.poipiku.com/x") is None and accounts.key_for("https://poipiku.com/f/x") == "poipiku",
+          "the login's cookie goes to the site, not to the picture hosts: they serve public renditions and signed links, and with a cookie every thumbnail spent the day's budget")
+    posted, answer = [], {}
     real_post = net.post_read
 
     def detail(url, json=None, headers=None, data=None):
-        posted.append((url, dict(data), dict(headers)))
+        posted.append((url, dict(data), dict(headers), getattr(net._local, "guess", False)))
+        if "error" in answer:
+            return {"result": 0, "html": "", "error_code": -2}
         return {"html": '<img src="https://cdn.poipiku.com/img/lock.png"><a><img src="%s"><img src="%s">' % (live_link("AAA").replace("&", "&amp;"), live_link("BBB"))}
     net.post_read = detail
     try:
-        poipiku._fresh.clear()
-        # (the first src of the answer is an icon: gallery-dl numbers every src, and so does the listing's `num`)
+        poipiku._fresh.clear(); poipiku._failed.clear()
         expired = [poipiku._media({"url": old_link(n), "post": "13202427", "num": i, "user": "2"}) for i, n in ((2, "AAA"), (3, "BBB"))]
         one, two = poipiku.resolve(expired[0]), poipiku.resolve(expired[1])
         check(one and one[0] == live_link("AAA") and two and two[0] == live_link("BBB") and one[1] is None and len(posted) == 1,
               "an expired link is replaced by the site's new one, and the other file of the post takes it from the same answer", (one, two, len(posted)))
         check(posted[0][0] == "https://poipiku.com/f/ShowIllustDetailF.jsp" and posted[0][1] == {"ID": "2", "TD": "13202427", "AD": "-1", "PAS": ""}
-              and posted[0][2]["Referer"] == "https://poipiku.com/2/13202427.html" and "LANG=en" in posted[0][2]["Cookie"], "...with the post's own detail request, as the listing makes it", posted)
-        poipiku._fresh.clear()
-        stale = poipiku._media({"url": old_link("ZZZ"), "post": "13202427", "num": 2, "user": "2"})
+              and posted[0][2]["Referer"] == "https://poipiku.com/2/13202427.html" and "LANG=en" in posted[0][2]["Cookie"] and posted[0][3] is True,
+              "...with the post's own detail request, as the listing makes it, and as a guess lane (its 403 is no verdict on the login)", posted)
+        check(poipiku.renew(old_link("AAA")) == live_link("AAA") and len(posted) == 2, "a refused file's link is replaced by asking again: what was kept for the post is not believed", len(posted))
+        check(poipiku.renew("https://cdn.poipiku.com/000000002/013202427_AAA.png") is None, "a file with no signature has nothing to renew")
+        # the site cannot give one (the login ran out, the post changed): the listed link is used, and the site is not asked again for the post for a while
+        poipiku._fresh.clear(); poipiku._failed.clear(); posted.clear(); answer["error"] = 1
+        check(poipiku.resolve(expired[0]) is None and poipiku.resolve(expired[1]) is None and len(posted) == 1,
+              "no new link to be had: the listed one goes out as it is, and the site is asked once for the post, not once per file", len(posted))
         try:
-            poipiku.resolve(stale)
+            poipiku.renew(old_link("AAA"))
             raised = False
         except RuntimeError as e:
             raised = "no new link" in str(e)
+        check(raised and len(posted) == 1, "...and a refused file's renewal says it, without asking again")
+        answer.clear(); poipiku._fresh.clear(); poipiku._failed.clear(); posted.clear()
+        stale = old_link("ZZZ")
+        try:
+            poipiku._link(stale)
+            raised = False
+        except RuntimeError as e:
+            raised = "no new link for this file" in str(e)
         check(raised, "a post that no longer names the file raises: nothing else is saved in its place")
-        net.post_read = lambda *a, **k: {"error_code": 1, "html": "login"}
-        poipiku._fresh.clear()
-        try:
-            poipiku.resolve(expired[0])
-            raised = False
-        except RuntimeError as e:
-            raised = "no new link" in str(e)
-        check(raised, "a site that answers with an error (the login ran out) is said, not guessed at")
     finally:
         net.post_read = real_post
-        poipiku._fresh.clear()
+        poipiku._fresh.clear(); poipiku._failed.clear()
+
+    # net: a FILE refused with 403 on a signed link is asked for again once with the link the site gives now; a signed link counts by its path in the refusals
+    class Signed(http.server.BaseHTTPRequestHandler):
+        hits = []
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            Signed.hits.append(self.path)
+            ok = "Signature=new" in self.path
+            body, kind = (jpeg((10, 120, 10), (32, 24)), "image/jpeg") if ok else (b"<Error><Code>AccessDenied</Code></Error>", "text/xml")
+            self.send_response(200 if ok else 403)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Signed)
+    folder = pathlib.Path(tempfile.mkdtemp(dir=WORK))
+    host = net.urllib.parse.urlparse(base).hostname
+    net.RENEWERS[host] = lambda url: url.replace("Signature=old", "Signature=new")
+    try:
+        got = net.download(base + "/000000002/a.png?Expires=1&Signature=old", folder)
+        check(got[2] == ".jpg" and [h.partition("?")[2][-13:] for h in Signed.hits] == ["Signature=old", "Signature=new"], "a signed file that is refused is asked for again once, with the new link", Signed.hits)
+        Signed.hits.clear()
+        net.RENEWERS[host] = lambda url: None
+        try:
+            net.download(base + "/000000002/a.png?Expires=1&Signature=old", folder)
+            refused = False
+        except Exception as e:
+            refused = "403" in net.reason(e)
+        check(refused and len(Signed.hits) == 1, "...and when the site has no new link the refusal stands, asked once", Signed.hits)
+        Signed.hits.clear()
+        net.RENEWERS[host] = lambda url: url.replace("Signature=old", "Signature=older")
+        try:
+            net.download(base + "/000000002/a.png?Expires=1&Signature=old", folder)
+        except Exception:
+            pass
+        check(len(Signed.hits) == 2, "...a new link that is refused too is not chased: one more try, no more", Signed.hits)
+    finally:
+        net.RENEWERS.pop(host, None)
+    net._refused.clear()
+    net._state["paused"] = {}
+    for n in range(12):
+        net._refusal("https://cdn.poipiku.com/000000002/a.png?Expires=1&Signature=s%d" % n, False, True)
+    check(net.paused("https://cdn.poipiku.com/x") is None, "one file refused again and again with a new signature each time is one file, not a run of refusals")
+    net._refused.clear()
+    for n in range(net.FILE_REFUSALS):
+        net._refusal("https://cdn.poipiku.com/000000002/%d.png?Expires=1&Signature=s" % n, False, True)
+    check(net.paused("https://cdn.poipiku.com/x") is not None, "...while different files in a row still rest the site")
+    net._refused.clear()
+    net._state["paused"] = {}
 
     # the accounts a login follows: the authors of the Following feed (the cards of the public pages), paged by PG
     def card(uid, name, avatar="profile_20200101000000.jpeg"):

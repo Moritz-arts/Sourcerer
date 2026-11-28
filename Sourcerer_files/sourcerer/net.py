@@ -272,6 +272,9 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
          "fanbox": "Fanbox", "fantia": "Fantia", "poipiku": "PoiPiku"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
+# host -> fn(url): the same file's new address (or None) for a signed link a FILE request was refused (403) with. PoiPiku's originals are CloudFront
+# links that run out, and a gallery or a sync may hold one for hours: the file is asked for again once, with the link the site gives now.
+RENEWERS = {}
 
 
 class SlowDown(Exception):
@@ -709,6 +712,19 @@ def _say_refusal(url, resp):
 _refused = {}               # site -> [pages, lists and API calls refused in a row, since, the files refused in a row]
 
 
+def _renewed(url):
+    fn = RENEWERS.get((urllib.parse.urlparse(url).hostname or "").lower())
+    if not fn:
+        return None
+    try:
+        return fn(url)
+    except SlowDown:
+        raise
+    except Exception as e:                        # (the refusal stands, and says what it said)
+        log.info("a new link for %s: %s", urllib.parse.urlparse(url).hostname, reason(e))
+        return None
+
+
 def _refusal(url, ok, file=False):
     """A login refused again and again (401/403) is not asked further for a while.
 
@@ -727,7 +743,7 @@ def _refusal(url, ok, file=False):
         if now - since > 900:
             pages, since, files = 0, now, set()
         if file:
-            files.add(url)
+            files.add(url.partition("?")[0])        # (a signed link is the same file with every new signature)
         else:
             pages += 1
         _refused[site] = [pages, since, files]
@@ -1063,6 +1079,7 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
     host = urllib.parse.urlparse(url).hostname or ""
     tries = tries or (RETRIES if method == "GET" else 1)
     attempt = handshakes = 0
+    renewed = False
     while attempt < tries:
         session = _picture_session() if pooled else _session()
         if lane:
@@ -1078,6 +1095,13 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
             resp = session.request(method, url, params=params, stream=stream, timeout=TIMEOUT,
                                    headers=headers, data=data, json=json)
             code = resp.status_code
+            if code == 403 and file and not renewed:
+                fresh = _renewed(url)
+                if fresh and fresh != url:
+                    renewed = True
+                    resp.close()
+                    url = fresh
+                    continue                      # the same attempt again, with the new link
             if lane:                              # a login's or a token's request: tallied, and the limit it announces is read
                 note(url, _endpoint(url), code)
                 announce(url, resp.headers)
