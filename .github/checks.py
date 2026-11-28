@@ -34,6 +34,7 @@ import copy
 import hashlib
 import http.server
 import io
+import json
 import pathlib
 import re
 import shutil
@@ -1726,7 +1727,7 @@ def review_checks():
     finally:
         accounts._path(key).unlink(missing_ok=True)
 
-    # 4b. a member the Media Gallery does not know has no page there (404): its attachments are read, no "could not be reached" at every sweep
+    # 4b. a member the Media Gallery does not know has no page there (404): nothing to list and nothing else asked (v0.81 read the attachment browser, whose error page rested the forum)
     from sourcerer.sources import _gdl
     forum = serve(Forum)
     real_uses, real_items = xenforo._uses_media_gallery, _gdl.items
@@ -1736,12 +1737,24 @@ def review_checks():
         yield                                                      # (a generator, like gallery-dl's listing)
     xenforo._uses_media_gallery, _gdl.items = (lambda url: True), no_page
     try:
-        xenforo._attachments.clear()
-        xenforo._read_posts.clear()
+        MODE["hits"].clear()
         got = [m for page in xenforo.pages(forum + "/members/tester.12/") for m in page]
-        check(len(got) == 3, "a member the gallery does not know (404 on its page) is read from its attachment browser", len(got))
+        check(got == [] and not [h for h in MODE["hits"] if "attachment-browser" in h] and net.paused(forum + "/") is None,
+              "a member the gallery does not know (404 on its page) has nothing to list: no warning, no other page asked, no rest", (got, MODE["hits"]))
     finally:
         xenforo._uses_media_gallery, _gdl.items = real_uses, real_items
+
+    con = db.connect()                                               # the rest v0.81 put on a forum is lifted once; another site's rest stays
+    try:
+        con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('paused', ?)",
+                    (json.dumps({"forum.example": [time.time() + 999, "it let only a browser through"], "other.example": [time.time() + 999, "it asked Sourcerer to slow down"]}),))
+        db._lift_forum_rest(con)
+        left = json.loads(con.execute("SELECT value FROM settings WHERE key = 'paused'").fetchone()[0])
+        con.execute("DELETE FROM settings WHERE key = 'paused'")
+        con.commit()
+    finally:
+        con.close()
+    check(list(left) == ["other.example"], "v0.82 lifts the rest 'it let only a browser through' and no other", left)
 
     # 5. no line per picture while a site rests: a quiet 503, and no "failed" memory for an avatar
     client = server.app.test_client()

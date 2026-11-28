@@ -251,22 +251,35 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'pixivfanbox_follows_v1'").fetchone():
             con.execute("DELETE FROM settings WHERE key = 'follows_at:pixivfanbox' OR key LIKE 'follows_read:pixivfanbox:%'")
             con.execute("INSERT INTO settings (key, value) VALUES ('pixivfanbox_follows_v1', '1')")
+        # v0.82: v0.81 rested a forum for six hours ("it let only a browser through") over a member with no gallery page; that rest is lifted once. A real bot check
+        # asks for its rest again at the next look.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'forum_pause_v1'").fetchone():
+            _lift_forum_rest(con)
+            con.execute("INSERT INTO settings (key, value) VALUES ('forum_pause_v1', '1')")
     _move_fanbox_login()
 
 
-def _rename_json(con, key, rename):
-    """The setting `key` is a JSON object: its entries named in `rename` ({old: new}) go under their new names."""
+def _rename_json(con, key, rename, drop=None):
+    """The setting `key` is a JSON object: its entries named in `rename` ({old: new}) go under their new names, and the entries `drop(value)` says yes to are removed."""
     row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     try:
         data = json.loads(row[0]) if row else None
     except ValueError:
         return
-    if isinstance(data, dict) and any(old in data for old in rename):
+    gone = [k for k, v in data.items() if drop and drop(v)] if isinstance(data, dict) else []
+    if isinstance(data, dict) and (gone or any(old in data for old in rename)):
         for old, new in rename.items():
             if old in data and new not in data:
                 data[new] = data[old]
             data.pop(old, None)
+        for k in gone:
+            data.pop(k, None)
         con.execute("UPDATE settings SET value = ? WHERE key = ?", (json.dumps(data), key))
+
+
+def _lift_forum_rest(con):
+    """Every site's rest that says "it let only a browser through" is lifted (once: v0.81 rested a forum for six hours over a member with no gallery page)."""
+    _rename_json(con, "paused", {}, drop=lambda v: isinstance(v, list) and len(v) > 1 and v[1] == "it let only a browser through")
 
 
 def _rename_fanbox(con):
