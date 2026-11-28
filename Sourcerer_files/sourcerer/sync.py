@@ -945,7 +945,9 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                 if ordering and getattr(site, "MAX_NEW", 0):
                     return None                       # (a site whose posts all carry their date: the files have it already)
                 if download or ordering:
-                    fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending))
+                    # A sweep (the scan at start, the automatic sync, Refresh all) takes what is new: a source that is not complete stops at its first known post too
+                    # (walked None: no word about completeness), or one stuck at "not complete" -- a few files that never came -- was read page by page to its very first post at every start.
+                    fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download)
                 elif scanning:
                     fresh, capped = _peek(src, site, cur), False
                 else:
@@ -999,7 +1001,8 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         if out["walked"] is not None:
             walked[src["id"]] = out["walked"]
         if out["looked"]:
-            looked.add(src["id"])
+            if not (download and out["walked"] is None):       # (a source read only as far as its first known post says nothing of what is left of it)
+                looked.add(src["id"])
             todo += [(src, out["site"], m) for m in out["fresh"]]
 
     if scanning:
@@ -1261,11 +1264,13 @@ def _walk_again(src, site):
     return (datetime.datetime.now(datetime.timezone.utc) - last).days >= days
 
 
-def _scan(src, site, known, cur, skip=frozenset(), retry=False):
+def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=auto and download):
     """What this source has that is new: (media newest first, walked-to-the-end
     flag, stopped-at-a-cap flag, the listing as it was walked, known posts too: _timeline places the new ones among them). skip: what a site that can skip what is known
     without asking for it (pixiv's chunks) may leave out; retry: some file is
-    unfinished, so such a site walks on instead of stopping at the first known page."""
+    unfinished, so such a site walks on instead of stopping at the first known page.
+    shallow: a sweep -- a source that is not complete stops at its first known page as a complete one does, and the flag says None (it was not walked to the end,
+    and nothing is claimed of it). A source with nothing saved has no known post to stop at: it is walked to its end as ever."""
     fresh, seen, order = [], set(), []
     skips = getattr(site, "SKIPS_KNOWN", False)
     listing = site.pages(src["url"], skip) if skips else site.pages(src["url"])
@@ -1290,6 +1295,8 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False):
         # older was seen too -- but only after one sync has gone all the way.
         if src["complete"] and len(new) < len(page) and not (skips and retry) and not _walk_again(src, site):
             return fresh, True, False, order
+        if shallow and not src["complete"] and len(new) < len(page) and not (skips and retry):
+            return fresh, None, False, order
         if number >= MAX_PAGES:
             event("info", "%s: stopped after %d pages; the next sync carries on." % (
                 site.LABEL, number))

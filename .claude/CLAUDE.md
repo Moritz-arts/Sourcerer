@@ -1087,6 +1087,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Every start looks for new posts** (setting `scan_on_start`, default **on** again since v0.70 -- off from v0.49 to v0.69; `sync.scheduler`, 20-60 s after the start, after the login check): the
   same as Refresh -- cards with auto-download download what they find, listed cards are left out; a source read in the last 12 h is left alone (`_cooling`), so a restart within the day asks no site. Sourcerer's own updates
   are checked at every start too (the dot on the settings button).
+  **A sweep takes what is new, it does not walk the history** (v0.79, `sync._scan(shallow=)`, `_sync_artist(auto=True)`; the user's choice, 2026-11-28, after a start sat 10+ minutes on one forum artist): a
+  source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source), minutes on a big
+  forum artist while the cards behind it waited. In a sweep (the scan at start, the automatic sync, Refresh all) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about
+  completeness: the source stays as it was, and its pending count is left alone -- it is not in `looked`), and the old backlog is fetched by the card's own *Download* / Refresh (`auto=False`: the whole history, as ever).
+  **A source with nothing saved has no known post to stop at**, so a sweep still walks a new card to its end. `checks.py` (`sweep_checks`).
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow
