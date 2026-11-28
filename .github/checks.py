@@ -1713,17 +1713,35 @@ def review_checks():
         net._fast.discard("lane.example")
         net._clean.pop("lane.example", None)
 
-    # 4. a forum's static files carry no login
+    # 4. a forum's avatars and thumbnails carry the login: a forum for members only answers a visitor with a 403 (v0.79's "sent no picture" for every card)
     key = "xenforo:pub.example"
     accounts._write(key, {"key": key, "saved": accounts._now(), "how": "test", "state": "ok", "checked": accounts._now(), "why": "", "base": "https://pub.example/forum",
                           "cookies": [{"name": "xf_user", "value": "1,a", "domain": "pub.example", "path": "/", "expires": 0}]})
     try:
-        check(accounts.account_for("https://pub.example/forum/data/avatars/m/1/2.jpg") is None and accounts.account_for("https://pub.example/forum/data/xfmg/thumbnail/1/2-x.jpg") is None
-              and not accounts.headers_for("https://pub.example/forum/data/avatars/m/1/2.jpg"), "a forum's avatars and gallery thumbnails are asked for without the login (they would spend its day)")
+        check(accounts.account_for("https://pub.example/forum/data/avatars/m/1/2.jpg") == key and accounts.account_for("https://pub.example/forum/data/xfmg/thumbnail/1/2-x.jpg") == key
+              and accounts.headers_for("https://pub.example/forum/data/avatars/m/1/2.jpg"), "a forum's avatars and gallery thumbnails carry its login (a forum for members only refuses a visitor)")
         check(accounts.account_for("https://pub.example/forum/index.php?members/1/") == key and accounts.account_for("https://pub.example/forum/data/attachments/0/1-x.jpg") == key,
-              "... its pages and its attachment copies still carry it")
+              "... so do its pages and its attachment copies")
+        check(accounts.account_for("https://cdn.poipiku.com/1/a.png") is None, "PoiPiku's picture hosts still carry none")
     finally:
         accounts._path(key).unlink(missing_ok=True)
+
+    # 4b. a member the Media Gallery does not know has no page there (404): its attachments are read, no "could not be reached" at every sweep
+    from sourcerer.sources import _gdl
+    forum = serve(Forum)
+    real_uses, real_items = xenforo._uses_media_gallery, _gdl.items
+
+    def no_page(*args, **kw):
+        raise _gdl.Failed("HttpError: '404 Not Found' for '%s/media/users/tester.12/'" % forum)
+        yield                                                      # (a generator, like gallery-dl's listing)
+    xenforo._uses_media_gallery, _gdl.items = (lambda url: True), no_page
+    try:
+        xenforo._attachments.clear()
+        xenforo._read_posts.clear()
+        got = [m for page in xenforo.pages(forum + "/members/tester.12/") for m in page]
+        check(len(got) == 3, "a member the gallery does not know (404 on its page) is read from its attachment browser", len(got))
+    finally:
+        xenforo._uses_media_gallery, _gdl.items = real_uses, real_items
 
     # 5. no line per picture while a site rests: a quiet 503, and no "failed" memory for an avatar
     client = server.app.test_client()
