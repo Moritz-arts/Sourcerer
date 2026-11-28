@@ -105,7 +105,7 @@ def _base_key(name):
 
 HANDLE_MIN = 4                           # an account name shorter than this says too little to join two cards by it
 STEM_MIN = 5                             # ... and one without its trailing digits says it only from here
-HANDLE_KINDS = ("x", "bluesky", "mastodon", "misskey", "patreon", "fanbox", "xenforo")     # sites whose address names the account, the best known first
+HANDLE_KINDS = ("x", "bluesky", "mastodon", "misskey", "patreon", "pixivfanbox", "xenforo")     # sites whose address names the account, the best known first
 
 
 _NOT_NAMES = {"index", "user", "users", "profile", "profiles", "members", "member", "u", "c", "media", "m", "creator"}
@@ -176,7 +176,7 @@ class _Twins:
     take another account of the same artist. Read once for a look and kept up to date as it adds, not asked for every page.
 
     Evidence, strongest first: a profile that names the other account (`sources.links`: pixiv's declared twitter, a
-    Mastodon field, Fanbox's links -- the artist's own word); the same account name (@mewnet on two sites); the same
+    Mastodon field, pixivFanbox's links -- the artist's own word); the same account name (@mewnet on two sites); the same
     display name. Never two accounts of one site, whatever the evidence."""
     MIN = 3                                   # a shorter name says too little (and CJK names are short)
 

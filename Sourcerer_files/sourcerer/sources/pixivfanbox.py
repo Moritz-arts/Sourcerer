@@ -1,13 +1,13 @@
-"""Fanbox (pixiv's patron site): https://<creator>.fanbox.cc or https://www.fanbox.cc/@<creator>.
+"""pixivFanbox (pixiv's patron site, FANBOX): https://<creator>.fanbox.cc or https://www.fanbox.cc/@<creator>.
 
-Needs the login (FANBOXSESSID, a window under Manage Accounts: it goes through pixiv's login page): Fanbox
+Needs the login (FANBOXSESSID, a window under Manage Accounts: it goes through pixiv's login page): pixivFanbox
 answers a visitor's request for a post with a 403. Listing goes through gallery-dl (_gdl.py), which
 follows Fanbox's API; the files -- downloads.fanbox.cc, which wants a Referer and the login's cookie -- are
 downloaded by Sourcerer itself through net.py. A post's cover is left out (a cut of one of its pictures);
 embedded videos of other sites (YouTube...) are no files of Fanbox's.
 
 A login is what gets banned: the listing is paced like X's (a random gap, a rate limit ends it and the site
-rests), and the day's requests (counted from gallery-dl's log) count against net.BUDGETS["fanbox"].
+rests), and the day's requests (counted from gallery-dl's log) count against net.BUDGETS[KIND].
 """
 import random
 import re
@@ -17,11 +17,11 @@ import requests
 from . import _gdl, kinds
 from .. import accounts, net
 
-KIND = "fanbox"
-LABEL = "Fanbox"
+KIND = "pixivfanbox"          # (not "fanbox": other sites carry that name too; the files keep the "fanbox:" key, remote_key is forever)
+LABEL = "pixivFanbox"
 HOME = "https://www.fanbox.cc"
 FOLLOWS_HOURS = 11        # follows.py reads the list of followed accounts at most this often
-LOGIN = ("required", "Fanbox shows its posts only to logged-in accounts.")
+LOGIN = ("required", "pixivFanbox shows its posts only to logged-in accounts.")
 _RESERVED = {"www", "api", "downloads", "image", "assets", "help", "official", "blog", "fanbox", "payment"}
 _URL = re.compile(r"^https?://(?:(?!www\.)([\w-]+)\.fanbox\.cc|(?:www\.)?fanbox\.cc/@([\w-]+))(?=[/?#]|$)", re.I)
 OPTIONS = {"sleep-request": "2.0-4.0", "ratelimit": "abort", "embeds": False}
@@ -42,7 +42,7 @@ def match(url):
 
 
 def account_key(url):
-    return "fanbox"
+    return KIND
 
 
 def normalize(url):
@@ -50,7 +50,7 @@ def normalize(url):
 
 
 def _options():
-    return dict(OPTIONS, cookies=accounts.jar("fanbox", fresh=True))
+    return dict(OPTIONS, cookies=accounts.jar(KIND, fresh=True))
 
 
 def still_logged_in(key):
@@ -98,7 +98,7 @@ def profile(url):
         body = net.get_json("https://api.fanbox.cc/creator.get", {"creatorId": name}, headers={"Origin": HOME})["body"]
     except requests.HTTPError as e:
         if e.response is not None and e.response.status_code in (401, 403):
-            raise LoginRequired("Fanbox: log in") from e
+            raise LoginRequired("pixivFanbox: log in") from e
         raise
     user = body.get("user") or {}
     from . import bio_links, profile_links
@@ -112,19 +112,19 @@ def _run(fn, *args):
         return fn(*args)
     except _gdl.Failed as e:
         if e.slow or "429" in str(e):
-            net.pause(HOME, random.uniform(1, 2) * 3600, "Fanbox asked Sourcerer to slow down")
-            raise net.SlowDown("Fanbox asked Sourcerer to slow down; it rests for a while") from e
+            net.pause(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down")
+            raise net.SlowDown("pixivFanbox asked Sourcerer to slow down; it rests for a while") from e
         if e.auth or "403" in str(e):
-            raise LoginRequired("Fanbox: log in" + (" again" if accounts.logged_in("fanbox") else "")) from e
+            raise LoginRequired("pixivFanbox: log in" + (" again" if accounts.logged_in(KIND) else "")) from e
         raise
 
 
 def pages(url):
     from . import LoginRequired, Media
     if not _gdl.available():
-        raise RuntimeError("Fanbox needs gallery-dl, which did not install: Settings > Repair")
-    if not accounts.logged_in("fanbox"):
-        raise LoginRequired("Fanbox shows its posts only to a logged-in account")
+        raise RuntimeError("pixivFanbox needs gallery-dl, which did not install: Settings > Repair")
+    if not accounts.logged_in(KIND):
+        raise LoginRequired("pixivFanbox shows its posts only to a logged-in account")
     creator = _creator(url)
     net._stopped(HOME)
     listing = _gdl.items(normalize(url), "fanbox", _options(), FIELDS, site=HOME)       # (its requests count against the day's budget)

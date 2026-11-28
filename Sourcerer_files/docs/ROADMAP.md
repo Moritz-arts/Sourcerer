@@ -17,7 +17,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 | Misskey | works | notes with files; login (MiAuth) per server |
 | Pixiv | works | R-18 with a login; ugoira plays as an animated WebP |
 | Patreon | works | originals; patron posts with a login |
-| Fanbox, Fantia | works | cookie login |
+| pixivFanbox, Fantia | works | cookie login |
 | PoiPiku | works, with and without the login | listed by gallery-dl; a visitor gets 640 px copies, the login the originals (signed links); the accounts a login follows are the authors of its Following feed (PoiPiku has no list), only those who posted lately; a post closed with a password needs the artist's password, entered on the card (kept per account) |
 | X | works with a login | listed by gallery-dl, originals |
 | XenForo forums | works | media gallery or attachment browser, albums, threads; login per forum; forums behind a guard or in a folder work; clips, sounds, animated WebPs and whole (uncropped) pictures in Full mode |
@@ -33,7 +33,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
   the changelog from the commit subjects. A release is made on command (*Actions › Publish*).
 - **Stable is the latest release, Beta is `main`.** No prereleases.
 - **English everywhere,** the interface included.
-- **gallery-dl runs as a separate process** for X, forums, Fanbox, Fantia and PoiPiku (its licence stays apart from Sourcerer's; it can be
+- **gallery-dl runs as a separate process** for X, forums, pixivFanbox, Fantia and PoiPiku (its licence stays apart from Sourcerer's; it can be
   upgraded between releases). Pixiv, Patreon, Mastodon, Misskey, Bluesky and the boorus use Sourcerer's own code on the sites' JSON.
 - **Gentle with sites, always:** an honest User-Agent, few parallel requests, logins in their own slow lane with random gaps,
   daily budgets, a site that objects rests for hours. Protecting accounts comes before speed.
@@ -67,7 +67,7 @@ settings (library, file names, automatic sync, speed, theme, updates, repair, se
 **Sites and logins** — every site above; one login per site in *Manage Accounts* (cookies, OAuth, app password, API key),
 checked at every start; a login that ran out is flagged; each login that is counted shows a bar of today's requests against its daily limit.
 
-**Follows** — the accounts a login follows become cards (Bluesky, Mastodon, Misskey, pixiv, Fanbox, Fantia, X, Patreon, XenForo);
+**Follows** — the accounts a login follows become cards (Bluesky, Mastodon, Misskey, pixiv, pixivFanbox, Fantia, X, Patreon, XenForo);
 the same artist on several sites is combined; merge dialogs with reasons, *Merge sources*, favorites; cards are named by the artist's @name.
 
 **Browse** — three views (Artists, Gallery, Recommended placeholder); artists on the left, posts on the right; *All artists* with a time window;
@@ -93,7 +93,7 @@ in-app update for the Python version and the installed Windows copy; *Actions �
 1. **One feed per login site instead of one read per account** — X's following timeline, pixiv's `follow_latest`, Patreon's stream,
    the Mastodon / Misskey home timeline, a forum's news feed — filling a metadata-only timeline so *All artists* opens without
    asking every site. First measure with a real login whether a feed shows every post of every followed account.
-2. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, Fanbox, Patreon), each to follow, make a card of, or dismiss.
+2. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss.
 3. **Limits, tuned by the request tally** — a daily backfill quota, Refresh all in the order of the oldest read, follow lists weekly.
 4. **Standalone builds** — in-app update for macOS, the AppImage and portable copies; first runs on real desktops; signing and notarising.
 5. **Forums behind a Cloudflare challenge without a login** (through the login window's browser engine).

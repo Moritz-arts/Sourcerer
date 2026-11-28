@@ -10,7 +10,7 @@ what people download and unpack is these folders, unchanged.
 `launch.py` behind them; the program — a window that is Browse (the artists
 on the left, their posts on the right), a card dialog (sources with a live dot each, own folder, master source, folder
 layout, what to do with the same picture from two sources), a queued
-background sync that downloads from Bluesky, Mastodon, Misskey, Pixiv, Fanbox, Fantia, Patreon, X,
+background sync that downloads from Bluesky, Mastodon, Misskey, Pixiv, pixivFanbox, Fantia, Patreon, X,
 XenForo forums and boorus, a gallery per card (all its sources, straight from
 the sites), a login for every site (Manage Accounts, checked at each start),
 settings like TrackImage's, and an
@@ -438,11 +438,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **A login's follows are cards, but only *listed* ones** (`follows.py`, `artists.listed`):
   Bluesky (`getFollows`), Mastodon (`/following`, paged by the Link header: `net.get_json_next`),
   Misskey (`users/following` of the token's own id; a Mastodon list names Misskey accounts and the other way round, so
-  `_add` takes either kind from either list), pixiv (`user/<id>/following`, public and private list), Fanbox
+  `_add` takes either kind from either list), pixiv (`user/<id>/following`, public and private list), pixivFanbox
   (`creator.listFollowing` and `plan.listSupporting`: the second is a bonus, its failure is ignored), Fantia (the plans
   page `mypage/users/plans`, scraped like gallery-dl does; a fanclub the table `followed` knows costs no request for its
   name) and XenForo (v0.54, `xenforo.following`: the forum's own page `index.php?members/<me>/following/`, name and picture of every row come from the page itself so a member costs no request; the login's member id is read from `index.php?account/` at every look and never kept; a page with fewer rows than the one before is the last; a bot check answers 200 with a page of its own, so `_wall` raises `SlowDown` when a page has neither the forum's stylesheet nor `data-xf-init`; **`xenforo.match` accepts `members/<digits>` -- a forum that leaves the name out of the address -- or `follows._add` drops every member of such a forum as "other site"**; written against two real forums, a nameless one not seen in the gallery yet) and X (gallery-dl `-j` on `x.com/id:<twid>/following`: **one go, the whole list**, so `FOLLOWS_HOURS` -- a module's
-  minimum between two looks, X 23 h, Fanbox/Fantia 11 h -- keeps it to once a day; **written from gallery-dl's source, not run
+  minimum between two looks, X 23 h, pixivFanbox/Fantia 11 h -- keeps it to once a day; **written from gallery-dl's source, not run
   against a real X login**) hand out pages of `{url, name, avatar}`
   through `following(key)` -- it yields `(list name, pages)` -- and each account becomes a card once.
   **X** falls back to the Following timeline (`https://x.com/home`, gallery-dl `file-range` 1-300: who posted media lately) when its
@@ -476,16 +476,16 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   page, and every walk has a page cap. Needs the setting `import_follows`; started after a login
   (`accounts.CHANGED`), 90-150 s after start (once the account check marked expired logins), every
   10-14 h and **at Refresh all** (v0.68, `server.start_sync` with no artist and no mode: `follows.look_async()` with no `only`, so the cheap lists are read at
-  once and X, Fanbox and Fantia keep their `FOLLOWS_HOURS` minimum; a card's own Refresh never reads a follow list, and the automatic sync does not either).
+  once and X, pixivFanbox and Fantia keep their `FOLLOWS_HOURS` minimum; a card's own Refresh never reads a follow list, and the automatic sync does not either).
 - **The same artist on several sites is one card, automatically** (`follows._Twins`, `follows.combine`): an account that
   comes in with a followed list joins the card of the same artist when that card has no source on the same site; after every
   look (a login, the start, every 10-14 h) the *listed* cards that are twins of another card are merged into it
   (`sync.merge(..., auto=True)`: one summary line in the log, the result stays listed when both were). **A display name is
   the weakest evidence** (an artist is "Mew" on one site and @artist on all of them, or known by names in two scripts), so,
   strongest first: (1) **what a profile names itself** (`sources.links`, filled by `sources.profile_links` from what the artist
-  *declared*: pixiv's `social` and webpage (profile requests ask `full=1`), a Mastodon or Misskey field, Fanbox's `profileLinks` --
+  *declared*: pixiv's `social` and webpage (profile requests ask `full=1`), a Mastodon or Misskey field, pixivFanbox's `profileLinks` --
   never a bio or description, which names friends and collaborators as often as the artist; no request is made to read the
-  links, only profile addresses of sites Sourcerer knows count, a pixiv work's link does not; Mastodon's, Misskey's and Fanbox's
+  links, only profile addresses of sites Sourcerer knows count, a pixiv work's link does not; Mastodon's, Misskey's and pixivFanbox's
   lists of follows carry them, `check_card` / `refresh_avatar` / `backfill_avatars` store them from the profile, and the lists were
   read to their end once more -- `follow_links_v1` -- so cards imported before learn theirs): an account that names a card's account, or is named by
   one, is that card's; (2) **the account name in the address** (`follows.handle_text` / `handle_key`: @artist on Mastodon, x.com/artist, Bluesky's
@@ -510,12 +510,12 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   4 the same account name, 3 the same but for the numbers at its end, 2 a name that is the other's account name, 1 a similar name.
   **A bio only suggests, it never combines** (v0.48, `sources.bio_links`, column `sources.mentions`, filled with `links` by
   `sync._note_links` and the follow lists: Mastodon `note`, Misskey `description`, Bluesky `description`, pixiv `comment` /
-  `userComment`, Fanbox `description`, X's description and its expanded links; Patreon and Fantia give none): a bio names friends
+  `userComment`, pixivFanbox `description`, X's description and its expanded links; Patreon and Fantia give none): a bio names friends
   and collaborators as often as the artist, so `follows._Twins` never reads `mentions` -- only `likeness` in `app.js` does, for
   the dialogs. A bio names an account by its address, without the scheme (`x.com/name`) or as `@name@server`; a bare `@name` is
   not read (which site?). `follow_mentions_v1` reads the lists to their end once more so cards imported before learn theirs.
 - **A card is called by its @name** (`follows.card_name`, `rename_listed`): the account name in the address of its first account
-  on a site that has one (order of `HANDLE_KINDS`: X, Bluesky, Mastodon, Misskey, Patreon, Fanbox, forum), without the digits at
+  on a site that has one (order of `HANDLE_KINDS`: X, Bluesky, Mastodon, Misskey, Patreon, pixivFanbox, forum), without the digits at
   its end when two accounts agree on the name but for them; a card whose accounts have no @name (pixiv) keeps the name the site
   shows. A card from a follow list, one made by hand without a name typed, and -- after every look -- every *listed* card
   **with no file** (`rename_listed`; listed is cleared by an edit, a sync, auto-download or a merge, *not* by a picture saved in
@@ -557,7 +557,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   neither stamps it "read to its end" nor holds the next look back. A Mastodon `Link: rel=next` with `http://` on the host that was just reached over
   https is asked over https; any other next link raises (the list must not look complete when it is not). `follows._prime` resolves a page's hosts
   *before* `_adding`, `combine()` runs under `_adding`, and `_add` drops a twin that was merged away meanwhile.
-- **All artists never asks a login site** (v0.43; `gallery._Source.seed`, `offline`): the accounts of a cookie login (X, pixiv, Patreon, Fanbox,
+- **All artists never asks a login site** (v0.43; `gallery._Source.seed`, `offline`): the accounts of a cookie login (X, pixiv, Patreon, pixivFanbox,
   Fantia, forums: `accounts.careful`) are shown from the snapshots the looks saved (a sync, an artist opened on its own or its Refresh) and never
   asked there -- v0.38-v0.41 read every one live on each opening, 291 X follows spent X's whole day (the v0.42 gate that kept it to half was
   only a patch: what a site can bear is unknown and the account is what gets locked). A snapshot of such a source is shown up to 30 days old
@@ -576,7 +576,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   "N sources were left alone, read lately (X 120, Pixiv 40, ...)" (`_cooled`) -- "I pressed Refresh all and nothing happened" must be answerable
   from the log; the per-card Refresh always reads.
 - **`BUDGETS` count real HTTP requests, and the tally says what they were** (v0.43, `net.note`, `net.usage`, `net.announce`, `_gdl._Watch`): until
-  v0.42 X, Fanbox and Fantia counted the *files* of a page (~10 per request), so "today's 1500 requests are done" was about 150 real ones -- Sourcerer's
+  v0.42 X, pixivFanbox and Fantia counted the *files* of a page (~10 per request), so "today's 1500 requests are done" was about 150 real ones -- Sourcerer's
   own unit, not X's limit (`db.init` drops that day's old counts once, `budget_units_v1`). gallery-dl runs with `-v` for these listings
   (`_gdl.items(site=, only=)`; `gdl_run.py` in mode `limits`) and every request line of its log is counted (X: `/i/api/` only, not the scripts it loads
   for the request signature); if no request line shows up at all (its log format changed) a page counts as one. `net._get` tallies every request of a
@@ -585,7 +585,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `RateLimit-*`, X `x-rate-limit-*`) and a warning when under 5 % is left; Manage Accounts shows "N of M requests today". **Measured, guest
   token, 2026-10-22: X announces UserByScreenName 150 and UserMedia 500 per 15 minutes** -- far above the daily budget, so the budget is
   Sourcerer's caution against *account reputation* (nobody publishes a number for that), not against the rate limit. The values in `net.BUDGETS`
-  (X 600, Fanbox / Fantia 300, pixiv / Patreon 1500) are guesses; tune them by the tally. pixiv and Patreon count every request of their cookie
+  (X 600, pixivFanbox / Fantia 300, pixiv / Patreon 1500) are guesses; tune them by the tally. pixiv and Patreon count every request of their cookie
   lane, which is their API hosts only: the cookie domains are `pixiv.net` and `patreon.com` (`accounts.SITES`), so downloads from `i.pximg.net` and
   `patreonusercontent.com` carry no login and are not counted (v0.43's first text said they were -- wrong). **X's window, not a random hour** (v0.44):
   gallery-dl stops X's listing by itself when `x-rate-limit-remaining` falls below six (`ratelimit: abort`, "Rate limit exceeded") -- X refused nothing --
@@ -624,7 +624,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   and the next follow read tripped it again. Inside `net.guess()` a 403 is not counted (it is still logged, and a Cloudflare block page is
   still a bot check, but only by its own words -- inside it the Server header alone no longer makes one); a 401 still counts. The read's own
   note says what it could not read. `net.guess()` works through a thread-local flag, not an argument (the reads go through helpers that know
-  nothing of it): **keep it around the one call**, as `patreon.following` and Fanbox's `plan.listSupporting` do, never around a block that
+  nothing of it): **keep it around the one call**, as `patreon.following` and pixivFanbox's `plan.listSupporting` do, never around a block that
   calls a helper which makes other requests. **A 403 on a *file* is about that file, not the login** (`_get(file=True)` from `download`,
   `fetch_picture`, `fetch_bytes`; `net._refusal`): a forum numbers its attachments one after the other, so three attachments of one post behind a
   permission came in a row and "it refused the login three times in a row" rested a forum for 3-4 hours while its login worked (the user's log, 2026-11-03,
@@ -685,7 +685,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   native `indexOf`). Names count in all their forms (a card's own, every alias a site shows): until v0.49 only the card's own name was compared
   for "inside", and a pair with a weak sign (evidence 1) was never a candidate -- "I have the same artist three times and Sourcerer found two" was
   `artistx` (evidence 3: names a letter or two apart, a minimum of 6 letters; 2: a name inside another, 5 letters or 3 CJK characters).
-  Pairs that share a one-account-per-artist site (`ONE_PER_SITE`: Bluesky, X, pixiv, Patreon, Fanbox, Fantia) were never offered; they are now,
+  Pairs that share a one-account-per-artist site (`ONE_PER_SITE`: Bluesky, X, pixiv, Patreon, pixivFanbox, Fantia) were never offered; they are now,
   **with the warning** ("Both have a pixiv account, which is usually two people": a main and a second account of one artist look
   exactly so), after everything else. The groups are connected pairs of evidence 2 and up.
   Each card has **Open**: the dialog closes, the artist opens in Gallery (`twinsOpen`, `avOpen`), and a button at the bottom (`#twins-back`)
@@ -793,7 +793,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   still drawn at random, 1.0-1.6 s) -- the careful lane made a list of followed members take twice as long as clicking through it (41.7 s -> 22.1 s for 119 rows).
   **Any word from the forum ends it for 24 h** (setting `unfriendly`, survives a restart): a counted refusal (401, a 403 that is no guess), and every `pause()`
   (a bot check, a 429, a 409, three refusals, the budget); a new login (`lift`) starts the count afresh. Only `xenforo:` logins can earn it -- pixiv, X, Patreon,
-  Fanbox and Fantia keep the careful lane for lists and pages (their *files* follow the speed chosen, *One speed choice* below). Gallery-dl's own reads of a forum (`sleep-request`) are not part of it. Measured on one real forum only.
+  pixivFanbox and Fantia keep the careful lane for lists and pages (their *files* follow the speed chosen, *One speed choice* below). Gallery-dl's own reads of a forum (`sleep-request`) are not part of it. Measured on one real forum only.
 - **A forum without the Media Gallery addon is listed from its attachment browser** (`xenforo._attachment_pages`; its member pages 404, so gallery-dl has
   nothing to list). `pages()` first asks **the forum's front page `index.php?media/`**, once per forum (`_uses_media_gallery`): XenForo answers an unknown route
   with a 404, so a 404 means "no gallery" and anything else -- an answer, a refusal, an error page -- means the gallery route exists and the card goes to gallery-dl as
@@ -844,9 +844,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `net.sniff` / `net.NoPicture`, `gallery.picture` "whole", `gallery._no_still`, `server.gallery_picture`, `galWhole` / `galShape` / `galMarkVideo` in app.js):
   "some WebP/video from the forums work, some do not; thumbnails are zoomed in" was several causes, and the review of "all formats shown right" found the same
   gaps on other sites. (1) **A file's type is told by its name** (`kinds.type_of`, one table for pictures, clips, sounds and plain files -- `kinds.FILE` -- used by
-  XenForo, Fanbox, Fantia, Mastodon; `kinds.typed(name)` is the `{"mime", "video"}` a `Media` gets). A media-gallery item's address ends in `/full`, and
+  XenForo, pixivFanbox, Fantia, Mastodon; `kinds.typed(name)` is the `{"mime", "video"}` a `Media` gets). A media-gallery item's address ends in `/full`, and
   **its `ext` is cut from the uploader's TITLE, not from the file** (a clip titled "Sunset" says nothing): that guess is only a head start, the bytes decide
-  (3, 5). Fanbox and Fantia gave no type at all, so their mp4 files were pictures (tile with a photo icon, the whole clip fetched as its "thumbnail").
+  (3, 5). pixivFanbox and Fantia gave no type at all, so their mp4 files were pictures (tile with a photo icon, the whole clip fetched as its "thumbnail").
   A sound or a clip is `item.video` (the viewer's player plays both); **a clip, a sound or a plain file with no small picture has no tile picture** (`_no_still`:
   `thumb` is "", the tile shows the play icon or a name) and `gallery.picture` answers `NoPicture` for every size but the viewer's -- also the Artists view
   (`overview`, `snapshot_picture`), which downloaded whole clips to find no still. (2) **A server's type table may not know WebP or WebM and answers
@@ -884,8 +884,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   body as `i` (every version reads it there) *and* as a Bearer header, which is how `net` paces it (token lane). A token the
   server refuses (`AUTHENTICATION_FAILED`, even on public reads) is dropped for the run (`_dead`), as Mastodon's. The mark is
   drawn (a Tabler "notes" icon in Misskey's green): Simple Icons' Misskey mark is CC BY-NC-SA, not CC0.
-- **Fanbox and Fantia are gallery-dl listings with a cookie login** (`sources/fanbox.py`, `fantia.py`; one login each in
-  `accounts.SITES`). Fanbox answers a visitor's `post.info` with a 403, so its login is `required`; its files
+- **The site is pixivFanbox, never plain "Fanbox"** (v0.80, the user: other sites carry that name, and a second one must not collide): `KIND` / account key / `net.BUDGETS` / limit knob are `pixivfanbox`, `LABEL` `pixivFanbox`, the symbol `l-pixivfanbox`, the module `sources/pixivfanbox.py`. **What stays `fanbox`:** `files.remote_key` (`fanbox:<post>:<file>` -- a key is forever), gallery-dl's category (`_gdl.items(..., "fanbox", ...)`) and the hosts (`fanbox.cc`). Everything that stored the old key moves once, `db._rename_fanbox` (setting `pixivfanbox_v1`: sources' kind, the follow list's stamps, the day's `spent` / `paused` / `tally` / `unfriendly`, the limit slider in `speed_tune`, the page's hidden / folded sites in `ui_prefs`) and, at every start, `db._move_fanbox_login` (`Accounts/fanbox.json` -> `pixivfanbox.json`, its `key` inside too; a login made since is never overwritten, so a backup of Login files from before works). A new site named like another one's software gets a kind of its own the same way. `checks.py` (`fanbox_checks`).
+- **pixivFanbox and Fantia are gallery-dl listings with a cookie login** (`sources/pixivfanbox.py`, `fantia.py`; one login each in
+  `accounts.SITES`). pixivFanbox answers a visitor's `post.info` with a 403, so its login is `required`; its files
   (`downloads.fanbox.cc`) want the Referer and the cookie, and a post's cover (`isCoverImage`) is left out -- it is a cut of
   a picture of the post. Fantia gives a visitor a `_session_id` too, so **a cookie proves nothing there**: the login window
   and `still_logged_in` read the page's `data-user-type` (`accounts._PAGE_SAYS`; "visitor" is nobody). Fantia's own post
@@ -1073,7 +1074,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Download button (`#br-auto`) and the artist's right-click menu (edit, auto-download, refresh,
   download, open folder, put files in upload order, merge, delete -- the keys `Enter A U D O M Del`, the order has none) turn it on and off.
   **There is no "Download all"**, and **"Refresh all" (F5, Ctrl+R) is the follow lists and the auto-download cards** (v0.70, the user's rule: an artist is read when
-  it is opened, so Refresh all need not scan every card): `follows.look_async()` (new followed accounts; X, Fanbox and Fantia keep their `FOLLOWS_HOURS`) and
+  it is opened, so Refresh all need not scan every card): `follows.look_async()` (new followed accounts; X, pixivFanbox and Fantia keep their `FOLLOWS_HOURS`) and
   `enqueue(None, order=...)` -- the cards with auto-download, down the list as it is shown (the page sends the ids in that order: `S.brOrderIds`), looked at *and* downloaded,
   each held 12 h after its last read (`_cooling`), plus a listed card never read at all, scanned once (mode `scan`, `_peek`/`_peeked`: the newest page of each source, one page,
   kept as its snapshot; the log says "N new posts online since
@@ -1206,7 +1207,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   A card's sources on different sites are read side by side (`_sync_artist.look_site`; the ones on one site one after the
   other); a look stops at the first page whose oldest post is in the library (`_glance`: an up-to-date card is one request per
   source -- 2 s for three sources, it was a minute). **Only a cookie login is spaced out between artists**
-  (`accounts.careful`: pixiv, X, Patreon, Fanbox, Fantia, forums; the speed row's `gap`, `sync.next_card()`; `net.HOSTS` keeps the touchy hosts
+  (`accounts.careful`: pixiv, X, Patreon, pixivFanbox, Fantia, forums; the speed row's `gap`, `sync.next_card()`; `net.HOSTS` keeps the touchy hosts
   lower): a token or key (Bluesky, Mastodon, Misskey, boorus) is an API
   client with published limits and only gets `net.TOKEN_PACE` between requests, no reading breaks, no gap between cards
   (`net._carries_login` says `True` / `"token"` / `False`; the token lane has its own key in `_hosts`). Galleries use
@@ -1235,8 +1236,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   carries no login (the preview lane) and `browse` from a site that wants the login (`_Polite(browse=True)`: a lane of its own, a fifth element of the `_hosts` key,
   counted in the day's budget and stopped by a pause like any request): 'normal' and 'fast' take **six at once and no pause, the way a browser asks for a page of them**
   (it opens six connections to a site and asks for everything at once; at 4 at once and 0.08 s apart -- v0.60 -- a page of sixty took 7 s, from a login at 3 and 0.3 s
-  24 s, and on the careful lane one picture per 2-3 s, minutes); the host's own limits still hold (`HOSTS`: Fanbox's file host is two at 0.6 s). The user's report that
-  started it: a sync's bar read "Downloading 123 / 424 ... 15 KB/s" -- a file every 2-3 s and a rest of 15-60 s every 20-40 files on a forum's, Fanbox's or Fantia's lane.
+  24 s, and on the careful lane one picture per 2-3 s, minutes); the host's own limits still hold (`HOSTS`: pixivFanbox's file host is two at 0.6 s). The user's report that
+  started it: a sync's bar read "Downloading 123 / 424 ... 15 KB/s" -- a file every 2-3 s and a rest of 15-60 s every 20-40 files on a forum's, pixivFanbox's or Fantia's lane.
   Checked by `.github/checks.py` against made-up hosts with the seconds shrunk, **not measured against a real site**; what 'fast' risks is an account, not a page.
   **Sliders under the levels** (v0.63; `net.KNOBS`, `net.speed_state`, `PUT /api/speed`, setting `speed_tune`): the user wanted every important value adjustable, a notice
   that it runs at their own risk, and the daily limits too. A level stays one row of `PROFILES`; what a slider moved is kept apart (`speed_tune`, knob -> number) and laid
@@ -1252,7 +1253,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Files with a login go several at once** (v0.69; `PROFILES["login_files"]`, `net._Polite` bulk lane; supersedes the `files` numbers above): "I download at ~500 KB/s,
   Firefox would be faster" was measured, not guessed -- a made-up CDN on loopback, the real `sync._fetch` and lanes: **a host with no login 28 files/s (54 MB/s), a host
   with a login 1.5 files/s (3 MB/s)** -- the login lane let one file at a time through, a gap (`files`) after the END of each, so the gap was the whole speed: 0.65 s
-  per file = ~500 KB/s for 330 KB pictures (forums, Fanbox, Fantia; pixiv / X / Patreon files come from hosts with no login and were never held by it). A file is a file,
+  per file = ~500 KB/s for 330 KB pictures (forums, pixivFanbox, Fantia; pixiv / X / Patreon files come from hosts with no login and were never held by it). A file is a file,
   not a page or a list (what an account is flagged for), so the bulk lane (its own `_hosts` key element) now takes `login_files` at once -- careful 1, **normal 4**
   (2 until v0.70), **fast 6** (a browser opens six) -- a new one *started* `files` seconds after the last START (careful 2.0, **normal 0.2** (0.6 until v0.70), fast 0.1; the end-based gap stays where the lane is one at
   a time: pages, lists, careful). Unchanged: `HOSTS` (a touchy host keeps its own lower limit), a site that said a word (`_calm`: one file at a time, `LOGIN_PACE`), the
@@ -1264,7 +1265,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   0.15 s or 0.6 s** (the gap is the speed, not the forum), Fast 7.5 files/s. The rule for any number in this table: **measure the level that is the default** (`python3 .github/measure_speed.py files normal`, and `forum normal` for an attachment browser), with the real lanes, before
   saying it is faster. v0.71: Normal 4 at once and a start every 0.2 s = 3.85 files/s = 1270 KB/s (2 MB files: 7.5 MB/s), reading breaks every 150-300 files (a 6-20 s rest every 40-80 files
   at 4 files a second was a rest every 15 s and a quarter of the speed), and a lane's first rest is drawn from the level's own `every` (it came after 20-40 files whatever the level said).
-  The sliders' `safe` / `danger` marks follow the table (`KNOBS`). Fanbox's and Fantia's file hosts keep their own two at once and 0.6 s (`HOSTS`) **and rest after as many files as take
+  The sliders' `safe` / `danger` marks follow the table (`KNOBS`). pixivFanbox's and Fantia's file hosts keep their own two at once and 0.6 s (`HOSTS`) **and rest after as many files as take
   the same time** (`_Polite.__enter__` scales `every` by the level's pace over the host's: 50-100 files, as 40-80 were at 1.3 files a second), a site that said a word is still
   read one file at a time (`_calm`). The daily `BUDGETS` count files too, so a forum's 3000 are reached in minutes at this speed instead of an hour: the day's *number* of files is the same, the cap is not new.
 - **A stopped sync is carried on by the next one** (v0.69; `sync._sync_artist`, `_fetch`, `net.clean_parts`, `_auto_due`): the user asked whether closing the window or losing the
@@ -1278,7 +1279,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   cut-off picture is an error, never a kept file. A `.part` older than an hour in a card's folder is removed when it downloads (`net.clean_parts`). The automatic sync is
   `_auto_due` (Settings > Sync on and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
   not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read lately (`_cooling`: pixiv / Patreon /
-  Fanbox / Fantia 6 h, X / forums 12 h at the shortest, longer for a quiet artist; Bluesky / Mastodon / Misskey / boorus 1 h): "Every 6 hours" is the sweep, not a promise
+  pixivFanbox / Fantia 6 h, X / forums 12 h at the shortest, longer for a quiet artist; Bluesky / Mastodon / Misskey / boorus 1 h): "Every 6 hours" is the sweep, not a promise
   to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
 - **A site that objects rests, all of it** (`net.pause`, saved in the
   setting `paused`): a 429 on a login, a bot check, three refused logins,
@@ -1294,7 +1295,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Manage Accounts draws the day's count as a bar per login** (v0.78, `accUsageBar` / `paintUsage` in app.js, `server.get_accounts`, `net.usage`): a bar under the state text with
   "N of M requests today" -- the accent while there is room, orange from 80 %, red with "N of M · limit reached" once the limit is spent -- and the tooltip says where the limit
   is set (Settings > Speed & safety > Daily limits) and the three kinds of request asked most. **M is `net.day_limit(site)` as it is set NOW** (not the default, not what a rest was stored with),
-  so the bar follows the sliders. **Only a login whose requests `net.spend` counts gets a bar** (`usage` in the row, from `get_accounts`): every cookie login (pixiv, X, Patreon, Fanbox, Fantia,
+  so the bar follows the sliders. **Only a login whose requests `net.spend` counts gets a bar** (`usage` in the row, from `get_accounts`): every cookie login (pixiv, X, Patreon, pixivFanbox, Fantia,
   PoiPiku, a forum -- its own count against the "Forums and other sites" limit) and a booru whose key goes in the parameters (`booru.counted`: Gelbooru's engine; Danbooru and e621 send a Basic header, a token
   lane that is paced but not counted), never Bluesky, Mastodon, Misskey -- a bar at 0 for ever would say "no requests", which is false. **The row's markup carries no numbers**: `paintUsage` writes
   width, text, tone and tooltip in place after every `drawAccounts`, and the dialog asks `/api/accounts` every 3 s while it is open (`accPoll`, quiet on an error, ends with the dialog), so the syncs
@@ -1545,7 +1546,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   another matter: only a browser passes it -- the login window's
   `cf_clearance` for a forum.
 - **Four ways to log in** (`accounts.kind`): `window` (cookies: X, Patreon,
-  Pixiv, Fanbox, Fantia, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
+  Pixiv, pixivFanbox, Fantia, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
   server's own Authorize page in the login window, out-of-band redirect,
   read-only token; Misskey, `misskey:<server>`: MiAuth, see its trap), `password` (Bluesky: an app password opens a session;
   the account's real password is refused -- its JWT says
@@ -1580,7 +1581,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   not the computer's clock, and once more on `ExpiredToken`.
 - **`Media.posted` is the day the SOURCE published it, never when the work was made** (the user's rule, 2026-11-19: a picture drawn three years ago and uploaded
   tomorrow is dated tomorrow). Every site gives its own post / upload time (pixiv `createDate`, Mastodon / Misskey `created_at`, Patreon `published_at`,
-  a booru's `created_at`, gallery-dl's `date` for X, Fanbox, Fantia and forums, Bluesky `indexedAt` -- not the record's `createdAt`, which is the client's word and
+  a booru's `created_at`, gallery-dl's `date` for X, pixivFanbox, Fantia and forums, Bluesky `indexedAt` -- not the record's `createdAt`, which is the client's word and
   keeps the old date of an imported post). Nothing reads an image's EXIF or the file's own dates; a new site must hand out the site's time, and one that gives none
   leaves `posted` empty (the run's listing order dates it, below).
 - **A saved file's time is its post's date -- or its place in the listing** (v0.64 `sync._stamp`, v0.66 `sync._timeline`, v0.67 neighbours + `_ordered`): downloads

@@ -801,7 +801,7 @@ def tune_checks():
     state = client.get("/api/state").get_json()["speed"]
     names = {k["key"] for k in state["knobs"]}
     want = {"parallel", "per_host", "login_files", "pause", "pace", "files", "every", "rest", "gap_min", "gap_max", "look", "preview_n", "browse_n",
-            "limit_pixiv", "limit_patreon", "limit_x", "limit_fanbox", "limit_fantia", "limit_poipiku", "limit_other"}
+            "limit_pixiv", "limit_patreon", "limit_x", "limit_pixivfanbox", "limit_fantia", "limit_poipiku", "limit_other"}
     check(names == want, "every important value has a slider, and every daily limit", sorted(names ^ want))
     check(state["level"] == "normal" and not state["tuned"] and state["values"]["parallel"] == 24 and state["values"]["limit_x"] == 600,
           "the sliders start at the level's own values and the default limits", state["values"])
@@ -1768,6 +1768,56 @@ def review_checks():
         sync._scan_said.clear()
 
 
+def fanbox_checks():
+    """v0.80: Fanbox is pixivFanbox. Its key, label and module carry the new name, and what the old key kept in Userdata moves once."""
+    import json
+    from sourcerer import accounts, sources
+    from sourcerer.sources import pixivfanbox
+    check(pixivfanbox.KIND == "pixivfanbox" and pixivfanbox.LABEL == "pixivFanbox", "the site is pixivFanbox, kind pixivfanbox")
+    check(sources.kind_of("https://artist.fanbox.cc") == "pixivfanbox" and accounts.key_for("https://artist.fanbox.cc/posts/1") == "pixivfanbox",
+          "an address of the site finds the new kind and the new login")
+    check(net.site_of("https://api.fanbox.cc/post.info") == "pixivfanbox" and "pixivfanbox" in net.BUDGETS and net.day_limit("pixivfanbox") == net.BUDGETS["pixivfanbox"],
+          "the day's requests and rests of the site are counted under the new key")
+    con = db.connect()
+    try:
+        con.execute("INSERT INTO artists (name) VALUES ('Artist A')")
+        aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
+        con.execute("INSERT INTO sources (artist_id, url, kind) VALUES (?, 'https://artist.fanbox.cc', 'fanbox')", (aid,))
+        for key, value in (("follows_seen:fanbox", "3"), ("follows_read:fanbox:following", "stamp"), ("follows_seen:pixiv", "1"),
+                           ("spent", json.dumps({"fanbox": ["d", 5], "x": ["d", 1]})), ("paused", json.dumps({"fanbox": [1, "why"]})),
+                           ("speed_tune", json.dumps({"limit_fanbox": 123, "pace": 4})),
+                           ("ui_prefs", json.dumps({"sourcerer.browse.hidden": json.dumps({"Fanbox": True, "X": True}), "sourcerer.view": "gallery"}))):
+            con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+        db._rename_fanbox(con)
+        con.commit()
+        get = lambda k: (con.execute("SELECT value FROM settings WHERE key = ?", (k,)).fetchone() or [None])[0]   # noqa: E731
+        check(con.execute("SELECT kind FROM sources WHERE artist_id = ?", (aid,)).fetchone()[0] == "pixivfanbox", "a card's Fanbox source takes the new kind")
+        check(get("follows_seen:pixivfanbox") == "3" and get("follows_read:pixivfanbox:following") == "stamp" and get("follows_seen:fanbox") is None
+              and get("follows_read:fanbox:following") is None and get("follows_seen:pixiv") == "1", "the follow list's stamps move, other sites' stay", get("follows_seen:pixivfanbox"))
+        check(json.loads(get("spent")) == {"pixivfanbox": ["d", 5], "x": ["d", 1]} and json.loads(get("paused")) == {"pixivfanbox": [1, "why"]},
+              "the day's count and the rest move under the new key")
+        check(json.loads(get("speed_tune")) == {"limit_pixivfanbox": 123, "pace": 4}, "the limit the slider was moved to is kept")
+        prefs = json.loads(get("ui_prefs"))
+        check(json.loads(prefs["sourcerer.browse.hidden"]) == {"pixivFanbox": True, "X": True} and prefs["sourcerer.view"] == "gallery", "a hidden site stays hidden under its new name")
+        db._rename_fanbox(con)                                       # (once more: nothing left to move, nothing breaks)
+        check(json.loads(get("spent")) == {"pixivfanbox": ["d", 5], "x": ["d", 1]}, "moving twice changes nothing")
+        con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+        con.commit()
+    finally:
+        con.close()
+    folder = db.config.USERDATA / "Accounts"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "S", "cookies": [{"name": "FANBOXSESSID", "value": "v", "domain": ".fanbox.cc", "path": "/"}]}), encoding="utf-8")
+    db._move_fanbox_login()
+    mine = accounts.load("pixivfanbox")
+    check(mine and mine["key"] == "pixivfanbox" and mine["saved"] == "S" and not (folder / "fanbox.json").exists() and accounts.logged_in("pixivfanbox"),
+          "the saved login moves to the new name and still counts", mine)
+    (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "OLD", "cookies": []}), encoding="utf-8")
+    db._move_fanbox_login()                                          # (an old backup put back must not replace a login made since)
+    check(accounts.load("pixivfanbox")["saved"] == "S" and not (folder / "fanbox.json").exists(), "an old login file never replaces the new one")
+    (folder / "pixivfanbox.json").unlink()
+
+
 def library_checks():
     import os
     from sourcerer import sync
@@ -1948,7 +1998,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, review_checks, fanbox_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

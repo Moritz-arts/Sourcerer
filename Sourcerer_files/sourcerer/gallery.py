@@ -72,14 +72,14 @@ SLOW = 2.5                   # seconds the first page waits for a source that is
 SLOW_LATER = 0.8             # ... and every later page: the sources are mid-way, a slow one must not hold the rest up
 FAST = 0.3                   # ... when snapshots show the first page at once
 FRESH = 5 * 60               # a snapshot younger than this stands in for a source's first live page: opening an artist again within minutes asks no site
-FRESH_LOGIN = 60 * 60        # ... an hour on a cookie login's site (X, pixiv, Patreon, Fanbox, Fantia, PoiPiku, forums), where every request is the account's
+FRESH_LOGIN = 60 * 60        # ... an hour on a cookie login's site (X, pixiv, Patreon, pixivFanbox, Fantia, PoiPiku, forums), where every request is the account's
 FRESH_ARTIST = 12 * 3600     # ... but an artist opened on its own is read by that click and then left alone this long (every site; sync.COOL_HOURS is the sweeps' twin); its Refresh reads at once
 SEED_PAGES = 3               # pages a seeded source reads looking for a post its snapshot has, before it gives up on it
 SEED_AGE = 7 * 86400         # a snapshot older than this is not shown (its links may have expired: Patreon's thumbnails)
 OFFLINE_AGE = 30 * 86400     # ... except in All artists on a login site, which is nothing BUT snapshots (see _Source.offline): its links stay good
 AHEAD = 24                   # a source with fewer pictures waiting than this is asked for its next page already
 POOL = 6                     # listings running at once, all galleries together
-SERIAL = ("x", "xenforo", "fanbox", "fantia", "poipiku")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
+SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
 LIBRARY_ROWS = 120           # posts one read of the library hands out: one artist's gallery ...
 LIBRARY_ROWS_ALL = 60        # ... and All artists', which reads many sources at once (and only needs what its window holds)
 # The time a files row sorts by: the time its saved file was given (files.stamp: the post's date, or its place in the listing), else the post's own
@@ -231,7 +231,7 @@ class _Source:
     def seed(self):
         """The newest posts of the last look, ready to show before any request.
 
-        All artists never asks a login site (X, pixiv, Patreon, Fanbox, Fantia, forums): it showed hundreds of accounts to the site on every
+        All artists never asks a login site (X, pixiv, Patreon, pixivFanbox, Fantia, forums): it showed hundreds of accounts to the site on every
         opening, and X's whole day went on it (291 follows) -- what the sites can bear is not known (no limit is published) and the account
         is what gets locked. The posts come from what the looks saved (a sync, Refresh all, an artist opened on its own); Refresh all (F5)
         is what asks the sites, within its share of the day (net.scan_room), and the gallery opens again from the new snapshots."""
