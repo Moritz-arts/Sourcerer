@@ -1148,7 +1148,7 @@ def poipiku_checks():
         check(sources.kind_of(url) == "poipiku" and poipiku.normalize(url) == "https://poipiku.com/2/", "a PoiPiku link is the artist's page: " + url)
     for url in ("https://poipiku.com/", "https://poipiku.com/MyHomePcV.jsp?ID=-1", "https://poipiku.com/IllustListPcV.jsp?PG=0&ID=-1", "https://poipiku.com.evil.example/2/"):
         check(sources.kind_of(url) != "poipiku", "...but not " + url)
-    check(sources.account_key("https://poipiku.com/2/") == "poipiku" and accounts.key_for("https://poipiku.com/f/x") == "poipiku", "a PoiPiku link names the login")
+    check(sources.account_key("https://poipiku.com/2/") == "poipiku" and accounts.account_for("https://poipiku.com/f/x") == "poipiku", "a PoiPiku link names the login")
     check(accounts.SITES["poipiku"][3]({"POIPIKU_LK": ""}) is False and accounts.SITES["poipiku"][3]({"POIPIKU_LK": "abc"}) is True,
           "a visitor's empty POIPIKU_LK is no login")
     guest = poipiku._media({"url": "https://cdn.poipiku.com/000000002/013202411_YJMjMxhKf.png_640.jpg", "post": "13202427", "num": 1, "user": "2"})
@@ -1176,7 +1176,7 @@ def poipiku_checks():
           "the small rendition is the site's own, under cdn.poipiku.com/<nine digits>/, wherever the original is served from")
     check(poipiku._thumb("https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg") == "https://img.poipiku.com/000000002/013202411_YJMjMxhKf.jpeg_360.jpg",
           "a file listed on img.poipiku.com keeps its host for the small rendition")
-    check(accounts.key_for("https://cdn.poipiku.com/000000002/x.png") is None and accounts.key_for("https://img.poipiku.com/x") is None and accounts.key_for("https://poipiku.com/f/x") == "poipiku",
+    check(accounts.account_for("https://cdn.poipiku.com/000000002/x.png") is None and accounts.account_for("https://img.poipiku.com/x") is None and accounts.account_for("https://poipiku.com/f/x") == "poipiku",
           "the login's cookie goes to the site, not to the picture hosts: they serve public renditions and signed links, and with a cookie every thumbnail spent the day's budget")
     posted, answer = [], {}
     real_post = net.post_read
@@ -1548,6 +1548,7 @@ def resume_checks():
         sync.enqueue(auto=True)
         queued, modes = set(sync._queue), dict(sync._modes)
         check(21 in queued and 31 in queued, "automatic sync queues the cards with auto-download", sorted(queued))
+        check(time.monotonic() - sync._swept < 5, "a sweep that queued cards is remembered: the automatic sync due minutes later is skipped")
         check(32 not in queued and 33 not in queued, "... and not the ones without it, nor a card that is only listed")
         check(34 in queued and modes.get(34) == "scan" and modes.get(31) is None, "... a listed card never read is only scanned, the others download", modes)
         sync._queue.clear()
@@ -1671,12 +1672,15 @@ def review_checks():
     """2026-11-28, the review of the first start-scan change and the log of a real start."""
     from sourcerer import accounts, sync
     from sourcerer.sources import x as xsrc
+
+    def quiet():                                                     # (no site paused, nothing said against Sourcerer)
+        net._state["paused"], net._state["unfriendly"] = {}, {}
     # 1. a refused file counts by its address, signed or not: a forum that routes through index.php? names its file in the query
     check(net._unsigned("https://cdn.poipiku.com/1/a.png?Expires=1&Signature=s&Key-Pair-Id=K") == "https://cdn.poipiku.com/1/a.png"
           and net._unsigned("https://f.example/forum/index.php?attachments/12/") == "https://f.example/forum/index.php?attachments/12/"
           and net._unsigned("https://f.example/x.php?a=1&Signature=s&b=2") == "https://f.example/x.php?a=1&b=2", "only a signed link's signature is cut from the address of a refused file")
     net._refused.clear()
-    net._state["paused"], net._state["unfriendly"] = {}, {}
+    quiet()
     try:
         for n in range(net.FILE_REFUSALS - 1):
             net._refusal("https://forum.example/forum/index.php?attachments/%d/" % n, False, True)
@@ -1684,14 +1688,14 @@ def review_checks():
         net._refusal("https://forum.example/forum/index.php?attachments/99/", False, True)
         check(net.paused("https://forum.example/") is not None, "... the eighth rests the forum: its files are not one file")
         # 2. a kind of request with a small window of its own (X's timelines) is left alone before it is empty, not at 3 left
-        net._state["paused"], net._state["unfriendly"] = {}, {}
+        quiet()
         reset = str(int(time.time() + 600))
         net.announce("https://x.com/i/api/graphql/x/UserPhotoTimeline", {"x-rate-limit-limit": "50", "x-rate-limit-remaining": "30", "x-rate-limit-reset": reset}, "UserPhotoTimeline")
         check(net.paused("https://x.com") is None, "X with most of its window left is not rested")
         net.announce("https://x.com/i/api/graphql/x/UserPhotoTimeline", {"x-rate-limit-limit": "50", "x-rate-limit-remaining": "5", "x-rate-limit-reset": reset}, "UserPhotoTimeline")
         rest = net.paused("https://x.com")
         check(rest is not None and 600 < rest[0] - time.time() < 760 and "nearly used up" in rest[1], "X with 5 of 50 left rests until its window reopens, before 429 and not at 3 left", rest)
-        net._state["paused"], net._state["unfriendly"] = {}, {}
+        quiet()
         net.announce("https://m.example/api/v1/x", {"X-RateLimit-Limit": "300", "X-RateLimit-Remaining": "2", "X-RateLimit-Reset": reset}, "")
         check(net.paused("https://m.example") is None, "a site whose window is one for all requests (Mastodon's) is waited for by window_wait, not rested")
         # 3. the log says what lane a forum is read on
@@ -1705,7 +1709,7 @@ def review_checks():
         check(net._tally_text("plain.example", entry).endswith("(/forum/index.php 60)"), "... and nothing for a site with no such lane")
     finally:
         net._refused.clear()
-        net._state["paused"], net._state["unfriendly"] = {}, {}
+        quiet()
         net._fast.discard("lane.example")
         net._clean.pop("lane.example", None)
 

@@ -907,7 +907,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   asked for once more with the new link (a clock that is off, or a lifetime nobody saw, make the first hook wrong). **The listed link is always the fallback**: when the site cannot give a new one (login ran out, post changed) the
   request goes out with what the listing gave and the refusal says what it says -- v0.79's first version raised there, and the viewer and the download failed whenever the renewal did. One read per post at a time (a lock per post:
   one global lock held across the lane's wait queued a click behind a whole sync), the answer kept per post (`_fresh`), a post that gave nothing is not asked again for 5 minutes (`_failed`). A file is found by its name
-  (the link without its signature), and `_IDS` takes user and post from the link itself. **PoiPiku's picture hosts carry no login** (`accounts.NO_LOGIN`: `cdn.` / `img.poipiku.com`): they serve public renditions and signed links,
+  (the link without its signature), and `_IDS` takes user and post from the link itself. **PoiPiku's picture hosts carry no login** (`accounts.PUBLIC_HOSTS`: `cdn.` / `img.poipiku.com`; `account_for` answers None for them and for `PUBLIC_FORUM_PATHS`): they serve public renditions and signed links,
   and with the cookie every thumbnail and file went through the careful login lane and was counted in the daily budget (1000), which a gallery plus a sync spent in minutes -- then the whole site rested. `net._refusal` counts a signed
   link without its signature (`net._unsigned`: only Expires / Signature / Key-Pair-Id are cut -- **never the whole query**: a forum that routes through `index.php?attachments/12/` names its file there, and every refused file of it was one
   entry, so "8 different files in a row rest the site" could never fire). The small rendition is `cdn.poipiku.com/<nine digits>/<name>_360.jpg` (`_thumb`), wherever the original is served from -- a file listed on `img.poipiku.com`
@@ -1105,7 +1105,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   stayed at 24 while attachments went 219 -> 634 and post pages 77 -> 198 in 35 minutes): it was a DOWNLOAD of a backlog of hundreds of files, which holds its site's exclusive lane while the cards behind it wait. So a
   sweep downloads at most `SWEEP_FILES` (200) files of one card, the newest first; the rest is held (`_held`: `failures` rows with count 0, so `pending` is not empty and the next sweep walks on), its sources are not
   complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours).
-  `checks.py` (`sweep_checks`). The automatic sync that falls due within 30 minutes of the scan at start is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
+  `checks.py` (`sweep_checks`). The automatic sync that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
   setting `scan_told:<site>`, not at every start.
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`

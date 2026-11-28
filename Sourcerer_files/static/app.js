@@ -1412,9 +1412,12 @@ function postedDate(posted) {
   var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(posted), at = m ? new Date(+m[1], m[2] - 1, +m[3]) : new Date(posted);       // (a bare date is that day here, not in UTC)
   return isNaN(at.getTime()) ? null : at;
 }
-function dayLabel(posted) {
-  var at = postedDate(posted);
-  if (!at) return "";
+// An item's date, parsed once per value (galDays runs over every tile at each page, and the viewer may give an item its exact time later).
+function itemDate(it) {
+  if (it._for !== it.posted) { it._for = it.posted; it._at = postedDate(it.posted); }
+  return it._at;
+}
+function dayLabel(at) {
   var now = new Date(), d = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(at.getFullYear(), at.getMonth(), at.getDate())) / 864e5);
   function ago(n, one, many) { return n === 1 ? "1 " + one + " ago" : n + " " + many + " ago"; }
   if (d <= 0) return "Today";
@@ -1430,7 +1433,7 @@ function dayLabel(posted) {
 function galOrder(grid, byNumber) {
   var tiles = Array.prototype.slice.call(grid.children).filter(function (t) { return !t.classList.contains("gal-day"); });
   var time = Infinity, keyed = tiles.map(function (t, n) {
-    var it = G.items[+t.dataset.i], at = it && postedDate(it.posted);
+    var it = G.items[+t.dataset.i], at = it && itemDate(it);
     if (at) time = at.getTime();
     return { t: t, k: byNumber ? -(+t.dataset.i) : time, n: n };
   });
@@ -1461,7 +1464,7 @@ function galDays() {
   var last = "";
   Array.prototype.slice.call(grid.children).forEach(function (t) {
     if (t.classList.contains("hidden")) return;
-    var it = G.items[+t.dataset.i], label = it ? dayLabel(it.posted) : "";
+    var it = G.items[+t.dataset.i], at = it && itemDate(it), label = at ? dayLabel(at) : "";
     if (!label || label === last) return;
     last = label;
     t.insertAdjacentHTML("beforebegin", '<div class="gal-day"><span>' + esc(label) + "</span></div>");

@@ -178,6 +178,10 @@ def _final_path(folder, media, ext, server_name, posted):
 
 # ---- queue ------------------------------------------------------------------
 
+_swept = -1e9                # when a sweep was last queued (monotonic): the automatic sync that falls due within SWEEP_GAP of it has nothing to add
+SWEEP_GAP = 1800
+
+
 def next_card():
     """Seconds between two artists on a site where a login can get banned: the speed Settings chose (net.PROFILES)."""
     return net.profile()["gap"]
@@ -197,6 +201,7 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None, order=None):
 
     The longest unsynced first, in a random order among equals: not the same
     cards in the same order every day."""
+    global _swept
     with db.connect() as con:
         # Cards only listed (made from a login's follows) are in nobody's sweep: a follow list can be a
         # thousand accounts, and reading every one of them every day is not what a follow list asks for.
@@ -267,6 +272,8 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None, order=None):
                     (_followup.get(i) or set()) | set(only)
         if auto or artist_ids is None:       # a sweep -- Refresh all too: it is not a card somebody asked for by name
             _auto.update(added)
+            if added:
+                _swept = time.monotonic()
         else:                              # somebody asked: not the careful sweep kind any more
             _auto.difference_update(added if only else ids)     # (a restricted ask of a queued card changes nothing else)
         # Under the same lock a worker leaves in when it runs dry, so an artist queued in that
@@ -429,7 +436,6 @@ def scheduler():
     """Automatic sync: every card, every few hours, while Sourcerer runs.
     And a look at every saved login, right at the start and then every
     ACCOUNT_HOURS, so a login that ran out is shown before a sync needs it."""
-    swept = [0.0]                              # when the scan at start queued its sweep: the automatic sync that falls due minutes later has nothing to add
     def run():
         time.sleep(random.uniform(20, 60))    # the window first, and not the start's own second
         # The checks are spaced out (seconds between logins, a paced request each): the scan for new posts does not wait
@@ -442,7 +448,6 @@ def scheduler():
         if db.get_setting("scan_on_start") == "1":           # as Refresh: a card with auto-download downloads what it finds
             try:
                 if enqueue(auto=True):
-                    swept[0] = time.monotonic()
                     event("info", "Looking for new posts, as at every start")
             except Exception:
                 log.exception("scan at start")
@@ -459,8 +464,8 @@ def scheduler():
             try:
                 if _auto_due(time.time()):
                     time.sleep(random.randint(0, 180))
-                    if swept[0] and time.monotonic() - swept[0] < 1800:
-                        log.info("the automatic sync was due, and a sweep ran %d minutes ago: the next one is set ahead", (time.monotonic() - swept[0]) // 60)
+                    if time.monotonic() - _swept < SWEEP_GAP:
+                        log.info("the automatic sync was due, and a sweep ran %d minutes ago: the next one is set ahead", (time.monotonic() - _swept) // 60)
                     elif enqueue(auto=True):
                         event("info", "Automatic sync started")
             except Exception:
@@ -1018,31 +1023,22 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         return _ordered(artist, {sid: out for sid, out in results.items() if out}, cur, logins)
     if not download:
         return _looked(artist, todo, cur, logins, looked)
-    cut = []
-    if auto and len(todo) > SWEEP_FILES:
-        # The newest first; what is cut is the older rest. Its sources are not complete (their early stop would never reach it), and its files are held, so the next
-        # sweep walks on instead of stopping at the first known post (`pending`), and the card says how many wait.
-        todo, cut = todo[:SWEEP_FILES], todo[SWEEP_FILES:]
-        for sid in {src["id"] for src, _site, _m in cut}:
-            walked[sid] = False
-        _held(artist_id, [m.remote_key for _src, _site, m in cut])
-        with db.connect() as con:                  # (read, but not "read lately": the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours)
-            con.executemany("UPDATE sources SET looked_at = NULL WHERE id = ?", [(sid,) for sid in {src["id"] for src, _site, _m in cut}])
-        event("info", "%d of %d new files this time; the rest follows with the next sweep, or at once with Download on the card" % (SWEEP_FILES, SWEEP_FILES + len(cut)), artist)
+    todo, cut = _hold_rest(artist, todo, walked) if auto else (todo, [])
+    everything = todo + cut
     with _lock:
         cur.update(phase="download", total=len(todo))
     failed_sources = set()
     # A source that was complete is not complete until this sync has got everything it found: stopped half way (a crash, the connection, the window
     # closed, Cancel), the next sync must walk on, or its early stop at the first known page would skip what was never saved.
-    unfinished = [(src["id"],) for src in {s["id"]: s for s, _site, _m in todo + cut}.values() if src["complete"]]
+    unfinished = [(src["id"],) for src in {s["id"]: s for s, _site, _m in everything}.values() if src["complete"]]
     if unfinished:
         with db.connect() as con:
             con.executemany("UPDATE sources SET complete = 0 WHERE id = ?", unfinished)
     for folder in {target_folder(artist, site.LABEL) for _src, site, _m in todo}:
         net.clean_parts(folder)                    # (what a download that was cut off left behind)
-    remaining = collections.Counter(src["id"] for src, _site, _m in todo + cut)   # per source: still to download
+    remaining = collections.Counter(src["id"] for src, _site, _m in everything)   # per source: still to download
     unsettled = collections.defaultdict(set)                                      # ... and which
-    for src, _site, m in todo + cut:
+    for src, _site, m in everything:
         unsettled[src["id"]].add(m.remote_key)
     net.apply_settings()
     when = _timeline(artist_id, todo, {sid: out["order"] for sid, out in results.items() if out})
@@ -1096,6 +1092,22 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     event("cancelled" if cancelled else ("done" if not cur["failed"] else "warn"),
            "Cancelled" if cancelled else "Finished", artist,
            new=cur["new"], duplicates=cur["duplicates"], failed=cur["failed"], existing=cur["existing"])
+
+
+def _hold_rest(artist, todo, walked):
+    """(what a sweep downloads, what it holds): at most SWEEP_FILES of a card, the newest first. The sources of what is held are not complete (their early stop would
+    never reach it), its files are held (`failures`, so the next sweep walks on instead of stopping at the first known post: `pending`), they are read but not "read
+    lately" (the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours), and the card says how many wait."""
+    if len(todo) <= SWEEP_FILES:
+        return todo, []
+    todo, cut = todo[:SWEEP_FILES], todo[SWEEP_FILES:]
+    ids = {src["id"] for src, _site, _m in cut}
+    walked.update(dict.fromkeys(ids, False))
+    _held(artist["id"], [m.remote_key for _src, _site, m in cut])
+    with db.connect() as con:
+        con.executemany("UPDATE sources SET looked_at = NULL WHERE id = ?", [(sid,) for sid in ids])
+    event("info", "%d of %d new files this time; the rest follows with the next sweep, or at once with Download on the card" % (SWEEP_FILES, SWEEP_FILES + len(cut)), artist)
+    return todo, cut
 
 
 _scan_said = {}              # site -> the day it was said that scans wait for tomorrow
