@@ -1881,6 +1881,38 @@ def fanbox_checks():
         _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
     check([m.remote_key for m in got] == ["fanbox:1:f1"], "only a post with a file is listed (a cover is a cut of one of its pictures)", [m.remote_key for m in got])
     check(len(said) == 1 and "2 posts of artist-a are for supporters" in said[0] and "from 500 yen" in said[0], "posts for supporters are told once, with the plan they need", said)
+    # gallery-dl asks every post for its body, and when that fails it says "Skipping post" and yields the COVER only: that used to look like an empty creator
+    # (and a source read to its end). A walk that lost posts fails with the site's words, and one that lost three stops asking.
+    def refused(reason, n, with_file=False):
+        def gen(*args, **kw):
+            for i in range(n):
+                kw["warn"]("[fanbox][warning] Skipping post %d (HttpError: '%s' for 'https://api.fanbox.cc/post.info?postId=%d')" % (100 + i, reason, 100 + i))
+            yield [{"url": "https://downloads.fanbox.cc/images/post/1/c%d.jpeg" % i, "post": str(100 + i), "num": 0, "cover": True, "locked": False, "fee": 0, "user": "artist-a"} for i in range(n)] + \
+                  ([{"url": "https://downloads.fanbox.cc/images/post/1/a.jpeg", "post": "1", "num": 1, "file": "f1", "key": "a", "ext": "jpeg", "user": "artist-a", "locked": False, "fee": 0}] if with_file else [])
+        return gen
+
+    def walk(gen):
+        _gdl.items = gen
+        net._state["paused"] = {}
+        try:
+            return [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page], None
+        except Exception as e:                                           # noqa: BLE001
+            return [], e
+        finally:
+            _gdl.items = listing
+    _gdl.items, _gdl.available, accounts.logged_in, sync.event = listing, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
+    try:
+        got, err = walk(refused("429 Too Many Requests", 3))
+        check(isinstance(err, net.SlowDown) and net.paused("https://www.fanbox.cc") is not None, "posts refused with a 429: the site rests and the walk fails, it is not an empty creator", err)
+        got, err = walk(refused("403 Forbidden", 3))
+        check(err is not None and type(err).__name__ == "LoginRequired", "posts refused with a 403 ask for a new login", err)
+        got, err = walk(refused("500 Server Error", 1))
+        check(isinstance(err, RuntimeError) and "could not read 1 posts" in str(err) and "500 Server Error" in str(err), "a creator whose only post could not be read is no empty creator", err)
+        got, err = walk(refused("500 Server Error", 1, with_file=True))
+        check(err is None and [m.remote_key for m in got] == ["fanbox:1:f1"], "one lost post among others is logged, the others are listed", (err, [m.remote_key for m in got]))
+    finally:
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
+        net._state["paused"] = {}
     folder = db.config.USERDATA / "Accounts"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "fanbox.json").write_text(json.dumps({"key": "fanbox", "saved": "S", "cookies": [{"name": "FANBOXSESSID", "value": "v", "domain": ".fanbox.cc", "path": "/"}]}), encoding="utf-8")
