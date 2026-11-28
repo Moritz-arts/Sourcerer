@@ -3,6 +3,17 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.79 — 2026-11-28
+
+- PoiPiku: a member's download no longer fails with 403 when the links of a long listing ran out before their files
+- Gallery: Show days draws a line between the posts of Today, Yesterday, 2 days ago and so on, switched on in Settings > Appearance
+- PoiPiku: the viewer and a manual download of a member's picture work again when its signed link has run out
+- Start scan: a source that never became complete is no longer read to its first post at every start
+- Start scan: the shallow flag of a scan defaults to off again, so the program starts
+- Show days: the gallery's posts are put in order by date before the lines are drawn, and the viewer steps on in that order
+- Loading: a sweep downloads at most 200 files per card, forum avatars and PoiPiku's CDN carry no login, and X is rested before its window is empty
+- Code: public files, the sweep's cap and PoiPiku's link renewal are each one place, and the gallery parses a post's date once
+
 ## v0.78 — 2026-11-28
 
 - Manage Accounts: every login that is counted shows a bar of today's requests against its daily limit
