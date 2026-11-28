@@ -1161,6 +1161,48 @@ def poipiku_checks():
     for icon in ("https://cdn.poipiku.com/img/publish_pass.png", "https://cdn.poipiku.com/assets/img/x.png", "https://evil.example/000000002/a.png", ""):
         check(poipiku._media({"url": icon, "post": "1", "num": 1, "user": "2"}) is None, "an icon or a foreign address is no file of the artist: " + icon)
 
+    # a signed link runs out while its file waits (a sync lists everything first): resolve() asks the site for the post's links again, once per post, and only for a link that is running low
+    import time as _time
+    old_link = lambda n: "https://cdn.poipiku.com/000000002/013202411_%s.png?Expires=%d&Signature=aB-c~d_e&Key-Pair-Id=K2ABC" % (n, _time.time() - 60)
+    live_link = lambda n: "https://cdn.poipiku.com/000000002/013202411_%s.png?Expires=%d&Signature=new-sig&Key-Pair-Id=K2ABC" % (n, _time.time() + 3600)
+    check(poipiku.resolve(mine) is None and poipiku.resolve(guest) is None and poipiku.resolve(member) is None,
+          "a link with time left, an original with no signature and a visitor's copy are fetched as listed: no request")
+    posted = []
+    real_post = net.post_read
+
+    def detail(url, json=None, headers=None, data=None):
+        posted.append((url, dict(data), dict(headers)))
+        return {"html": '<img src="https://cdn.poipiku.com/img/lock.png"><a><img src="%s"><img src="%s">' % (live_link("AAA").replace("&", "&amp;"), live_link("BBB"))}
+    net.post_read = detail
+    try:
+        poipiku._fresh.clear()
+        # (the first src of the answer is an icon: gallery-dl numbers every src, and so does the listing's `num`)
+        expired = [poipiku._media({"url": old_link(n), "post": "13202427", "num": i, "user": "2"}) for i, n in ((2, "AAA"), (3, "BBB"))]
+        one, two = poipiku.resolve(expired[0]), poipiku.resolve(expired[1])
+        check(one and one[0] == live_link("AAA") and two and two[0] == live_link("BBB") and one[1] is None and len(posted) == 1,
+              "an expired link is replaced by the site's new one, and the other file of the post takes it from the same answer", (one, two, len(posted)))
+        check(posted[0][0] == "https://poipiku.com/f/ShowIllustDetailF.jsp" and posted[0][1] == {"ID": "2", "TD": "13202427", "AD": "-1", "PAS": ""}
+              and posted[0][2]["Referer"] == "https://poipiku.com/2/13202427.html" and "LANG=en" in posted[0][2]["Cookie"], "...with the post's own detail request, as the listing makes it", posted)
+        poipiku._fresh.clear()
+        stale = poipiku._media({"url": old_link("ZZZ"), "post": "13202427", "num": 2, "user": "2"})
+        try:
+            poipiku.resolve(stale)
+            raised = False
+        except RuntimeError as e:
+            raised = "no new link" in str(e)
+        check(raised, "a post that no longer names the file raises: nothing else is saved in its place")
+        net.post_read = lambda *a, **k: {"error_code": 1, "html": "login"}
+        poipiku._fresh.clear()
+        try:
+            poipiku.resolve(expired[0])
+            raised = False
+        except RuntimeError as e:
+            raised = "no new link" in str(e)
+        check(raised, "a site that answers with an error (the login ran out) is said, not guessed at")
+    finally:
+        net.post_read = real_post
+        poipiku._fresh.clear()
+
     # the accounts a login follows: the authors of the Following feed (the cards of the public pages), paged by PG
     def card(uid, name, avatar="profile_20200101000000.jpeg"):
         return ('<div class="IllustThumb"><a class="IllustUser" href="/%s/"><img class="IllustUserThumb" src="https://cdn.poipiku.com/%09d/%s_120.jpg" alt="%s" decoding="async"/>'

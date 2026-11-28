@@ -16,6 +16,7 @@ import logging
 import random
 import re
 import threading
+import time
 import urllib.parse
 
 from . import _gdl, kinds
@@ -139,7 +140,7 @@ def _run(fn, *args):
 def _media(f):
     """The Media of one listed file, or None for a file that is none of the artist's (an icon, a lock)."""
     from . import Media
-    url = f.get("url") or ""
+    url = (f.get("url") or "").replace("&amp;", "&")
     if not _FILE.match(url) or f.get("num") is None:
         return None
     base = url.partition("?")[0]             # the small rendition is public and unsigned, so it is made from the address without the signature
@@ -153,6 +154,66 @@ def _media(f):
                  post_url="%s/%s/%s.html" % (HOME, f.get("user") or "", post), posted="",
                  name="%s_%s" % (post, f["num"]), filename=name, headers={"Referer": HOME + "/"},
                  thumb=base + "_360.jpg", large=url, preview_headers={"Referer": HOME + "/"}, **kinds.typed(name))
+
+
+# ---- signed links that run out ------------------------------------------------------------------------------------------------------------
+# A member's original is a CloudFront link that stops working at its `Expires` time, and a sync lists a whole artist (5-7 s a post) BEFORE it downloads the first file: the
+# links of a long listing had run out while their files still waited -- cdn.poipiku.com answered every one of them with 403 ("it is not possible"). resolve() is the hook
+# sync._fetch and the gallery's viewer ask: a link with less than RENEW seconds left is asked of the site again (the post's own detail request, as the listing made it),
+# once per post -- its files are fetched side by side -- and kept until it runs low itself. A link that is good (and every visitor's copy: no query) is left as it is.
+RENEW = 90
+_EXPIRES = re.compile(r"[?&]Expires=(\d+)")
+_SRC = re.compile(r'src="([^"]*)"')
+_fresh = {}                                    # post id -> ([the post's links as the site gave them], the time its first one runs out)
+_renewing = threading.Lock()
+
+
+def _left(url):
+    """Seconds a signed link has left, None for one with no expiry (a visitor's copy)."""
+    m = _EXPIRES.search(url or "")
+    return int(m.group(1)) - time.time() if m else None
+
+
+def resolve(media):
+    """(address, None) of a file whose signed link runs out -- a fresh one from the site -- else None (the address the listing gave is good)."""
+    left = _left(media.url)
+    if left is None or left > RENEW:
+        return None
+    return _renewed(media), None
+
+
+def _renewed(media):
+    try:
+        _site, post, num = media.remote_key.split(":")
+        user = re.search(r"/(\d+)/%s\.html$" % post, media.post_url).group(1)
+        num = int(num)
+    except (ValueError, AttributeError):
+        raise RuntimeError("the link of this PoiPiku file ran out and its post is not known") from None
+    name = media.url.partition("?")[0]
+
+    def good():
+        got = _fresh.get(post)
+        if got and got[1] - time.time() > RENEW / 3 and num <= len(got[0]) and got[0][num - 1].partition("?")[0] == name:
+            return got[0][num - 1]
+    if good():
+        return good()
+    with _renewing:                            # one read at a time: the site's lane lets one through every few seconds anyway, and the files of a post wait for the same answer
+        if good():
+            return good()
+        net._stopped(HOME)
+        cookie = accounts.headers_for(HOME + "/").get("Cookie", "")
+        cookie = "; ".join(([cookie] if cookie else []) + ["%s=%s" % kv for kv in (("LANG", "en"), ("POIPIKU_CONTENTS_VIEW_MODE", "1")) if kv[0] + "=" not in cookie])  # (what gallery-dl's listing sends)
+        data = net.post_read(HOME + "/f/ShowIllustDetailF.jsp", data={"ID": user, "TD": post, "AD": "-1", "PAS": password_of(media.post_url)},
+                             headers={"Accept": "application/json, text/javascript, */*; q=0.01", "X-Requested-With": "XMLHttpRequest",
+                                      "Origin": HOME, "Referer": media.post_url, "Cookie": cookie})
+        links = [u.replace("&amp;", "&") for u in _SRC.findall(data.get("html") or "")] if not data.get("error_code") else []
+        if num > len(links) or links[num - 1].partition("?")[0] != name or not _FILE.match(links[num - 1]):
+            raise RuntimeError("PoiPiku gave no new link for this file (the login ran out, or the post changed)")
+        runs = [e for e in map(_left, links) if e is not None]
+        _fresh[post] = (links, time.time() + min(runs) if runs else 0)
+        for old in [k for k, v in _fresh.items() if v[1] < time.time()]:       # (only written under _renewing)
+            _fresh.pop(old, None)
+        return links[num - 1]
 
 
 # ---- posts a password closes -------------------------------------------------------------------------------------------------------------
