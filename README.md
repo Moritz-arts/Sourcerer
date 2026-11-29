@@ -49,8 +49,8 @@ On macOS the script is blocked once: Control-click › *Open*.
 1. **Add an artist.** Paste the links of every place they post — any page of a profile works. A dot per link
    shows whether it answers. Per card you choose a folder, one folder or one per site, and what happens to the
    same picture from several sites (keep all, keep the best, or prefer one *master source*).
-2. **Log in where a site needs it** (**Manage Accounts**). With *Import follows* on, the accounts a login follows
-   appear as cards by themselves — nothing is downloaded until you ask.
+2. **Log in where a site needs it** (**Manage Accounts**). With *Automatically add artists I follow* on, the accounts a login follows
+   appear as cards by themselves — nothing is read or downloaded for them until you open one.
 3. **Browse.** The artist list is on the left, their posts on the right, newest first, straight from the sites;
    **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (coming).
 4. **Refresh** looks for new posts and says how many are missing. **Download** fetches them. Turn on

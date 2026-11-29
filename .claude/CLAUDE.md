@@ -473,7 +473,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   over) is read again only up to its first page of known accounts -- the newest follows come first. A
   list ends where the site says (Bluesky's cursor, pixiv's total, no Link header), never on an empty
   page, and every walk has a page cap. Needs the setting `import_follows` (**in Manage Accounts since v0.85**, the
-  switch *Add the accounts I follow* with the **Refresh follows** button beside it: `POST /api/follows/refresh` -> `follows.look_async(asked=True)`, refused with 400 while the switch is off; the cheap lists are read at once and X,
+  switch *Automatically add artists I follow* -- no description under it, nor under the *Login files* button (v0.86, the user) -- with the **Refresh follows** button beside it: `POST /api/follows/refresh` -> `follows.look_async(asked=True)`, refused with 400 while the switch is off; the cheap lists are read at once and X,
   pixivFanbox and Fantia keep their `FOLLOWS_HOURS` minimum -- a list left alone for it says so in the activity log, `look(asked=True)`; `/api/sync` with no artist and no mode is a 400 now); started after a login
   (`accounts.CHANGED`), 90-150 s after the start when **Refresh at every start** (`scan_on_start`) is on (once the account check marked expired logins; with it off the first look comes with the schedule), every
   10-14 h and by the button. A card's own Refresh never reads a follow list, and the automatic refresh does not either.
