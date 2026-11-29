@@ -1245,7 +1245,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Refresh works on up to `WORKERS` (3) cards at once -- on different sites** (`sync._pick`, `_spawn`, `_running`,
   `_cancels`; the page's `S.sync.active`): a card never starts while another running one shares an *exclusive* site
   (`sync._exclusive`: a cookie login's, or one gallery-dl reads -- `GDL_KINDS` -- whose lock would turn a second listing
-  away), so an X artist's long download no longer holds pixiv up and nobody reads one account's site twice at once; the
+  away -- **but only for the sources a sweep would read**: a sweep's card whose source it would leave alone, read less than 12 h ago (`_cooling`), asks nothing there and does not wait for the site (`_pick`, v0.85; 25 cards
+  sat behind one forum download to learn in a millisecond that there was nothing to do; a card asked for by name always waits) -- so an X artist's long download no longer holds pixiv up and nobody reads one account's site twice at once; the
   other sites' lanes (`net`) pace whoever comes. A card just picked counts as running (`_starting`) before its sync begins,
   or two workers would both take pixiv. Cancel is per card (`_cancels[artist_id]`, `_cancelled(cur)`); "Cancel" in the
   activity bar cancels every running card and drops the queue (`sync.cancel_all`). The queue is taken in order, except that the card Browse just opened goes first

@@ -2265,6 +2265,43 @@ def stream_checks():
         card(66, "https://stream.test/f", dated=True, gate=True, dedupe="master", extra=("https://stream.test/g",))
         with db.connect() as con:
             con.execute("UPDATE artists SET master_source_id = 66 WHERE id = 66")
+def queue_checks():
+    """v0.85: a card that waits for an exclusive site because another card runs there waited for nothing when a sweep would leave every source of it alone (read lately): 25 cards
+    sat behind one forum download of thousands of files, each with a spinning ring, to learn in a millisecond that there was nothing to do."""
+    from sourcerer import sync
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+        for aid in (71, 72, 73):
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, '', 'together', 'keep_all', 1, 0)", (aid, "Queue %d" % aid))
+        for sid, looked in ((71, "datetime('now', '-1 hours')"), (72, "datetime('now')"), (73, "datetime('now', '-30 hours')")):
+            con.execute("INSERT INTO sources (id, artist_id, kind, url, looked_at) VALUES (?, ?, 'fake', ?, %s)" % looked, (sid, sid, "https://queue.test/%d" % sid))
+    real = sync._exclusive
+    sync._exclusive = lambda url: "queue.test"                         # (every source is on one exclusive site)
+    try:
+        with sync._lock:
+            sync._running[71] = {"artist_id": 71}                      # a long download runs there
+            sync._queue[:] = [72, 73]
+            sync._auto.update({72, 73})                                # ... and a sweep queued two cards: 72 was read a moment ago, 73 was not
+            first = sync._pick()
+            second = sync._pick()
+        check(first == 72, "a sweep's card whose source it would leave alone (read lately) does not wait for the site: it runs at once and ends", first)
+        check(second is None, "...one that would read the site waits for the card that runs there", second)
+        with sync._lock:
+            sync._queue[:] = [72]
+            sync._auto.discard(72)                                     # asked for by name: never held back, so it needs the site
+            asked = sync._pick()
+        check(asked is None, "a card somebody asked for by name waits for the site, whatever it was read", asked)
+    finally:
+        sync._exclusive = real
+        with sync._lock:
+            sync._running.pop(71, None)
+            sync._queue.clear()
+            sync._auto.difference_update({72, 73})
+        with db.connect() as con:
+            con.execute("DELETE FROM sources WHERE artist_id IN (71, 72, 73)")
+            con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+
+
         t = start(66)
         plan["https://stream.test/f"]["reached"].wait(20)
         time.sleep(0.5)
@@ -2463,7 +2500,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
