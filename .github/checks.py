@@ -21,6 +21,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
+* numbered names count from the oldest file up: a run reads the whole list of what is new first (not streamed), numbers it oldest first -- the posts in the order they were made, the images of a post in its own
+  order --, goes on from the last number, and a capped sweep takes the oldest (sync.py: _by_age, _numbers, _hold_rest);
 * Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
   alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
 * there is no Refresh all: /api/sync wants an artist, the accounts every login follows are asked from Manage Accounts (server.py: refresh_follows -> follows.look_async);
@@ -3039,8 +3041,136 @@ def autostart_checks():
         db.set_setting("autostart", was)
 
 
+# ---- numbered names count from the oldest file up -----------------------------------------------------------------------------------------------
+
+def numbering_checks():
+    """2026-11-29 (the user: "count from the back to the front -- the newest pictures get the newest numbers, the first, oldest picture starts with 1"): with numbered names a run reads
+    the whole list of what is new (a source lists newest first), numbers it from the oldest up -- the posts in the order they were made, the images of a post in its own order --
+    before the first file is fetched, and carries on from the last number; a sweep's cap leaves the newest for the next sweep."""
+    import os
+    from sourcerer import sources, sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-numbers-"))
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            n = int(self.path.strip("/").split(".")[0])
+            body = jpeg(((n * 37) % 256, (n * 91) % 256, (n * 53) % 256), (64, 48))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Cdn)
+    # posts newest first: (post id, its images in the order the post shows them, the day). Image n is the n-th file in the order the posts were made: its number must be n.
+    older = [(6, [9, 10], 26), (5, [8], 25), (4, [5, 6, 7], 24), (3, [4], 23), (2, [3], 22), (1, [1, 2], 21)]
+    plan = {"posts": older, "gate": False, "reached": threading.Event(), "go": threading.Event()}
+
+    def pages(url):
+        items = [Media(remote_key="num%d" % n, url="%s/%d.jpg" % (base, n), post_url="https://num.test/p/%d" % pid, name="n%d" % n, filename="",
+                       posted="2026-03-%02dT10:00:00Z" % day) for pid, images, day in plan["posts"] for n in images]
+        for i in range(0, len(items), 4):                                  # pages of four
+            if plan["gate"] and i == 8:
+                plan["reached"].set()
+                plan["go"].wait(30)
+            yield items[i:i + 4]
+    fake = types.SimpleNamespace(KIND="numsite", LABEL="Numsite", match=lambda url: url.startswith("https://num.test/"), pages=pages, profile=lambda url: {})
+    sources.SITES.insert(0, fake)
+    keys = ("name_base", "name_prefix", "name_suffix")
+    was = {k: db.get_setting(k) for k in keys}
+    swept = sync.SWEEP_FILES
+
+    def card(aid, name):
+        folder = root / name
+        folder.mkdir()
+        with db.connect() as con:
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', 'keep_all', 1, 0)", (aid, name, str(folder)))
+            con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (?, ?, 'numsite', 'https://num.test/a', 0)", (aid, aid))
+        return folder
+
+    def numbers_of(aid):
+        """{image n: the number its file carries} -- the file's name is the number."""
+        with db.connect() as con:
+            rows = con.execute("SELECT remote_key, path FROM files WHERE artist_id = ? AND path IS NOT NULL", (aid,)).fetchall()
+        return {int(k[3:]): int(os.path.splitext(os.path.basename(pth))[0]) for k, pth in rows}
+
+    def counter(aid):
+        with db.connect() as con:
+            return con.execute("SELECT name_counter FROM artists WHERE id = ?", (aid,)).fetchone()[0]
+    try:
+        for k, v in zip(keys, ("number", "none", "none")):
+            db.set_setting(k, v)
+        # the order, on its own: posts oldest first, a post's images in its own order, undated posts between their neighbours, a master's source first
+        def job(sid, key, post, when_at):
+            return ({"id": sid}, None, Media(remote_key=key, url="", post_url=post, posted="", name="n")), when_at
+        rows = [job(1, "a2x", "p/a2", 100.0), job(1, "a2y", "p/a2", 99.99), job(1, "a1x", "p/a1", 50.0), job(2, "b1x", "p/b1", 75.0), job(2, "b1y", "", 74.0)]
+        todo = [r[0] for r in rows]
+        when = {(r[0][0]["id"], r[0][2].remote_key): r[1] for r in rows}
+        order = [m.remote_key for _s, _site, m in sync._by_age(todo, when)]
+        check(order == ["a1x", "b1y", "b1x", "a2x", "a2y"], "files oldest first: the posts by their time, the images of a post in the order its source lists them", order)
+        order = [m.remote_key for _s, _site, m in sync._by_age(todo, when, across=False)]
+        check(order == ["a1x", "a2x", "a2y", "b1y", "b1x"], "... one source after the other, each in its own order, when a master source comes first", order)
+        check(sync._numbers(0, todo) == {(1, "a2x"): 1, (1, "a2y"): 2, (1, "a1x"): 3, (2, "b1x"): 4, (2, "b1y"): 5}, "numbers are given in the order of the list, from the artist's last one on")
+
+        # a download of a new card: nothing is fetched before the whole list is read, then the oldest file is 1 and the newest 10
+        folder = card(71, "Num 71")
+        plan["gate"] = True
+        plan["reached"].clear(), plan["go"].clear()
+        t = threading.Thread(target=sync._sync_artist, args=(71,), kwargs={"mode": "download"}, daemon=True)
+        t.start()
+        check(plan["reached"].wait(20), "the listing is read page by page ...")
+        time.sleep(0.5)
+        with db.connect() as con:
+            early = con.execute("SELECT COUNT(*) FROM files WHERE artist_id = 71 AND path IS NOT NULL").fetchone()[0]
+        check(early == 0 and not list(folder.glob("*.jpg")), "... and with numbered names nothing is fetched while it is (the numbers need the whole list)", early)
+        plan["go"].set()
+        t.join(60)
+        got = numbers_of(71)
+        check(got == {n: n for n in range(1, 11)} and counter(71) == 10,
+              "the oldest picture is 0001, the newest 0010, the images of a post in the post's order", (sorted(got.items()), counter(71)))
+        check(sorted(f.name for f in folder.glob("*.jpg")) == ["%04d.jpg" % n for n in range(1, 11)], "... and that is what the files are called", sorted(f.name for f in folder.glob("*.jpg")))
+        # newer posts go on from there, themselves oldest first
+        plan["gate"] = False
+        plan["posts"] = [(8, [12], 28), (7, [11], 27)] + older
+        sync._sync_artist(71, mode="download")
+        got = numbers_of(71)
+        check(got.get(11) == 11 and got.get(12) == 12 and all(got.get(n) == n for n in range(1, 11)) and counter(71) == 12,
+              "posts that come later go on from the last number, the older of them first", (sorted(got.items()), counter(71)))
+
+        # a sweep with a cap downloads the OLDEST files and holds the newest, so the numbers stay in the order the posts were made
+        plan["posts"] = older
+        folder = card(72, "Num 72")
+        sync.SWEEP_FILES = 4
+        steps = []
+        for _ in range(3):
+            sync._sync_artist(72, auto=True)
+            steps.append(sorted(numbers_of(72).items()))
+        check([[n for n, _x in s] for s in steps] == [[1, 2, 3, 4], list(range(1, 9)), list(range(1, 11))] and all(x == n for s in steps for n, x in s),
+              "a capped sweep takes the oldest files, the next sweep the next ones: every file carries its place in the order the posts were made", steps)
+        check(counter(72) == 10, "... and the count is 10 at the end", counter(72))
+        # not numbered: the old order (a capped sweep takes the newest) and no numbers
+        db.set_setting("name_base", "original")
+        folder = card(73, "Num 73")
+        sync._sync_artist(73, auto=True)
+        with db.connect() as con:
+            have = {r[0] for r in con.execute("SELECT remote_key FROM files WHERE artist_id = 73 AND path IS NOT NULL")}
+        check(have == {"num%d" % n for n in (9, 10, 8, 5)} and counter(73) == 0, "with the site's own names a capped sweep still takes the newest first and counts nothing", sorted(have))
+    finally:
+        sync.SWEEP_FILES = swept
+        sources.SITES.remove(fake)
+        for k, v in was.items():
+            db.set_setting(k, v)
+        for aid in (71, 72, 73):
+            sync._running.pop(aid, None)                                   # (the worker takes a card out of this when it is done; the checks ran it by hand)
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, settings_move_checks, autostart_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
