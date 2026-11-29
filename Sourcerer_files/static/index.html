@@ -271,7 +271,7 @@
 
       <div class="row autodl">
         <div><div class="section">Auto-download</div>
-          <p class="hint">On: a sync of this card also downloads what it finds, and Automatic sync does. Off: a sync
+          <p class="hint">On: a sync of this card also downloads what it finds, and Automatic refresh does. Off: a sync
              only looks for new posts (the card says how many are waiting) and you download when you want.</p></div>
         <label class="switch"><input type="checkbox" id="card-auto"><span></span></label>
       </div>
@@ -409,12 +409,12 @@
   <div class="settings">
     <nav class="rail">
       <button data-pane="library" class="selected"><svg class="ic"><use href="#i-folder"/></svg> Library</button>
-      <button data-pane="sync"><svg class="ic"><use href="#i-refresh"/></svg> Sync</button>
+      <button data-pane="auto"><svg class="ic"><use href="#i-cloud-down"/></svg> Auto-download</button>
       <button data-pane="network"><svg class="ic"><use href="#i-world"/></svg> Speed &amp; safety</button>
       <button data-pane="appearance"><svg class="ic"><use href="#i-palette"/></svg> Appearance</button>
       <button data-pane="security"><svg class="ic"><use href="#i-lock"/></svg> Security</button>
       <button data-pane="keys"><svg class="ic"><use href="#i-keyboard"/></svg> Keyboard &amp; mouse</button>
-      <button data-pane="updates"><svg class="ic"><use href="#i-cloud-down"/></svg> Updates<span id="update-dot-2" class="dot hidden"></span></button>
+      <button data-pane="updates"><svg class="ic"><use href="#i-download"/></svg> Updates<span id="update-dot-2" class="dot hidden"></span></button>
       <button data-pane="repair"><svg class="ic"><use href="#i-tool"/></svg> Repair</button>
       <button data-pane="about"><svg class="ic"><use href="#i-info"/></svg> About</button>
       <div class="promo">
@@ -453,32 +453,29 @@
         </div>
       </section>
 
-      <section data-pane="sync">
-        <h3>Sync</h3>
+      <section data-pane="auto">
+        <h3>Auto-download</h3>
         <div class="row">
-          <div><div class="row-title">Add the accounts I follow</div>
-            <p class="hint">After a login, at Refresh all and every half day, the accounts you follow on Bluesky, Mastodon, Misskey, pixiv, X, pixivFanbox and Fantia
-               join the list as artists. Nothing is read or downloaded for them until you open one or do something with it.</p></div>
-          <label class="switch"><input type="checkbox" id="set-follows"><span></span></label>
+          <div><div class="row-title">Automatic refresh</div>
+            <p class="hint">While Sourcerer runs, the artists with auto-download are refreshed on their own: they look for new posts and download what they find.
+               An artist is read again only when its last look is older than this &ndash; an artist without auto-download too, when you open it. Its Refresh button
+               always reads. Off: nothing is refreshed by itself.</p></div>
+          <select id="set-hours" class="narrow">
+            <option value="0">Off</option><option value="3">3 hours</option><option value="6">6 hours</option>
+            <option value="12">12 hours</option><option value="24">Day</option><option value="168">Week</option>
+          </select>
         </div>
         <div class="row">
-          <div><div class="row-title">Look for new posts at every start</div>
-            <p class="hint">Every time Sourcerer is opened it looks at the cards with auto-download, one after the other, and
-               downloads what they find (the same as Refresh) -- except a card that was read in the last 12 hours. Other cards are read when you open them, and then left alone for 12 hours (their Refresh reads at once). Sourcerer checks for its own updates at every start anyway.</p></div>
+          <div><div class="row-title">Refresh at every start</div>
+            <p class="hint">Every time Sourcerer starts it refreshes the artists with auto-download that are due (see Automatic refresh) and looks for new accounts
+               you follow, on every login. Sourcerer checks for its own updates at every start anyway.</p></div>
           <label class="switch"><input type="checkbox" id="set-scanstart"><span></span></label>
         </div>
-        <div class="row">
-          <div><div class="row-title">Automatic sync</div>
-            <p class="hint">Syncs the cards with auto-download on its own while Sourcerer is open: it looks for new
-               posts and downloads them.</p></div>
-          <label class="switch"><input type="checkbox" id="set-auto"><span></span></label>
-        </div>
-        <div class="row">
-          <div><div class="row-title">Every</div></div>
-          <select id="set-hours" class="narrow">
-            <option value="1">hour</option><option value="3">3 hours</option><option value="6">6 hours</option>
-            <option value="12">12 hours</option><option value="24">day</option><option value="168">week</option>
-          </select>
+        <div class="row hidden" id="row-autostart">
+          <div><div class="row-title">Run in the background when Windows starts</div>
+            <p class="hint">Sourcerer starts with Windows without a window and goes on refreshing and downloading &ndash; also with a master password: nothing is shown
+               until you open it. Closing the window leaves it running; the power button in the bar quits it. Opening Sourcerer again restarts it into a window.</p></div>
+          <label class="switch"><input type="checkbox" id="set-autostart"><span></span></label>
         </div>
       </section>
 
@@ -505,7 +502,7 @@
         </div>
         <div class="tune" id="tune"></div>
         <p class="hint">Whatever you choose: a site that says "too many requests" is left alone as long as it asks, a site that refuses Sourcerer is read carefully
-          for a day (whatever the sliders say), and a site that is touchy (pixiv, Patreon, X, the boorus) keeps its own lower limit. Automatic syncs start at a
+          for a day (whatever the sliders say), and a site that is touchy (pixiv, Patreon, X, the boorus) keeps its own lower limit. Automatic refreshes start at a
           slightly different minute each time.</p>
       </section>
 

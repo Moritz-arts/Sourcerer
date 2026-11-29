@@ -54,17 +54,16 @@ AVATAR_RETRY_HOURS = 6       # ... and how soon when a card has none: the reason
                              # change within a day
 ACCOUNT_HOURS = (5, 9)       # how often the saved logins are checked, drawn anew each time
 CHECKED_HOURS = 12           # a login checked this recently is not asked again at a start
-# A sweep (the automatic sync, the scan at start, Refresh all) reads a source at most once in this many hours, on every site: an artist
-# rarely posts every few hours, and every read is a request a site can count against the account. A card somebody asks for by name
-# (Refresh or Download on it) is not held back (_cooling), and an artist opened in Browse is shown from its last look for as long
-# (gallery.FRESH_ARTIST: the same twelve hours).
-COOL_HOURS = 12
+# A sweep (the automatic refresh, the refresh at start) reads a source at most once in Automatic refresh's hours (Settings > Auto-download, twelve by
+# default: db.refresh_hours), on every site: an artist rarely posts every few hours, and every read is a request a site can count against the account.
+# A card somebody asks for by name (Refresh or Download on it) is not held back (_cooling), and an artist opened in Browse is shown from its last
+# look for as long (gallery.fresh_artist: the same hours).
 # Seconds before the next card asks a site where a cookie login can get banned (pixiv, X, Patreon, a forum) the last one
 # used -- Settings > Speed & safety decides how careful (net.PROFILES). Token logins (Mastodon, Bluesky) are not spaced: the lane paces them.
 FOCUS_GAP = (4, 10)          # ... for the card somebody has opened in Browse: they are waiting
 PICK_FROM = 40               # the next card is the first of this many waiting ones whose sites are not cooling down
 GIVE_UP = 3                  # syncs a file may fail before its source completes without it
-SWEEP_FILES = 200            # files one card downloads in a sweep (the scan at start, the automatic sync, Refresh all): a card with a backlog of hundreds held its site's lane
+SWEEP_FILES = 200            # files one card downloads in a sweep (the refresh at start, the automatic refresh): a card with a backlog of hundreds held its site's lane
                              # for the better part of an hour (forum: 415 attachments in 35 minutes) while the cards behind it waited; the rest follows with the next sweep
                              # or the card's own Download, which has no limit
 OFFLINE_AFTER = 4            # downloads in a row that lose their connection before the rest of a sync is left for the next one
@@ -72,7 +71,7 @@ OFFLINE_AFTER = 4            # downloads in a row that lose their connection bef
 _lock = threading.Lock()
 _save = threading.Lock()     # deciding and saving happen one file at a time
 _queue = []                  # artist ids waiting
-_auto = set()                # of those, queued by a sweep (the automatic sync, the scan at start, Refresh all): the look gaps hold (_cooling)
+_auto = set()                # of those, queued by a sweep (the automatic refresh, the refresh at start): the look gaps hold (_cooling)
 _cooled = collections.Counter()   # site -> sources a sweep left alone because they were read lately; said once when the sweep is done
 _starting = set()            # popped by a worker, not in _running yet: busy all the same (merge asks, _pick avoids its sites)
 _only = {}                   # artist id -> ids of the only sources a queued sync asks (Browse: download these)
@@ -211,7 +210,7 @@ def _final_path(folder, media, ext, server_name, posted, artist=None, scheme=Non
 
 # ---- queue ------------------------------------------------------------------
 
-_swept = -1e9                # when a sweep was last queued (monotonic): the automatic sync that falls due within SWEEP_GAP of it has nothing to add
+_swept = -1e9                # when a sweep was last queued (monotonic): the automatic refresh that falls due within SWEEP_GAP of it has nothing to add
 SWEEP_GAP = 1800
 
 
@@ -367,8 +366,9 @@ def _pick():
         if going:
             for aid, url in con.execute("SELECT artist_id, url FROM sources WHERE artist_id IN (%s)" % ",".join("?" * len(going)), going):
                 busy.add(_exclusive(url))
+    hours = db.refresh_hours()
     for aid, url, looked in rows:
-        if aid in _auto and _cooling({"looked_at": looked}, True):        # a sweep leaves this source alone: the card asks nothing there, so it need not wait for the site
+        if aid in _auto and _cooling({"looked_at": looked}, True, hours):        # a sweep leaves this source alone: the card asks nothing there, so it need not wait for the site
             continue
         where = _exclusive(url)
         if where:
@@ -448,9 +448,10 @@ def _work():
                 cancel = _cancels[artist_id] = threading.Event()
         if artist_id is None:
             if cooled:
-                event("info", "%d sources were left alone, read lately (%s) -- an artist posts rarely, so a sweep reads one again only after a few "
-                      "hours, days when it is quiet; a card asked for by name is always looked at" % (
-                          sum(cooled.values()), ", ".join("%s %d" % (net.name_of(k), n) for k, n in sorted(cooled.items(), key=lambda kv: -kv[1])[:5])))
+                hours = db.refresh_hours()
+            event("info", "%d sources were left alone, read lately (%s) -- a sweep reads one again %s; a card asked for by name is always looked at" % (
+                sum(cooled.values()), ", ".join("%s %d" % (net.name_of(k), n) for k, n in sorted(cooled.items(), key=lambda kv: -kv[1])[:5]),
+                "after %s (Settings > Auto-download)" % hours_text(hours) if hours else "never (Automatic refresh is off)"))
             return
         try:
             _sync_artist(artist_id, auto, only, mode)
@@ -468,7 +469,7 @@ def _work():
 
 
 def scheduler():
-    """Automatic sync: every card, every few hours, while Sourcerer runs.
+    """Automatic refresh: the cards with auto-download, every few hours, while Sourcerer runs (and once at the start).
     And a look at every saved login, right at the start and then every
     ACCOUNT_HOURS, so a login that ran out is shown before a sync needs it."""
     def run():
@@ -480,12 +481,14 @@ def scheduler():
         checking.join(45)
         threading.Thread(target=backfill_avatars, daemon=True, name="avatar-addresses").start()
         threading.Thread(target=restamp, daemon=True, name="file-times").start()
-        if db.get_setting("scan_on_start") == "1":           # as Refresh: a card with auto-download downloads what it finds
+        # "Refresh at every start" (Settings > Auto-download): the cards with auto-download that are due -- not read within Automatic refresh's hours, _cooling --
+        # look for new posts and download what they find; the accounts the logins follow are looked at by follows.start. With Automatic refresh off nothing is read.
+        if db.get_setting("scan_on_start") == "1" and db.refresh_hours():
             try:
                 if enqueue(auto=True):
-                    event("info", "Looking for new posts, as at every start")
+                    event("info", "Refreshing the artists with auto-download, as at every start")
             except Exception:
-                log.exception("scan at start")
+                log.exception("refresh at start")
         next_check = time.monotonic() + random.uniform(*ACCOUNT_HOURS) * 3600
         while True:
             time.sleep(60)
@@ -500,9 +503,9 @@ def scheduler():
                 if _auto_due(time.time()):
                     time.sleep(random.randint(0, 180))
                     if time.monotonic() - _swept < SWEEP_GAP:
-                        log.info("the automatic sync was due, and a sweep ran %d minutes ago: the next one is set ahead", (time.monotonic() - _swept) // 60)
+                        log.info("the automatic refresh was due, and a sweep ran %d minutes ago: the next one is set ahead", (time.monotonic() - _swept) // 60)
                     elif enqueue(auto=True):
-                        event("info", "Automatic sync started")
+                        event("info", "Automatic refresh started")
             except Exception:
                 log.exception("scheduler")
     threading.Thread(target=run, daemon=True, name="scheduler").start()
@@ -537,28 +540,30 @@ def backfill_avatars():
         time.sleep(random.uniform(4, 9))
 
 
+def hours_text(hours):
+    """Automatic refresh's hours as the page says them."""
+    return {24: "a day", 168: "a week"}.get(hours, "%d hours" % hours)
+
+
 def _auto_due(now):
-    """Whether the automatic sync is due now (Settings > Sync: on, and its time has come -- also after Sourcerer was closed for days: the time is kept).
-    When it is, the next one is set: not every n hours on the dot, a regular robot is the easiest to spot."""
-    if db.get_setting("auto_sync") != "1" or now < _next_auto(now):
+    """Whether the automatic refresh is due now (Settings > Auto-download: not off, and its time has come -- also after Sourcerer was closed for days: the time
+    is kept). When it is, the next one is set: not every n hours on the dot, a regular robot is the easiest to spot."""
+    hours = db.refresh_hours()
+    if not hours or now < _next_auto(now, hours):
         return False
-    hours = db.setting_int("auto_hours", 1, 168)
     db.set_setting("next_auto", str(now + hours * 3600 * random.uniform(0.85, 1.2)))
-    db.set_setting("last_auto", datetime.datetime.now(datetime.timezone.utc).isoformat())
     return True
 
 
-def _next_auto(now):
-    """When the next automatic sync is due (Unix time)."""
+def _next_auto(now, hours):
+    """When the next automatic refresh is due (Unix time). None is kept yet -- a first start, or the hours were changed: the refresh at start (or the
+    artist's own refresh) covers now, so the first one falls due a draw of the hours from here, not at once."""
     try:
         return float(db.get_setting("next_auto") or "")
     except ValueError:
-        pass
-    last = db.get_setting("last_auto") or ""      # before next_auto existed
-    if not last:
-        return now
-    hours = db.setting_int("auto_hours", 1, 168)
-    return datetime.datetime.fromisoformat(last).timestamp() + hours * 3600
+        due = now + hours * 3600 * random.uniform(0.85, 1.2)
+        db.set_setting("next_auto", str(due))
+        return due
 
 
 def _paused_event(site, until, why):
@@ -853,12 +858,14 @@ accounts.CHANGED.append(_login_made)
 
 # ---- one artist ---------------------------------------------------------------
 
-def _cooling(src, sweep):
-    """Whether a sweep leaves this source alone: it was read less than COOL_HOURS ago, whatever the site or the artist's activity. A card
-    somebody asked for by name -- a click on Refresh or Download -- is never held back; one never read (or whose last look failed) has no gap."""
+def _cooling(src, sweep, hours=None):
+    """Whether a sweep leaves this source alone: it was read less than Automatic refresh's hours ago (Settings > Auto-download; with it off, ever), whatever
+    the site or the artist's activity. A card somebody asked for by name -- a click on Refresh or Download -- is never held back; one never read (or whose
+    last look failed) has no gap. hours: db.refresh_hours(), for a caller that asks about many sources under a lock."""
     if not sweep or not src["looked_at"]:
         return False
-    return _hours_since(src["looked_at"].replace(" ", "T") + "+00:00") < COOL_HOURS
+    hours = db.refresh_hours() if hours is None else hours
+    return not hours or _hours_since(src["looked_at"].replace(" ", "T") + "+00:00") < hours
 
 
 def _space_out(where, artist_id, focused=False):
@@ -1054,7 +1061,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                 if ordering and getattr(site, "MAX_NEW", 0):
                     return None                       # (a site whose posts all carry their date: the files have it already)
                 if download or ordering:
-                    # A sweep (the scan at start, the automatic sync, Refresh all) takes what is new: a source that is not complete stops at its first known post too
+                    # A sweep (the refresh at start, the automatic refresh) takes what is new: a source that is not complete stops at its first known post too
                     # (walked None: no word about completeness), or one stuck at "not complete" -- a few files that never came -- was read page by page to its very first post at every start.
                     fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download and not pending,
                                                                        emit=(lambda items: hand_over(src, site, items)) if stream else None)
@@ -1186,7 +1193,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
 def _hold_rest(artist, todo, walked):
     """(what a sweep downloads, what it holds): at most SWEEP_FILES of a card, the newest first. The sources of what is held are not complete (their early stop would
     never reach it), its files are held (`failures`, so the next sweep walks on instead of stopping at the first known post: `pending`), they are read but not "read
-    lately" (the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours), and the card says how many wait."""
+    lately" (the next sweep -- the next start, the automatic refresh -- goes on at once, not after twelve hours), and the card says how many wait."""
     if len(todo) <= SWEEP_FILES:
         return todo, []
     todo, cut = todo[:SWEEP_FILES], todo[SWEEP_FILES:]
