@@ -262,6 +262,7 @@ BUDGETS = {"pixiv": 1500, "patreon": 1500, "x": 600, "pixivfanbox": 300, "fantia
 BUDGET = 3000
 BOT_REST = (12, 24)         # hours a site rests after it answered with a block page (not a challenge that passes)
 FILE_REFUSALS = 8           # different files in a row a site may refuse before it rests (a page, a list or an API call: three)
+BROWSE_RESERVE = 0.15       # the share of a site's day budget that file downloads leave for Browse (its pages and small pictures): they stop at 85 % (_keep_for_browse)
 GATEWAY = (502, 504)        # a gateway with nothing behind it: the site's own server is down or overloaded (a 503 is the site asking, handled apart)
 DOWN_AFTER = 2              # such answers in a row, with nothing that went through between, after which the site is left alone (gateway())
 DOWN_REST = (120, 600)      # seconds: the first rest of a site that is down, doubled while it stays down, and the longest
@@ -278,6 +279,8 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
          "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
+NOTICES = []                # callbacks(site, text): something that is no rest but the activity log should say, once a day (_keep_for_browse)
+_noticed = set()            # (site, day) of the notices said
 # host -> fn(url): the same file's new address (or None) for a signed link a FILE request was refused (403) with. PoiPiku's originals are CloudFront
 # links that run out, and a gallery or a sync may hold one for hours: the file is asked for again once, with the link the site gives now.
 RENEWERS = {}
@@ -359,6 +362,32 @@ def pause(url, seconds, why, say=True):
             fn(site, until, why)
         except Exception:
             log.exception("after pausing %s", site)
+
+
+def _keep_for_browse(url, first=False):
+    """A file download may use (1 - BROWSE_RESERVE) of its site's day budget; past that it is refused with SlowDown -- the site is not paused, Browse goes on with the rest of
+    the day (spend() pauses at 100 %). The user's log of 2026-11-29: one artist's downloads, a file every seven seconds all night, spent 5900 of a forum's 6000 requests; at
+    16:57 Browse had shown 28 pictures and then nothing -- the forum rested until the next day, "artists do not load, not even the ones I did not download". first: somebody
+    waits for this one (a picture saved from Browse, interactive()): never refused, it is Browse's own."""
+    site = site_of(url)
+    if first:
+        return
+    limit, day = day_limit(site), time.strftime("%Y-%m-%d")
+    entry = _stored("spent").get(site)
+    if (entry[1] if entry and entry[0] == day else 0) < limit * (1 - BROWSE_RESERVE):
+        return
+    text = "%s: downloads stop for today at %d %% of its %d requests -- the rest is kept for Browse (raise the limit under Settings > Speed & safety > Daily limits to go on; " \
+           "the downloads carry on tomorrow)" % (name_of(site), round(100 * (1 - BROWSE_RESERVE)), limit)
+    with _lock:
+        new = (site, day) not in _noticed
+        _noticed.add((site, day))
+    if new:
+        for fn in NOTICES:
+            try:
+                fn(site, text)
+            except Exception:
+                log.exception("after the notice of %s", site)
+    raise SlowDown(text)
 
 
 def gateway(url, code):
@@ -973,6 +1002,8 @@ class _Polite:
 
     def __enter__(self):
         _stopped(self.url)
+        if self.bulk:
+            _keep_for_browse(self.url, self.first)      # (a file download: the last part of the day's budget is for Browse)
         own = _own(self.host)
         with _lock:
             speed = profile()

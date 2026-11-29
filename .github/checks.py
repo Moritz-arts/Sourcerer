@@ -17,6 +17,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
   takes three;
 * a site whose server is down answers 502 / 504: two in a row and it rests (a few minutes, twice as long each time it is still down, no careful lane afterwards), nobody waits out
   its Retry-After with the site's lane held; a blip is retried; the day's tally of a forum behind index.php? names the route (net.py: gateway, _endpoint);
+* file downloads stop at 85 % of a site's day budget and leave the rest to Browse: refused without pausing the site, said once a day, never for a picture somebody saves from Browse
+  (net.py: _keep_for_browse);
 * what a card already has (sync.py: _saved_keys): asked for by name, a file whose folder was deleted is fetched again, one missing from a folder that is
   still there stays deleted, a sweep and an offline library fetch nothing again; a saved file gets its post's date, and where the site gave none the
   listing's order among the posts around it (a cut-off run carries on below what it saved, a file fetched again gets its old time), the images of one post
@@ -797,6 +799,72 @@ def gateway_checks():
         check("answers 504" in said and net.paused(base) is not None, "a 504 counts as a 502 does", said)
     finally:
         clean()
+        sync._log.clear()
+
+
+def reserve_checks():
+    """2026-11-29, the user's log: one artist's downloads (a file every seven seconds, all night) spent 5900 of a forum's 6000 requests of the day; at 16:57 Browse had shown 28
+    pictures and then nothing -- the forum rested until tomorrow, "artists do not load, not even those I did not download". File downloads stop at 85 % of the day's budget (the site
+    is not paused: Browse has the rest), the activity log says so once a day, and a picture somebody saves from Browse is never refused."""
+    from sourcerer import sync
+    site, today = "reserve.forum.example", time.strftime("%Y-%m-%d")
+    url = "https://%s/forum/index.php?media/x.12345/full" % site
+    saved_limits = dict(net._limits["tune"])
+    sync._log.clear()
+    net._noticed.clear()
+    try:
+        net._limits["tune"]["limit_other"] = 200
+        spent = net._stored("spent")
+        spent[site] = [today, 169]
+        refused = []
+        try:
+            net._keep_for_browse(url)
+        except net.SlowDown as e:
+            refused.append(str(e))
+        check(not refused, "a download below 85 % of the day's budget goes on (169 of 200)")
+        spent[site] = [today, 170]
+        try:
+            net._keep_for_browse(url)
+        except net.SlowDown as e:
+            refused.append(str(e))
+        check(len(refused) == 1 and "stop for today at 85 %" in refused[0] and "200 requests" in refused[0] and "kept for Browse" in refused[0], "... and is refused from 85 % on, with the reason", refused)
+        check(net.paused(url) is None, "the site is not paused: Browse goes on with the rest of the day")
+        try:
+            net._keep_for_browse(url)
+        except net.SlowDown:
+            pass
+        check(len([e for e in sync._log if "kept for Browse" in e["text"]]) == 1, "the activity log says it once a day, not once per file", [e["text"] for e in sync._log])
+        try:
+            net._keep_for_browse(url, True)
+            ok = True
+        except net.SlowDown:
+            ok = False
+        check(ok, "a picture somebody saves from Browse is never refused (it is Browse's own)")
+        try:
+            with net._Polite(url, True, bulk=True):
+                ok = True
+        except net.SlowDown:
+            ok = False
+        check(not ok, "the bulk lane of a download says no at its door, before any waiting")
+        net._limits["tune"]["limit_other"] = 400                                     # the user raised the limit: room again
+        try:
+            net._keep_for_browse(url)
+            ok = True
+        except net.SlowDown:
+            ok = False
+        check(ok, "a raised limit gives the downloads room again")
+        spent[site] = ["2000-01-01", 199]                                            # yesterday's count is nobody's
+        try:
+            net._keep_for_browse(url)
+            ok = True
+        except net.SlowDown:
+            ok = False
+        check(ok, "yesterday's count does not stop today's downloads")
+    finally:
+        net._limits["tune"].clear()
+        net._limits["tune"].update(saved_limits)
+        net._stored("spent").pop(site, None)
+        net._noticed.clear()
         sync._log.clear()
 
 
@@ -3577,7 +3645,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

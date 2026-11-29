@@ -559,6 +559,7 @@ def _paused_event(site, until, why):
 
 
 net.PAUSED.append(_paused_event)
+net.NOTICES.append(lambda site, text: event("warn", text))        # (downloads stopped at the day's budget's reserve for Browse: no rest, but the activity log says why)
 
 
 # ---- logins ---------------------------------------------------------------------------
