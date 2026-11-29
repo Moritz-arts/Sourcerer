@@ -329,12 +329,14 @@ def _pick():
     cooling = {i: 0.0 for i in head}
     sites = {i: set() for i in head}
     with db.connect() as con:
-        rows = con.execute("SELECT artist_id, url FROM sources WHERE artist_id IN (%s)" % ",".join("?" * len(head)), head).fetchall()
+        rows = con.execute("SELECT artist_id, url, looked_at FROM sources WHERE artist_id IN (%s)" % ",".join("?" * len(head)), head).fetchall()
         busy, going = set(), list(set(_running) | _starting)       # (a card just picked is not in _running yet)
         if going:
             for aid, url in con.execute("SELECT artist_id, url FROM sources WHERE artist_id IN (%s)" % ",".join("?" * len(going)), going):
                 busy.add(_exclusive(url))
-    for aid, url in rows:
+    for aid, url, looked in rows:
+        if aid in _auto and _cooling({"looked_at": looked}, True):        # a sweep leaves this source alone: the card asks nothing there, so it need not wait for the site
+            continue
         where = _exclusive(url)
         if where:
             sites[aid].add(where)
