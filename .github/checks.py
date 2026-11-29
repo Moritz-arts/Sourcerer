@@ -1935,19 +1935,158 @@ def fanbox_checks():
             return [], e
         finally:
             _gdl.items = listing
+    import requests as _rq
+
+    def answers(code, kind, body):
+        """net.get_json as a site that refuses: raises the HTTPError of an answer with this status, content type and body."""
+        def fn(url, params=None, headers=None):
+            resp = _rq.Response()
+            resp.status_code, resp._content, resp.encoding, resp.url = code, body.encode("utf-8"), "utf-8", url
+            resp.headers["Content-Type"] = kind
+            resp.headers["Server"] = "cloudflare"
+            raise _rq.HTTPError("%d" % code, response=resp)
+        return fn
+    block_page = '<html><head><title>FANBOX</title><style>a{}</style></head><body>ブロックされました あなたの環境からはFANBOXにアクセスできません。 &copy; pixiv</body></html>'
+    real_probe_get, real_saved = net.get_json, accounts.saved
     _gdl.items, _gdl.available, accounts.logged_in, sync.event = listing, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
     try:
         got, err = walk(refused("429 Too Many Requests", 3))
         check(isinstance(err, net.SlowDown) and net.paused("https://www.fanbox.cc") is not None, "posts refused with a 429: the site rests and the walk fails, it is not an empty creator", err)
+        net.get_json = answers(403, "application/json", '{"error": "forbidden"}')
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
         got, err = walk(refused("403 Forbidden", 3))
-        check(err is not None and type(err).__name__ == "LoginRequired", "posts refused with a 403 ask for a new login", err)
+        check(err is not None and type(err).__name__ == "LoginRequired", "posts refused with a 403 and a JSON answer to Sourcerer's own request ask for a new login", err)
+        # the log of 2026-11-28: every post of two creators answered 403 to gallery-dl, the lists and the follows answered 200 -- "log in again" was no answer
+        net.get_json = answers(403, "text/html; charset=UTF-8", block_page)
+        got, err = walk(refused("403 Forbidden", 3))
+        check(type(err).__name__ == "RuntimeError" and "blocks the requests for posts" in str(err) and "ブロックされました" in str(err) and "not the login" in str(err),
+              "posts refused with the site's own block page, for Sourcerer's request too, are no login problem: the page's words are in the message", err)
+        calls = []
+        _gdl.items = lambda *a, **k: calls.append(1) or listing()
+        got, err = walk(_gdl.items)
+        check(not calls and err is not None and "blocks the requests for posts" in str(err), "the next creator is not tried on gallery-dl again: three requests each, all refused", (calls, err))
+        accounts.saved = lambda key: "a new login"
+        got, err = walk(refused("403 Forbidden", 3))
+        accounts.saved = real_saved
+        check(err is not None and "blocks the requests for posts" in str(err), "a new login is tried afresh (and, blocked again, says so again)", err)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
         got, err = walk(refused("500 Server Error", 1))
         check(isinstance(err, RuntimeError) and "could not read 1 posts" in str(err) and "500 Server Error" in str(err), "a creator whose only post could not be read is no empty creator", err)
         got, err = walk(refused("500 Server Error", 1, with_file=True))
         check(err is None and [m.remote_key for m in got] == ["fanbox:1:f1"], "one lost post among others is logged, the others are listed", (err, [m.remote_key for m in got]))
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
+        net.get_json, accounts.saved = real_probe_get, real_saved
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
         net._state["paused"] = {}
+    # gallery-dl refused, Sourcerer's own request answered: it lists the creator itself -- pages of post.paginateCreator, post.info only for posts the library lacks
+    import os as _os
+    import urllib.parse as _up
+
+    def img(post, name, ext="png"):
+        return {"id": name, "originalUrl": "https://downloads.fanbox.cc/images/post/%s/%s.%s" % (post, name, ext), "extension": ext, "width": 10, "height": 20}
+
+    def post_of(post, date, body, **more):
+        return {"body": {"post": dict({"id": post, "title": "Post " + post, "creatorId": "artist-a", "feeRequired": 0, "publishedDatetime": date, "body": body}, **more)}}
+    infos = {"9": post_of("9", "2026-09-29T16:00:00+09:00", {"images": [img("9", "i9")]}),
+             "8": post_of("8", "2026-11-27T18:48:17+09:00", {"images": [img("8", "a8"), img("8", "b8", "jpeg")]}),
+             "7": post_of("7", "2026-11-20T17:00:00+09:00", {"blocks": [{"type": "p", "text": "words"}, {"type": "image", "imageId": "b"}, {"type": "image", "imageId": "a"}, {"type": "file", "fileId": "f1"}],
+                                                             "imageMap": {"a": img("7", "a"), "b": img("7", "b", "jpeg"), "c": img("7", "unused")},
+                                                             "fileMap": {"f1": {"id": "f1", "url": "https://downloads.fanbox.cc/files/post/7/f1.zip", "name": "extras", "extension": "zip"}}}),
+             "5": post_of("5", "2026-10-02T10:00:00+09:00", {"images": [img("5", "i5")]}),
+             "4": post_of("4", "2026-09-01T10:00:00+09:00", {"images": [img("4", "i4")]})}
+    listed = {"1": [{"id": "9", "isPinned": True, "isRestricted": False, "feeRequired": 0}, {"id": "8", "isRestricted": False, "feeRequired": 0}, {"id": "7", "isRestricted": False, "feeRequired": 0},
+                    {"id": "6", "isRestricted": True, "feeRequired": 1000}],
+              "2": [{"id": "5", "isRestricted": False, "feeRequired": 0}, {"id": "4", "isRestricted": False, "feeRequired": 0}]}
+    seen, foreign = [], []
+
+    def own_api(url, params=None, headers=None):
+        seen.append((url, dict(params or {}), dict(headers or {})))
+        path = _up.urlparse(url).path.lstrip("/")
+        if path == "post.paginateCreator":
+            return {"body": {"pageUrls": ["https://api.fanbox.cc/post.listCreator?creatorId=artist-a&page=1", "https://api.fanbox.cc/post.listCreator?creatorId=artist-a&page=2"] + foreign}}
+        if path == "post.listCreator":
+            return {"body": {"posts": listed[_up.parse_qs(_up.urlparse(url).query)["page"][0]]}}
+        if path == "post.info":
+            return infos.get((params or {}).get("postId"), {"body": {"post": None}})
+        raise AssertionError("an address nobody asked for: " + url)
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id = 81")
+        con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (81, 'Own A', ?, 'together', 'keep_all', 1, 0)", (str(WORK),))
+        con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (81, 81, 'pixivfanbox', 'https://artist-a.fanbox.cc', 0)")
+    saved_file = pathlib.Path(WORK) / "i5.png"
+    saved_file.write_bytes(b"x")
+
+    def own_walk(refuse=True, api=None):
+        said_own, calls = [], []
+        def gdl(*a, **k):
+            calls.append(1)
+            if refuse:
+                yield from refused("403 Forbidden", 3)(*a, **k)
+            else:
+                yield []
+        old = (_gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json)
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = gdl, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said_own.append(text)), api or own_api
+        seen.clear()
+        pixivfanbox._told.clear()
+        try:
+            return [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page], None, calls, said_own
+        except Exception as e:                                           # noqa: BLE001
+            return [], e, calls, said_own
+        finally:
+            _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = old
+    try:
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        with db.connect() as con:
+            con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (81, 81, 'fanbox:5:i5', 'h5', ?)", (str(saved_file),))
+        got, err, calls, said_own = own_walk()
+        keys = [m.remote_key for m in got]
+        check(err is None and calls == [1] and pixivfanbox._verdict["own"], "gallery-dl refused, Sourcerer's own request answered: it lists the creator itself", (err, calls, keys))
+        check(keys == ["fanbox:8:a8", "fanbox:8:b8", "fanbox:7:b", "fanbox:7:a", "fanbox:7:f1", "fanbox:9:i9", "fanbox:4:i4"],
+              "...the posts' files in the order their blocks show them (an image no block shows is left out), the pinned post by its date", keys)
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(asked_info == ["100", "9", "8", "7", "4"], "post.info is asked for the posts the library lacks only (not the closed 6, not the saved 5; 100 is Sourcerer's own look at what gallery-dl was refused)", asked_info)
+        check(all(h == {"Origin": "https://www.fanbox.cc"} for u, p, h in seen), "its requests carry the site's own headers only: Origin, no browser's", [h for u, p, h in seen][:2])
+        check(len(said_own) == 1 and "1 posts of artist-a are for supporters (from 1000 yen)" in said_own[0], "a closed post is told, as with gallery-dl", said_own)
+        first = [m for m in got if m.remote_key == "fanbox:7:f1"][0]
+        check(first.filename == "extras.zip" and first.posted == "2026-11-20T08:00:00Z" and first.post_url.endswith("/@artist-a/posts/7"), "a file keeps its name, a post its time in UTC and its address", (first.filename, first.posted))
+        got, err, calls, said_own = own_walk()
+        check(err is None and calls == [] and [m.remote_key for m in got][:2] == ["fanbox:8:a8", "fanbox:8:b8"], "the next creator is listed by Sourcerer at once: gallery-dl is not asked", (err, calls))
+        # nothing a page says is an address Sourcerer goes to: a page of the list that names another host ends the walk (what it holds would be missing from a source then called complete)
+        foreign.append("https://evil.example/post.listCreator?page=9")
+        got, err, calls, said_own = own_walk()
+        check(type(err).__name__ == "RuntimeError" and "outside its API" in str(err) and not any("evil.example" in u for u, p, h in seen),
+              "an address outside the API is not followed, and the walk says so instead of ending as if it were whole", (err, [u for u, p, h in seen][-2:]))
+        foreign.clear()
+        # a source read to its end stops at the first post it has saved, but not at the pinned post (it stands first whatever its date)
+        with db.connect() as con:
+            con.execute("UPDATE sources SET complete = 1 WHERE id = 81")
+            con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (81, 81, 'fanbox:9:i9', 'h9', ?)", (str(saved_file),))
+        got, err, calls, said_own = own_walk()
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(err is None and asked_info == ["8", "7"] and [m.remote_key for m in got] == ["fanbox:8:a8", "fanbox:8:b8", "fanbox:7:b", "fanbox:7:a", "fanbox:7:f1"],
+              "a complete source stops at the first saved post, the saved pinned post on top does not stop it, and nothing older is asked for", (err, asked_info))
+        saved_file.unlink()
+        with db.connect() as con:
+            con.execute("UPDATE sources SET complete = 0 WHERE id = 81")
+        got, err, calls, said_own = own_walk()
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(err is None and asked_info == ["9", "8", "7", "5", "4"], "a saved post whose file is gone from the disk is asked for again", asked_info)
+        # Sourcerer's own request for a post is refused with the site's block page: said, and remembered
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=True)
+        def own_blocked(url, params=None, headers=None):
+            if url.endswith("post.info"):
+                return answers(403, "text/html; charset=UTF-8", block_page)(url, params, headers)
+            return own_api(url, params, headers)
+        got, err, calls, said_own = own_walk(api=own_blocked)
+        check(type(err).__name__ == "RuntimeError" and "blocks the requests for posts" in str(err) and pixivfanbox._held() and not pixivfanbox._verdict["own"],
+              "the site's block page for Sourcerer's own request is said and remembered, not tried again creator by creator", err)
+    finally:
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        with db.connect() as con:
+            con.execute("DELETE FROM files WHERE artist_id = 81")
+            con.execute("DELETE FROM sources WHERE artist_id = 81")
+            con.execute("DELETE FROM artists WHERE id = 81")
     # v0.85: gallery-dl asks post.info of EVERY post, the ones the account's plan does not open too (a request each, 2-4 s apart): `fee-max` leaves them out. The list of plans is the
     # site's, written from other tools, so anything unreadable means "not known" and nothing is left out.
     asked, answer = [], {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}, {"creatorId": "Artist-B", "fee": "1000"}, {"creatorId": "artist-b", "fee": 300}]}}
@@ -2126,6 +2265,43 @@ def avatar_checks():
     check(not (config_dir / "98765.jpg").exists() and not (config_dir / "5.tmp").exists(), "files no card owns are removed at the start")
 
 
+def queue_checks():
+    """v0.85: a card that waits for an exclusive site because another card runs there waited for nothing when a sweep would leave every source of it alone (read lately): 25 cards
+    sat behind one forum download of thousands of files, each with a spinning ring, to learn in a millisecond that there was nothing to do."""
+    from sourcerer import sync
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+        for aid in (71, 72, 73):
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, '', 'together', 'keep_all', 1, 0)", (aid, "Queue %d" % aid))
+        for sid, looked in ((71, "datetime('now', '-1 hours')"), (72, "datetime('now')"), (73, "datetime('now', '-30 hours')")):
+            con.execute("INSERT INTO sources (id, artist_id, kind, url, looked_at) VALUES (?, ?, 'fake', ?, %s)" % looked, (sid, sid, "https://queue.test/%d" % sid))
+    real = sync._exclusive
+    sync._exclusive = lambda url: "queue.test"                         # (every source is on one exclusive site)
+    try:
+        with sync._lock:
+            sync._running[71] = {"artist_id": 71}                      # a long download runs there
+            sync._queue[:] = [72, 73]
+            sync._auto.update({72, 73})                                # ... and a sweep queued two cards: 72 was read a moment ago, 73 was not
+            first = sync._pick()
+            second = sync._pick()
+        check(first == 72, "a sweep's card whose source it would leave alone (read lately) does not wait for the site: it runs at once and ends", first)
+        check(second is None, "...one that would read the site waits for the card that runs there", second)
+        with sync._lock:
+            sync._queue[:] = [72]
+            sync._auto.discard(72)                                     # asked for by name: never held back, so it needs the site
+            asked = sync._pick()
+        check(asked is None, "a card somebody asked for by name waits for the site, whatever it was read", asked)
+    finally:
+        sync._exclusive = real
+        with sync._lock:
+            sync._running.pop(71, None)
+            sync._queue.clear()
+            sync._auto.difference_update({72, 73})
+        with db.connect() as con:
+            con.execute("DELETE FROM sources WHERE artist_id IN (71, 72, 73)")
+            con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+
+
 def stream_checks():
     """v0.86: a download asked for on the card starts with the first page it reads. "Checking sources" read the whole history (minutes for thousands of files) before the first
     file came; now the files of each page go to the download pool at once, the total grows while the listing goes on, and the times of the run are put on the files at its end."""
@@ -2265,43 +2441,6 @@ def stream_checks():
         card(66, "https://stream.test/f", dated=True, gate=True, dedupe="master", extra=("https://stream.test/g",))
         with db.connect() as con:
             con.execute("UPDATE artists SET master_source_id = 66 WHERE id = 66")
-def queue_checks():
-    """v0.85: a card that waits for an exclusive site because another card runs there waited for nothing when a sweep would leave every source of it alone (read lately): 25 cards
-    sat behind one forum download of thousands of files, each with a spinning ring, to learn in a millisecond that there was nothing to do."""
-    from sourcerer import sync
-    with db.connect() as con:
-        con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
-        for aid in (71, 72, 73):
-            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, '', 'together', 'keep_all', 1, 0)", (aid, "Queue %d" % aid))
-        for sid, looked in ((71, "datetime('now', '-1 hours')"), (72, "datetime('now')"), (73, "datetime('now', '-30 hours')")):
-            con.execute("INSERT INTO sources (id, artist_id, kind, url, looked_at) VALUES (?, ?, 'fake', ?, %s)" % looked, (sid, sid, "https://queue.test/%d" % sid))
-    real = sync._exclusive
-    sync._exclusive = lambda url: "queue.test"                         # (every source is on one exclusive site)
-    try:
-        with sync._lock:
-            sync._running[71] = {"artist_id": 71}                      # a long download runs there
-            sync._queue[:] = [72, 73]
-            sync._auto.update({72, 73})                                # ... and a sweep queued two cards: 72 was read a moment ago, 73 was not
-            first = sync._pick()
-            second = sync._pick()
-        check(first == 72, "a sweep's card whose source it would leave alone (read lately) does not wait for the site: it runs at once and ends", first)
-        check(second is None, "...one that would read the site waits for the card that runs there", second)
-        with sync._lock:
-            sync._queue[:] = [72]
-            sync._auto.discard(72)                                     # asked for by name: never held back, so it needs the site
-            asked = sync._pick()
-        check(asked is None, "a card somebody asked for by name waits for the site, whatever it was read", asked)
-    finally:
-        sync._exclusive = real
-        with sync._lock:
-            sync._running.pop(71, None)
-            sync._queue.clear()
-            sync._auto.difference_update({72, 73})
-        with db.connect() as con:
-            con.execute("DELETE FROM sources WHERE artist_id IN (71, 72, 73)")
-            con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
-
-
         t = start(66)
         plan["https://stream.test/f"]["reached"].wait(20)
         time.sleep(0.5)

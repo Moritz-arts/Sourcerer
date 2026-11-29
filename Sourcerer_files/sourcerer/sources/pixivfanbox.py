@@ -9,12 +9,15 @@ embedded videos of other sites (YouTube...) are no files of Fanbox's.
 A login is what gets banned: the listing is paced like X's (a random gap, a rate limit ends it and the site
 rests), and the day's requests (counted from gallery-dl's log) count against net.BUDGETS[KIND].
 """
+import datetime
 import json
 import logging
+import os
 import random
 import re
 import threading
 import time
+import urllib.parse
 
 import requests
 
@@ -39,6 +42,10 @@ _told = set()             # (creator, posts) said in the activity log, once per 
 _SKIP = re.compile(r"Skipping post (\d+) \((.*)\)\s*$")       # gallery-dl's word when it cannot read a post's body
 _FEE = re.compile(r"Skipping post (\d+) \(feeRequired of (\d+) [<>] (\d+)\)")      # ... and when a post needs more than `fee-max` (the plan the account pays): no request was made for it
 SKIP_LIMIT = 3            # posts it could not read before the walk is given up (the site is refusing, not one post gone)
+VERDICT_KEPT = 1800       # seconds a refused walk's verdict holds for the next creators: gallery-dl is not asked again meanwhile (three requests each, all refused)
+OWN_KEPT = 6 * 3600       # ... and, when Sourcerer's own request was answered, how long it lists the creators itself
+API = "https://api.fanbox.cc/"
+_verdict = {"stamp": None, "at": 0.0, "text": "", "own": False}
 PLANS_KEPT = 600          # seconds the account's list of plans is kept: one request for every creator of a sweep
 _plans = {"at": 0.0, "stamp": None, "fees": None}
 _plans_mu, _kept_mu = threading.Lock(), threading.Lock()
@@ -248,15 +255,26 @@ def _in_order(batches):
 
 
 def pages(url):
-    from . import LoginRequired, Media
+    from . import LoginRequired
     if not _gdl.available():
         raise RuntimeError("pixivFanbox needs gallery-dl, which did not install: Settings > Repair")
     if not accounts.logged_in(KIND):
         raise LoginRequired("pixivFanbox shows its posts only to a logged-in account")
     creator = _creator(url)
     net._stopped(HOME)
+    if _held():
+        raise RuntimeError(_held())               # (the last walk was refused: asking again costs three requests a creator and gets the same answer)
     limit = _fee_limit(creator)              # what the account pays this creator: posts that need more are left out without a request each (None: not known)
     _plan_changed(creator, limit, url)
+    if not _own_now() and not (yield from _walk(url, creator, limit, False)):
+        return
+    yield from _walk(url, creator, limit, True)
+
+
+def _walk(url, creator, limit, own):
+    """One walk of a creator's posts, newest first: gallery-dl's listing, or Sourcerer's own (own). It ends -- returns -- with "own" when gallery-dl's requests for posts were
+    refused and Sourcerer's own request for one was answered, and the caller then lists by itself; any other failure is raised."""
+    from . import Media
     skipped, closed = {}, {}                 # post -> why gallery-dl could not read it | post -> the fee it needs (left out: more than the plan)
     def warn(line):
         fee = _FEE.search(line)
@@ -267,7 +285,8 @@ def pages(url):
         if hit:
             skipped[hit.group(1)] = hit.group(2)
         return False                         # (the line is logged as ever)
-    listing = _in_order(_gdl.items(normalize(url), "fanbox", _options(limit), FIELDS, site=HOME, warn=warn))       # (its requests count against the day's budget)
+    source = _own_items(url, creator, limit, closed) if own else _gdl.items(normalize(url), "fanbox", _options(limit), FIELDS, site=HOME, warn=warn)   # (its requests count against the day's budget)
+    listing = _in_order(source)
     posts, files, locked = set(), 0, {}      # what this walk read: posts with a file, files, posts that came with a cover only (post -> fee)
     try:
         while True:
@@ -295,7 +314,45 @@ def pages(url):
         listing.close()
         _say(url, creator, posts, files, {p: fee for p, fee in {**locked, **closed}.items() if p not in posts}, skipped, limit)
     if skipped and (len(skipped) >= SKIP_LIMIT or not posts):
-        _unread(skipped)
+        return _unread(skipped)
+    return None
+
+
+def _probe(post):
+    """One post asked for by Sourcerer itself -- the same honest request it makes of the lists, with the login -- once gallery-dl's were refused: ("works" | "blocked" |
+    "login" | "error", what the answer looked like). The site's own answer tells a refused login from a block: its post requests answer 403 with a page of its own
+    ("FANBOX -- Blocked: it cannot be accessed from your environment") for anything it does not take for a person, a visitor included, while the lists answer."""
+    try:
+        with net.guess():                      # (a 403 here is no verdict on the login)
+            net.get_json(API + "post.info", {"postId": post}, headers={"Origin": HOME})
+        return "works", ""
+    except requests.HTTPError as e:
+        return _classify(e)
+    except Exception as e:                     # noqa: BLE001
+        return "error", net.reason(e)
+
+
+def _classify(e):
+    """("blocked" | "login" | "error", what the answer looked like) of a refused request: the page's own words for a 403 that is an HTML page, the kind of JSON answer otherwise."""
+    r = e.response
+    if r is None:
+        return "error", net.reason(e)
+    html = r.text if "html" in (r.headers.get("Content-Type") or "").lower() else ""
+    words = " ".join(re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<(style|script).*?</\1>", " ", html)).split())[:100]
+    said = net._describe(r) + (' ("%s")' % words if words else "")
+    return ("blocked" if r.status_code == 403 and html else "login" if r.status_code in (401, 403) else "error"), said
+
+
+def _held():
+    """The verdict of a walk that was refused lately (same login), or "": its creators are not tried on gallery-dl again for VERDICT_KEPT."""
+    if _verdict["text"] and _verdict["stamp"] == accounts.saved(KIND) and time.time() - _verdict["at"] < VERDICT_KEPT:
+        return _verdict["text"]
+    return ""
+
+
+def _own_now():
+    """Whether gallery-dl was refused lately for this login and Sourcerer's own requests were answered: the creators are listed by Sourcerer itself (_own_items)."""
+    return bool(_verdict["own"] and _verdict["stamp"] == accounts.saved(KIND) and time.time() - _verdict["at"] < OWN_KEPT)
 
 
 def _unread(skipped):
@@ -309,8 +366,137 @@ def _unread(skipped):
         net.pause(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down")
         raise net.SlowDown("pixivFanbox asked Sourcerer to slow down; it rests for a while")
     if "401" in low or "403" in low:
-        raise LoginRequired("pixivFanbox refused the posts (%s): log in again" % why[:120])
+        found, said = _probe(next(iter(skipped)))
+        if found == "login":
+            raise LoginRequired("pixivFanbox refused the posts (%s): log in again" % why[:120])
+        if found == "works":                   # gallery-dl's requests are refused, Sourcerer's own are answered: it lists the creators itself (_own_items)
+            log.warning("pixivFanbox: gallery-dl's requests for posts are refused (403) but Sourcerer's own are answered: Sourcerer lists the creators itself for now")
+            _verdict.update(stamp=accounts.saved(KIND), at=time.time(), text="", own=True)
+            return "own"
+        text = {"blocked": "pixivFanbox blocks the requests for posts: 403 with a page of the site's own, for Sourcerer's request too (%s). It is not the login: the lists work, the posts do not" % said,
+                }.get(found, "pixivFanbox refused the posts (%s), and Sourcerer's own request could not tell why (%s)" % (why[:100], said))
+        log.warning("pixivFanbox: %s", text)
+        _verdict.update(stamp=accounts.saved(KIND), at=time.time(), text=text, own=False)
+        raise RuntimeError(text)
     raise RuntimeError("pixivFanbox could not read %d posts (%s); they are tried again at the next look" % (len(skipped), why[:160]))
+
+
+def _api(what, params=None):
+    """A request of Sourcerer's own to FANBOX's API, as it makes the follow lists': its honest headers (Origin), the login's cookie, the lane's pace and the day's budget.
+    what: an endpoint, or an address the site gave (a page of a creator's list) -- followed only on the API's own host, never where a page points."""
+    url = what if what.startswith("https://") else API + what
+    if urllib.parse.urlparse(url).hostname != "api.fanbox.cc":
+        raise RuntimeError("pixivFanbox sent an address outside its API: not followed")
+    return net.get_json(url, params, headers={"Origin": HOME})
+
+
+def _int(value):
+    return int(value) if str(value).lstrip("-").isdigit() else 0
+
+
+def _utc(text):
+    """A post's time as gallery-dl's listing prints it (UTC, 'Z'), or ''."""
+    try:
+        when = datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        return (when if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc)).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def _is_complete(url):
+    """Whether the source was read to its end by an earlier sync: only then is a saved post the end of what is new."""
+    try:
+        from .. import db
+        with db.connect() as con:
+            row = con.execute("SELECT complete FROM sources WHERE lower(url) = lower(?)", (url,)).fetchone()
+        return bool(row and row[0])
+    except Exception:                          # noqa: BLE001
+        return False
+
+
+def _saved(post):
+    """Whether a post's files are in the library and still on disk, and none of them failed: nothing is asked of the site for it -- post.info is a request each, and a
+    full walk of a creator asked it for every post there is."""
+    try:
+        from .. import db
+        with db.connect() as con:
+            rows = con.execute("SELECT path FROM files WHERE remote_key GLOB ? AND path IS NOT NULL", ("fanbox:%s:*" % post,)).fetchall()
+            failed = con.execute("SELECT 1 FROM failures WHERE remote_key GLOB ? LIMIT 1", ("fanbox:%s:*" % post,)).fetchone()
+        return bool(rows) and not failed and all(os.path.exists(r[0]) for r in rows)
+    except Exception:                          # noqa: BLE001
+        return False
+
+
+def _post_files(info, item):
+    """The files of a post as the dicts gallery-dl's listing prints (FIELDS), from post.info's answer: the images and files of a plain post; of an article those its blocks show, in
+    their order (gallery-dl keeps no image a block does not show). Embedded videos of other sites are no files of FANBOX's, the cover is a cut of a picture of the post."""
+    body = info.get("body") if isinstance(info.get("body"), dict) else {}
+    post, user, date = str(info.get("id") or item.get("id")), str(info.get("creatorId") or item.get("creatorId") or ""), _utc(info.get("publishedDatetime") or item.get("publishedDatetime"))
+    blocks = [b for b in body.get("blocks") or [] if isinstance(b, dict)]
+    images = [i for i in body.get("images") or [] if isinstance(i, dict)]
+    files = [f for f in body.get("files") or [] if isinstance(f, dict)]
+    for maps, ask, into in ((body.get("imageMap"), "imageId", images), (body.get("fileMap"), "fileId", files)):
+        if isinstance(maps, dict):
+            into += [maps[k] for k in ([b[ask] for b in blocks if ask in b] if blocks else list(maps)) if isinstance(maps.get(k), dict)]
+    out, num = [], 1 if info.get("coverImageUrl") else 0
+    for kind, items in (("image", images), ("file", files)):
+        for f in items:
+            url = f.get("originalUrl") if kind == "image" else f.get("url")
+            if not isinstance(url, str) or not url.startswith("https://"):
+                continue
+            stem, ext = os.path.splitext(urllib.parse.unquote(url.split("?")[0].rsplit("/", 1)[-1]))
+            out.append({"url": url, "post": post, "num": num, "file": f.get("id"), "key": str(f.get("name") or stem) if kind == "file" else stem,
+                        "ext": str(f.get("extension") or ext.lstrip(".")), "date": date, "user": user, "cover": False, "title": info.get("title"),
+                        "w": f.get("width"), "h": f.get("height"), "locked": False, "fee": _int(info.get("feeRequired"))})
+            num += 1
+    return out
+
+
+def _own_items(url, creator, limit, closed):
+    """Sourcerer's own listing of a creator, newest first, in batches of the dicts gallery-dl's listing prints: the pages of post.paginateCreator, and post.info for the posts
+    the library does not have. Used when gallery-dl's requests for posts are refused and Sourcerer's own are answered. A post the account's plan does not open
+    (`isRestricted`, or dearer than `limit`) is left out without a request (closed: post -> fee); a source that was read to its end stops at the first post it has saved
+    (the early stop of sync._scan, which cannot see posts that are skipped here), but not at the creator's pinned post, which stands first whatever its date."""
+    complete = _is_complete(url)
+    answer = _api("post.paginateCreator", {"creatorId": creator}).get("body")
+    urls = answer.get("pageUrls") if isinstance(answer, dict) else answer
+    for page_url in urls if isinstance(urls, list) else []:
+        net._stopped(HOME)
+        body = _api(str(page_url)).get("body")
+        listed = body.get("posts") if isinstance(body, dict) else body
+        out, stop = [], False
+        for item in listed if isinstance(listed, list) else []:
+            post = str(item.get("id") or "") if isinstance(item, dict) else ""
+            if not post.isdigit():
+                continue
+            fee = _int(item.get("feeRequired"))
+            if item.get("isRestricted") or (limit is not None and fee > limit):
+                closed[post] = fee
+                continue
+            if _saved(post):
+                if complete and not item.get("isPinned"):
+                    stop = True
+                    break
+                continue
+            try:
+                got = _api("post.info", {"postId": post}).get("body")
+            except requests.HTTPError as e:
+                found, said = _classify(e)
+                if found == "blocked":
+                    text = "pixivFanbox blocks the requests for posts: 403 with a page of the site's own, for Sourcerer's request too (%s)" % said
+                    _verdict.update(stamp=accounts.saved(KIND), at=time.time(), text=text, own=False)
+                    raise RuntimeError(text) from e
+                if found == "login":
+                    from . import LoginRequired
+                    raise LoginRequired("pixivFanbox refused the post (%s): log in again" % said) from e
+                raise
+            info = got.get("post") if isinstance(got, dict) and isinstance(got.get("post"), dict) else got
+            if isinstance(info, dict):
+                out += _post_files(info, item)
+        if out:
+            yield out
+        if stop:
+            return
 
 
 def _say(url, creator, posts, files, locked, skipped=None, limit=None):
