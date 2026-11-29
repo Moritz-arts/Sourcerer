@@ -402,18 +402,20 @@ def main():
             info = json.loads((data / "running.json").read_text(encoding="utf-8"))
             check(info.get("background") is True and info.get("port") == PORT + 2, "... and running.json says it runs in the background", info)
             if os.name == "nt":
-                # The icon beside the clock (tray.py) says in the log what became of it. Reported, never a verdict: a runner's taskbar may not take an icon, and nobody can see the area here.
-                said = ""
+                # The icon beside the clock (tray.py) says in the log what became of it. Whether the area shows it is not for a runner to tell (a taskbar that refuses an icon is a line in the log, not
+                # a failure), but the code must have run and not raised: the Win32 prototypes are the one thing nothing else here exercises. On the runner it says "in the notification area".
+                lines = []
                 for _ in range(10):
                     try:
                         text = (logs / "sourcerer.log").read_text(encoding="utf-8", errors="replace")
                     except OSError:
                         text = ""
-                    said = next((line.split("| ", 1)[-1] for line in reversed(text.splitlines()) if "tray icon" in line), "")
-                    if said:
+                    lines = [line for line in text.splitlines() if " tray | " in line]
+                    if lines:
                         break
                     time.sleep(0.5)
-                print("TRAY: %s" % (said or "no line in the log"), flush=True)
+                print("TRAY: %s" % (lines[-1].split("| ", 1)[-1] if lines else "no line in the log"), flush=True)
+                check(bool(lines) and not [line for line in lines if " ERROR " in line], "the tray icon code ran and logged its result without an error", lines[-1][:160] if lines else "")
             second = subprocess.run([str(exe), "--background"], cwd=str(work), env=env, timeout=60)
             check(second.returncode == 0 and bool(wait_for(PORT + 2, 5)), "a second --background start leaves at once, the first goes on")
             began = time.time()
