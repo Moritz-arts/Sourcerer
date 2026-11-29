@@ -660,6 +660,7 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
   .rail { width: 56px; }
   .rail button { font-size: 0; justify-content: center; }
   .rail button .ic { width: 18px; height: 18px; }
+  .rail .br-dot { position: absolute; top: 2px; right: 4px; margin: 0; }      /* (icons only: the dot on the icon's corner, not beside it, which pushed the icon off centre) */
 }
 
 /* The activity log: an entry that names a picture jumps to it; its post opens on the site. */
