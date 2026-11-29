@@ -957,6 +957,75 @@ def meter_checks():
         client.put("/api/speed", json={"reset": "limits"})
 
 
+def no_limit_checks():
+    """2026-11-29, the user: "can I get rid of the request limits? ... if there is no need for a limit, I don't want one in Sourcerer either" (a forum's 3000 raised to 6k and 8k, a
+    pixiv that would never say a day's limit was reached). The daily limits are Sourcerer's own caution, so they have a switch: off, requests are still counted (the bars in Manage
+    Accounts and the log) but nothing rests for the budget, downloads keep no share for Browse, and a rest the budget began ends at once. What a site says itself stays."""
+    from sourcerer import accounts
+    client = server.app.test_client()
+    client.put("/api/speed", json={"reset": "limits"})
+    client.put("/api/settings", json={"day_limits": "1"})
+    net._state["unfriendly"], net._state["paused"], net._state["spent"], net._state["tally"] = {}, {}, {}, {}
+    x_url, forum = "https://x.com/i/api/graphql/abc/UserMedia", "https://forum.example/index.php"
+    cookies = lambda domain, **kv: [{"name": k, "value": v, "domain": domain, "path": "/", "expires": 0} for k, v in kv.items()]
+    login = lambda key, **fields: accounts._write(key, dict({"key": key, "saved": accounts._now(), "how": "test", "state": "ok", "checked": accounts._now(), "why": ""}, **fields))
+    row = lambda key: {a["key"]: a for a in client.get("/api/accounts").get_json()["accounts"]}[key]
+    try:
+        login("x", cookies=cookies("x.com", auth_token="t", ct0="c"))
+        speed = client.get("/api/state").get_json()["speed"]
+        check(speed["day_limits"] is True and net.limits_on() and net.day_limit("x") == 600, "the daily limits are on by default", speed.get("day_limits"))
+        client.put("/api/speed", json={"tune": {"limit_x": 150}})
+        net.spend(x_url, 150)
+        got = net.paused(x_url)
+        check(got is not None and "today's 150 requests are done" in got[1], "with the limits on, a site that spent its day rests", got)
+
+        resp = client.put("/api/settings", json={"day_limits": "0"})
+        check(resp.status_code == 200 and resp.get_json()["speed"]["day_limits"] is False and db.get_setting("day_limits") == "0", "the switch is a setting, kept in the database", resp.status_code)
+        check(net.paused(x_url) is None and not net.pauses(), "switching off ends a rest the budget began, at once", (net.paused(x_url), net.pauses()))
+        check(net.day_limit("x") == 0 and net.day_limit("pixiv") == 0 and net.day_limit("forum.example") == 0, "no site has a limit now (0 is never)")
+        check(resp.get_json()["speed"]["values"]["limit_x"] == 150, "the sliders keep their values for the day the switch goes on again", resp.get_json()["speed"]["values"].get("limit_x"))
+
+        net.spend(x_url, 5000)
+        net.spend(forum, 9000)
+        check(net.paused(x_url) is None and net.paused(forum) is None, "off, a site is never rested for its budget, however far the count goes")
+        check(net.usage("x")["used"] == 5150 and net.usage("x")["budget"] == 0 and net.usage(net.site_of(forum))["used"] == 9000, "...the count goes on", (net.usage("x"), net.usage(net.site_of(forum))))
+        got = row("x")
+        check(got["usage"]["used"] == 5150 and got["usage"]["budget"] == 0 and got["rest"] is None, "Manage Accounts gets the count and no limit (the page draws the number only)", got.get("usage"))
+        try:
+            net._keep_for_browse("https://forum.example/attachments/1/")
+            ok = True
+        except net.SlowDown:
+            ok = False
+        check(ok, "downloads keep no share of the day for Browse when there is no day to share")
+        text = net._tally_text("x", [time.strftime("%Y-%m-%d"), {"UserMedia": [5150, 0]}])
+        check("5150" in text and "allowed" not in text, "the log's tally line says no limit", text)
+
+        net.pause(x_url, 3600, "it refused the login three times in a row")
+        client.put("/api/settings", json={"day_limits": "0"})
+        check(net.paused(x_url) is not None, "a rest of another kind (a refusal) is not ended by the switch")
+        net._state["paused"].clear()
+
+        net._limits["limits"] = True
+        net.apply_settings()
+        check(not net.limits_on(), "the choice is read back from the database at the next start")
+        client.put("/api/settings", json={"day_limits": "1"})
+        net.spend(x_url, 1)
+        got = net.paused(x_url)
+        check(net.limits_on() and got is not None and "today's 150 requests are done" in got[1], "switched on again, the count that went on decides: the site rests at once", got)
+        check(client.put("/api/settings", json={"day_limits": "maybe"}).status_code == 400, "no other word is taken")
+    finally:
+        accounts_path = accounts._path("x")
+        try:
+            accounts_path.unlink()
+        except OSError:
+            pass
+        client.put("/api/settings", json={"day_limits": "1"})
+        client.put("/api/speed", json={"reset": "limits"})
+        net._state["paused"].clear()
+        net._state["spent"].clear()
+        net._state["tally"].clear()
+
+
 def library_gallery_checks():
     """2026-11-28: browsing an artist whose download is complete asked the site for every page again (a login site's requests are the account's, and the day's
     limit). The posts past the newest page are in the library already: they are listed from the files table, the site is asked only for what is new."""
@@ -3645,7 +3714,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

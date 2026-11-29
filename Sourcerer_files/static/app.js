@@ -2547,6 +2547,9 @@ function paintTune() {
   if (host.dataset.built !== "1") {
     host.innerHTML = '<p class="hint warn">The sliders below are yours: faster or more than Normal is at your own risk.</p>' + sp.groups.map(function (g) {
       return "<h4>" + esc(g.title) + (g.key === "limits" ? '<button type="button" class="linkish hidden" id="limits-reset">Reset limits</button>' : "") + '</h4><p class="ghint">' + esc(g.hint) + "</p>" +
+        (g.key === "limits" ? '<div class="row limits-switch"><div><div class="row-title">Rest a site when it reaches its daily limit</div>' +
+          '<p class="hint">Off: Sourcerer only counts the requests (Manage Accounts shows them) and never stops a site for the day. What a site says itself -- too many requests, ' +
+          'a bot check, a refused login -- is still obeyed.</p></div><label class="switch"><input type="checkbox" id="set-daylimits"><span></span></label></div>' : "") +
         sp.knobs.filter(function (k) { return k.group === g.key; }).map(function (k) {
           return '<div class="knob" data-knob="' + k.key + '"><label for="knob-' + k.key + '">' + esc(k.label) + '</label><span class="val"></span>' +
             '<input type="range" id="knob-' + k.key + '" min="' + k.low + '" max="' + k.high + '" step="' + k.step + '" value="' + sp.values[k.key] + '">' +
@@ -2555,15 +2558,19 @@ function paintTune() {
     }).join("");
     host.dataset.built = "1";
   }
-  var worst = 0, own = sp.levels[sp.level];
+  var worst = 0, own = sp.levels[sp.level], limited = sp.day_limits !== false;
+  $("set-daylimits").checked = limited;
+  host.classList.toggle("no-limits", !limited);
   sp.knobs.forEach(function (k) {
     var row = host.querySelector('[data-knob="' + k.key + '"]'), v = sp.values[k.key], input = row.querySelector("input");
     var r = k.key === "rest" && !sp.values.every ? 0 : knobRisk(k, v);
     worst = Math.max(worst, r);
     if (+input.value !== v) input.value = v;
+    input.disabled = k.group === "limits" && !limited;
     row.querySelector(".val").textContent = knobText(k, v);
     row.className = "knob r" + r + (Math.abs(v - own[k.key]) > 1e-9 && k.group !== "limits" ? " moved" : "") + (v !== k.default && k.group === "limits" ? " moved" : "");
   });
+  if (!limited) worst = 2;                                   // no limit at all is more than any slider can say
   var pill = $("risk-pill");
   pill.className = "risk-pill r" + worst;
   pill.textContent = ["Risk: low", "Risk: raised", "Risk: high"][worst];
@@ -2652,6 +2659,7 @@ $("tune").addEventListener("input", function (e) {
 });
 $("tune").addEventListener("change", function (e) {
   var row = e.target.closest("[data-knob]"), tune = {};
+  if (e.target.id === "set-daylimits") { saveSetting({ day_limits: e.target.checked ? "1" : "0" }); return; }
   if (!row) return;
   tune[row.dataset.knob] = +e.target.value;
   saveTune({ tune: tune });
@@ -2748,7 +2756,7 @@ S.accBusy = {}; S.accError = {}; S.accChecking = {};     // per box: sending, wh
 // against a lock on the account, not a figure of the site's, and the user's to set: Settings > Speed & safety > Daily limits). The row carries
 // only the empty bar: paintUsage() puts the numbers in place, so the poll that follows the day's count redraws no row (a redraw swallows a click).
 function accUsageBar(a) {
-  return a.logged_in && a.usage && a.usage.budget
+  return a.logged_in && a.usage
     ? '<div class="acc-usage" role="meter" aria-label="Requests today" aria-valuemin="0" data-key="' + esc(a.key) + '">' +
       '<div class="acc-meter"><span class="acc-fill"></span></div><p class="hint acc-usage-text"></p></div>'
     : "";
@@ -2760,21 +2768,23 @@ function paintUsage() {
   d.accounts.forEach(function (a) { by[a.key] = a; });
   Array.prototype.forEach.call($("acc-grid").querySelectorAll(".acc-usage"), function (el) {
     var u = (by[el.dataset.key] || {}).usage;
-    if (!u || !u.budget) return;
-    var share = u.used / u.budget, tone = share >= 1 ? "bad" : share >= 0.8 ? "warn" : "";
-    var text = u.used + " of " + u.budget + (share >= 1 ? " · limit reached" : " requests today");     // (short: the line is one column wide)
+    if (!u) return;
+    var open = !u.budget;                                  // the daily limits are off: only the count, no bar
+    var share = open ? 0 : u.used / u.budget, tone = share >= 1 ? "bad" : share >= 0.8 ? "warn" : "";
+    var text = open ? u.used + " requests today" : u.used + " of " + u.budget + (share >= 1 ? " · limit reached" : " requests today");     // (short: the line is one column wide)
     var kinds = (u.kinds || []).slice(0, 3).map(function (k) { return k[0] + " " + k[1]; }).join(", ");
-    var tip = "Requests Sourcerer made with this login today, against the daily limit you set (Settings > Speed & safety > Daily limits). " +
-      "At the limit the site rests until tomorrow." + (kinds ? "\nMost: " + kinds : "");
-    var fill = el.firstChild.firstChild, line = el.lastChild, cls = "acc-usage" + (tone ? " " + tone : "");
+    var tip = open ? "Requests Sourcerer made with this login today. The daily limits are off (Settings > Speed & safety > Daily limits): nothing stops at a number."
+      : "Requests Sourcerer made with this login today, against the daily limit you set (Settings > Speed & safety > Daily limits). At the limit the site rests until tomorrow.";
+    tip += kinds ? "\nMost: " + kinds : "";
+    var fill = el.firstChild.firstChild, line = el.lastChild, cls = "acc-usage" + (tone ? " " + tone : "") + (open ? " open" : "");
     var width = u.used ? Math.max(2, Math.min(100, share * 100)).toFixed(1) + "%" : "0%";      // a sliver shows that something was asked
     if (el.className !== cls) el.className = cls;
     if (fill.style.width !== width) fill.style.width = width;
     if (line.textContent !== text) line.textContent = text;
     if (line.className !== "hint acc-usage-text" + (tone ? " " + tone : "")) line.className = "hint acc-usage-text" + (tone ? " " + tone : "");
     if (el.title !== tip) el.title = tip;
-    el.setAttribute("aria-valuemax", u.budget);
-    el.setAttribute("aria-valuenow", Math.min(u.used, u.budget));
+    if (open) { el.removeAttribute("aria-valuemax"); el.removeAttribute("aria-valuenow"); }
+    else { el.setAttribute("aria-valuemax", u.budget); el.setAttribute("aria-valuenow", Math.min(u.used, u.budget)); }
     el.setAttribute("aria-valuetext", text);
   });
 }
