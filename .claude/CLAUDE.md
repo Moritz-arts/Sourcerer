@@ -460,8 +460,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the first version of this change did, and 291 new X cards would have spent X's whole day on the import. **"All artists" (`gallery._Gallery`)
   takes every card, listed ones too** (the user: "All artists" means all, and Patreon's five creators were missing in v0.36); the load is
   kept down by its time window and, since v0.43, by never asking a login site's accounts at all (it shows their snapshots; see *All artists
-  never asks a login site*). **Since v0.70 nothing reaches them but the user** (opening the artist, its Refresh, auto-download): Refresh all
-  no longer scans every card (the user's rule, 2026-11-23: "an artist is updated when I open it; Refresh all is for the follow lists"; `enqueue`'s `everyone` is gone).
+  never asks a login site*). **Since v0.70 nothing reaches them but the user** (opening the artist, its Refresh, auto-download), and since v0.85 there is no Refresh all at all (the user's rule, 2026-11-23:
+  "an artist is updated when I open it"; 2026-11-29: the button is gone and Manage Accounts' *Refresh follows* only asks the follow lists; `enqueue`'s `everyone` and `order` are gone).
   The scan of a never-read card keeps `net.scan_room`'s half of the day (`SCAN_SHARE`: a scan is not free: pixiv 2 requests,
   X a page of 20 counted against `BUDGETS`): the other half is for the cards that download, Browse and single pictures. Past
   that the scans of that site are left out, said once a day (`sync._scan_told`) -- not once per card. The activity bar's
@@ -473,10 +473,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   this login (`follows_read:<key>:<list>` holds the login's `saved` stamp, so another account starts
   over) is read again only up to its first page of known accounts -- the newest follows come first. A
   list ends where the site says (Bluesky's cursor, pixiv's total, no Link header), never on an empty
-  page, and every walk has a page cap. Needs the setting `import_follows`; started after a login
-  (`accounts.CHANGED`), 90-150 s after start (once the account check marked expired logins), every
-  10-14 h and **at Refresh all** (v0.68, `server.start_sync` with no artist and no mode: `follows.look_async()` with no `only`, so the cheap lists are read at
-  once and X, pixivFanbox and Fantia keep their `FOLLOWS_HOURS` minimum; a card's own Refresh never reads a follow list, and the automatic sync does not either).
+  page, and every walk has a page cap. Needs the setting `import_follows` (**in Manage Accounts since v0.85**, the
+  switch *Add the accounts I follow* with the **Refresh follows** button beside it: `POST /api/follows/refresh` -> `follows.look_async(asked=True)`, refused with 400 while the switch is off; the cheap lists are read at once and X,
+  pixivFanbox and Fantia keep their `FOLLOWS_HOURS` minimum -- a list left alone for it says so in the activity log, `look(asked=True)`; `/api/sync` with no artist and no mode is a 400 now); started after a login
+  (`accounts.CHANGED`), 90-150 s after the start when **Refresh at every start** (`scan_on_start`) is on (once the account check marked expired logins; with it off the first look comes with the schedule), every
+  10-14 h and by the button. A card's own Refresh never reads a follow list, and the automatic refresh does not either.
 - **The same artist on several sites is one card, automatically** (`follows._Twins`, `follows.combine`): an account that
   comes in with a followed list joins the card of the same artist when that card has no source on the same site; after every
   look (a login, the start, every 10-14 h) the *listed* cards that are twins of another card are merged into it
@@ -987,7 +988,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `PageBar` links the next one -- the walk ends where it does not, never on a guess, cap `MAX_FEED_PAGES`). So an account that follows but has not posted within the feed's reach is missing until it posts;
   a feed showing the login page raises "log in again", a feed with no post is an empty list (and a warning that counts the markup's classes, so a different markup shows in the log).
   **The feed is ordered by when the authors posted, not by when one followed them** (v0.75, the user's test: a new follow's last post was on page 2 and no card came): `follows._look`'s "stop at the first page of known accounts"
-  is for lists with the newest follows first, so a module with `WHOLE_FEED = True` is walked whole (cap `MAX_FEED_PAGES`), and PoiPiku has **no `FOLLOWS_HOURS`** -- v0.74's 11 h made Refresh all right after the
+  is for lists with the newest follows first, so a module with `WHOLE_FEED = True` is walked whole (cap `MAX_FEED_PAGES`), and PoiPiku has **no `FOLLOWS_HOURS`** -- v0.74's 11 h made Refresh follows right after the
   first look skip it. A look costs up to 40 pages 5 s apart in the background; `checks.py` (`poipiku_checks`) fails with the old early stop. **The first version (v0.74) was written against the grid and found nothing in the real feed: the warning that counts the markup's classes is what showed it.** The list layout is parsed in `checks.py` and by hand against a real post page
   (`/<user>/<post>.html`: 10 authors); the user's own feed page itself has not been seen -- if it differs again, `_ITEM` / `_BAR` are what to adjust. The grid's small
   picture is the site's `_360.jpg` rendition of the file (seen on its list pages, no Referer needed), never the original. `robots.txt` asks `Crawl-delay: 5`: a
@@ -1129,7 +1130,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   *Source* groups under the site's mark, name, a line and a count; **an artist stands in every group whose site it has an account on**
   (v0.55, `siteSources`: Artist A on X, pixiv and Mastodon is in three groups, one entry per site name -- two accounts on one server stand once; a
   card with no readable source stands once, where its main account is; no source last). A group's count is its entries; **"All artists" is still
-  the number of artists**, `S.brOrderIds` (Refresh all's order) holds each artist once, and the open artist is marked in one group only (`S.brAt`, the
+  the number of artists**, and the open artist is marked in one group only (`S.brAt`, the
   group clicked last, `data-site` on the items; Up/Down step through the entries as shown). **Images is the number *posted*, not what
   is downloaded** (`totalOf`, per source `srcTotal`): the most of what the library has of the source (`files_all`: every file it listed, a
   duplicate that was not kept too), what the last look found waiting (`pending`), what the newest posts ever showed (`sources.seen`, set by
@@ -1143,10 +1144,10 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   for the others, and never a choice of the number); the switch *Auto-download* beside the head's
   Download button (`#br-auto`) and the artist's right-click menu (edit, auto-download, refresh,
   download, open folder, put files in upload order, merge, delete -- the keys `Enter A U D O M Del`, the order has none) turn it on and off.
-  **There is no "Download all"**, and **"Refresh all" (F5, Ctrl+R) is the follow lists and the auto-download cards** (v0.70, the user's rule: an artist is read when
-  it is opened, so Refresh all need not scan every card): `follows.look_async()` (new followed accounts; X, pixivFanbox and Fantia keep their `FOLLOWS_HOURS`) and
-  `enqueue(None, order=...)` -- the cards with auto-download, down the list as it is shown (the page sends the ids in that order: `S.brOrderIds`), looked at *and* downloaded,
-  each held 12 h after its last read (`_cooling`), plus a listed card never read at all, scanned once (mode `scan`, `_peek`/`_peeked`: the newest page of each source, one page,
+  **There is no "Download all", and since v0.85 no "Refresh all" either** (the user's rule, 2026-11-29: the toolbar button is gone; its half that asked the follow lists is *Refresh follows* in Manage Accounts, its other half --
+  reading the cards with auto-download -- is the automatic refresh and the one at every start). An artist is refreshed by its own Refresh (the head's button, the menu, `U`, and **F5 / Ctrl+R** for the open artist; in the Artists
+  view and All artists those two keys only keep the page from reloading), by opening it when its last look is older than Automatic refresh's hours, and -- with auto-download -- by the sweeps. A sweep (`sync.enqueue(None)`) is the
+  cards with auto-download, looked at *and* downloaded, each held for those hours after its last read (`_cooling`), plus a listed card never read at all, scanned once (mode `scan`, `_peek`/`_peeked`: the newest page of each source, one page,
   kept as its snapshot; the log says "N new posts online since
   the last look" only when there are some, comparing with the *previous snapshot*, never with the library; no snapshot yet, nothing
   is claimed; no "Checking" line and no profile request per card, a card nothing was asked of -- a site rests, its scans had their share -- says nothing and is not stamped `last_sync`; a plain Refresh of a card whose scan waits makes it a look of its own). Comparing a card's
@@ -1208,7 +1209,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   **`.github/window_test.py` is the check** (a Windows runner, the real mouse through `mouse_event`, the page read through `SOURCERER_DEBUG_PORT` -- pywebview's
   `REMOTE_DEBUGGING_PORT`; `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` opened no port there): moves, docks left / right / top / corner, pulls out of a dock and
   of a maximized window, double-click, a drag under a modal dialog. **A test presses the brand mark or a spot the page names as empty**: at x=200 and
-  x=400 the bar is the view switch and Sync all, and a press on a button is no drag (the first version "failed" its pull-outs there).
+  x=400 the bar is the view switch, and a press on a button is no drag (the first version "failed" its pull-outs there).
   **A modal `<dialog>` makes the whole page inert**: a press on the bar reaches the dialog's backdrop (`event.target` is the dialog) and its window
   buttons cannot be clicked -- the page's `mousedown` handler (capture, `barHit`) therefore hit-tests the bar by geometry and passes a press on a
   *backdrop* (not on the dialog's box, which may reach into the bar's rows) to the bar. **The lock screen and the update overlay start below the bar**

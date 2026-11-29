@@ -100,7 +100,7 @@ in-app update for the Python version and the installed Windows copy; *Actions �
    only for posts the library lacks); still to do: use it first, an edited post (`updatedDatetime`), and perhaps one feed request that says which creators have anything new. Everything known about the
    API, its shapes and the risks is in `.claude/CLAUDE.md` ("gallery-dl's requests for posts are refused..."); it cannot be tried with a login here, so read every shape tolerantly.
 3. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss.
-4. **Limits, tuned by the request tally** — a daily backfill quota, Refresh all in the order of the oldest read, follow lists weekly.
+4. **Limits, tuned by the request tally** — a daily backfill quota, the sweeps in the order of the oldest read, follow lists weekly.
 5. **Standalone builds** — in-app update for macOS, the AppImage and portable copies; first runs on real desktops; signing and notarising.
 6. **Forums behind a Cloudflare challenge without a login** (through the login window's browser engine).
 7. **Mastodon:** an artist on a server you have no account on, read through your own server.

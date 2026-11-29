@@ -23,6 +23,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
 * Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
   alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
+* there is no Refresh all: /api/sync wants an artist, the accounts every login follows are asked from Manage Accounts (server.py: refresh_follows -> follows.look_async);
 * gallery.picture for a site with no resolver (the booru-like case the forum fix must not change).
 * a forum's videos, animated WebPs and crops (xenforo._media, net.fetch_picture / sniff, gallery.picture, server.py): the type comes from the extension and
   from the file's first bytes when the server says only octet-stream, a clip is held to a larger limit than a picture and kept apart in memory, a video with
@@ -2607,8 +2608,9 @@ def refresh_checks():
     from sourcerer import follows, sync
     calls = []
     real = follows.look_async, sync.enqueue
-    follows.look_async = lambda only=None: calls.append(("follows", only))
+    follows.look_async = lambda only=None, asked=False: calls.append(("follows", asked))
     sync.enqueue = lambda *a, **k: calls.append(("enqueue", k.get("mode"))) or 0
+    follows_was = db.get_setting("import_follows")
     try:
         client = server.app.test_client()
 
@@ -2617,12 +2619,22 @@ def refresh_checks():
             status = client.post("/api/sync", json=body).status_code
             return status, [c[0] for c in calls]
         everyone = asked({"order": [1, 2]})
+        nothing = asked({})
         one = asked({"artist_id": 1})
         download = asked({"mode": "download"})
         arranged = asked({"artist_id": 1, "mode": "order"})
+        db.set_setting("import_follows", "1")
+        calls.clear()
+        button = client.post("/api/follows/refresh")
+        pressed = (button.status_code, list(calls))
+        db.set_setting("import_follows", "0")
+        calls.clear()
+        refused = client.post("/api/follows/refresh")
+        refused_calls = list(calls)
     finally:
         follows.look_async, sync.enqueue = real
-    check(everyone == (200, ["follows", "enqueue"]), "Refresh all also looks at the accounts every login follows", everyone)
+        db.set_setting("import_follows", follows_was)
+    check(everyone[0] == 400 and nothing[0] == 400 and everyone[1] == [] and nothing[1] == [], "there is no Refresh all: a call with no artist and no mode asks for nothing", (everyone, nothing))
     check(one == (200, ["enqueue"]) and arranged == (200, ["enqueue"]), "one card's Refresh reads that card and its sources only", (one, arranged))
     check(download == (200, ["enqueue"]), "a download of the cards that download reads no follow list", download)
     check(pressed == (200, [("follows", True)]), "Refresh follows asks every login for the accounts it follows (and says so when it leaves one alone)", pressed)

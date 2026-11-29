@@ -72,7 +72,7 @@ def profile(url):
 # next one). So the follows are the authors found in it: whoever posted lately -- an account that follows and has not posted for longer than the feed reaches is
 # missing until it posts. Written from the public feeds' markup (NewArrivalPcV.jsp), not seen with a real login.
 # A feed is ordered by when the authors POSTED, not by when one followed them: a new follow's last post can be on any page, so the walk never stops at a page of known
-# accounts (follows._look: WHOLE_FEED) and there is no minimum between two looks (no FOLLOWS_HOURS: "Refresh all" right after following somebody must find them). A look is
+# accounts (follows._look: WHOLE_FEED) and there is no minimum between two looks (no FOLLOWS_HOURS: "Refresh follows" right after following somebody must find them). A look is
 # up to MAX_FEED_PAGES requests, 5 s apart (robots.txt): minutes, in the background, inside the day's budget.
 WHOLE_FEED = True
 MAX_FEED_PAGES = 40

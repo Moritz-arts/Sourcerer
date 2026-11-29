@@ -219,13 +219,12 @@ def next_card():
     return net.profile()["gap"]
 
 
-def enqueue(artist_ids=None, auto=False, only=None, mode=None, order=None):
-    """Queue artists. None: a sweep -- the cards with auto-download (Automatic sync, the scan at start, Refresh all: comparing
-    what a card finds with its library is what costs the time, so only those do), each held for COOL_HOURS after its last read
-    (_cooling); no other card is in a sweep -- an artist is read when it is opened and by its own Refresh. A listed card never
-    read at all is scanned once (mode "scan": its newest page, no comparison with the
-    library). order: ids in the order the list shows them, which a sweep follows. Returns
-    how many were added. only: the ids of the
+def enqueue(artist_ids=None, auto=False, only=None, mode=None):
+    """Queue artists. None: a sweep -- the cards with auto-download (the automatic refresh and the refresh at start: comparing
+    what a card finds with its library is what costs the time, so only those do), each held for Automatic refresh's hours after
+    its last read (_cooling); no other card is in a sweep -- an artist is read when it is opened and by its own Refresh. A listed
+    card never read at all is scanned once (mode "scan": its newest page, no comparison with the
+    library). Returns how many were added. only: the ids of the
     sources to ask -- the rest of the card is left alone this time (Browse: download what
     the filter shows). mode: "download" to download, "refresh" to only look; none lets the
     card's auto-download decide (a sync that downloads what it finds, or not). A card made from a
@@ -252,9 +251,6 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None, order=None):
     if artist_ids is not None:
         wanted = set(artist_ids)
         ids = [i for i in ids if i in wanted]
-    elif order:
-        place = {i: n for n, i in enumerate(order) if isinstance(i, int)}
-        ids.sort(key=lambda i: place.get(i, len(place)))        # (stable: the rest keeps its order)
     followed = upgraded = 0
     with _lock:
         # A download asked for while the same card is only being looked at follows it.
@@ -302,7 +298,7 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None, order=None):
                 followed += 1
                 _followup[i] = None if (not only or (i in _followup and _followup[i] is None)) else \
                     (_followup.get(i) or set()) | set(only)
-        if auto or artist_ids is None:       # a sweep -- Refresh all too: it is not a card somebody asked for by name
+        if auto or artist_ids is None:       # a sweep: it is not a card somebody asked for by name
             _auto.update(added)
             if added:
                 _swept = time.monotonic()
