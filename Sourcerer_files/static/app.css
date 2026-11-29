@@ -561,6 +561,8 @@ p.error:empty { display: none; }   /* p only: a status dot is .dot.error, and em
 .knob.r2 input[type=range] { accent-color: var(--dot-bad); }
 .knob.r2 .val { color: var(--text-danger); }
 .knob.moved label::after { content: " (changed)"; color: var(--text-muted); font-size: 11.5px; }
+.tune .limits-switch { border-bottom: 0; padding: 4px 0 8px; }
+.tune.no-limits .knob[data-knob^="limit_"] { opacity: .45; }
 .masterrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
 .masterrow select { flex: 1; }
 
@@ -617,6 +619,7 @@ p.error:empty { display: none; }   /* p only: a status dot is .dot.error, and em
 .acc-fill { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--fill-accent); transition: width .4s, background-color .2s; }
 .acc-usage.warn .acc-fill { background: var(--dot-warn); }
 .acc-usage.bad .acc-fill { background: var(--dot-bad); }
+.acc-usage.open .acc-meter { display: none; }
 .accbox .acc-usage-text { margin-top: 3px; }
 .acc-fields { flex: 1 1 260px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .acc-fields input, .acc-fields select { flex: 1 1 150px; min-width: 0; }

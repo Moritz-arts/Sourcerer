@@ -72,7 +72,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 settings (library, file names, automatic refresh and the refresh at start, starting with Windows, speed, theme, updates, repair, security with a master password and reset).
 
 **Sites and logins** — every site above; one login per site in *Manage Accounts* (cookies, OAuth, app password, API key),
-checked at every start; a login that ran out is flagged; each login that is counted shows a bar of today's requests against its daily limit.
+checked at every start; a login that ran out is flagged; each login that is counted shows a bar of today's requests against its daily limit (the daily limits can be switched off: then only the count shows and nothing rests for it).
 
 **Follows** — the accounts a login follows become cards (Bluesky, Mastodon, Misskey, pixiv, pixivFanbox, Fantia, X, Patreon, XenForo);
 the same artist on several sites is combined; merge dialogs with reasons, *Merge sources*, favorites; cards are named by the artist's @name.

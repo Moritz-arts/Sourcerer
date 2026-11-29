@@ -59,7 +59,7 @@ RETRIES = 4
 _local = threading.local()
 _lock = threading.Lock()
 _hosts = {}                 # (host, carries a login, small pictures, a token only, a picture somebody looks at, a file download) -> its limiter's state
-_limits = {"speed": "normal", "tune": {}, "row": None}      # the level of PROFILES Settings chose, what was moved on top of it, the row that makes (configure)
+_limits = {"speed": "normal", "tune": {}, "row": None, "limits": True}      # the level of PROFILES Settings chose, what was moved on top of it, the row that makes (configure), and whether the day's limits stop a site at all
 CAP = 300                   # the longest Retry-After waited out; a longer one pauses the site
 
 # Sites stricter than Settings: (requests at once, seconds apart). With
@@ -240,14 +240,21 @@ def speed_state():
     level and the values now, and the row the program runs by (the page says in words what the level does from it, so the text cannot drift)."""
     level, tune = _limits["speed"], tuning()
     names = [k["key"] for k in KNOBS]
-    return {"level": level, "tuned": any(k in _SPEED_KEYS for k in tune), "limits_changed": any(k not in _SPEED_KEYS for k in tune),
+    return {"level": level, "tuned": any(k in _SPEED_KEYS for k in tune), "limits_changed": any(k not in _SPEED_KEYS for k in tune), "day_limits": limits_on(),
             "groups": GROUPS, "knobs": KNOBS, "levels": {n: {k: _base_value(n, k) for k in names} for n in PROFILES},
             "values": {k: tune.get(k, _base_value(level, k)) for k in names}, "row": profile()}
 
 
+def limits_on():
+    """Whether a site that spent its day's budget rests (Settings > Speed & safety > Daily limits, the setting `day_limits`). Off, requests are counted and shown, nothing stops."""
+    return _limits["limits"]
+
+
 def day_limit(site):
     """The day's budget of requests made with a login on this site: what the user set (Settings > Speed & safety) or the default; BUDGET for a site that has
-    no figure of its own (a forum)."""
+    no figure of its own (a forum). 0: no limit (the user switched the daily limits off) -- every caller must read that as "never", not as "nothing allowed"."""
+    if not _limits["limits"]:
+        return 0
     mine = _limits["tune"]
     return int(mine.get("limit_" + site, BUDGETS[site]) if site in BUDGETS else mine.get("limit_other", BUDGET))
 
@@ -370,9 +377,9 @@ def _keep_for_browse(url, first=False):
     16:57 Browse had shown 28 pictures and then nothing -- the forum rested until the next day, "artists do not load, not even the ones I did not download". first: somebody
     waits for this one (a picture saved from Browse, interactive()): never refused, it is Browse's own."""
     site = site_of(url)
-    if first:
-        return
     limit, day = day_limit(site), time.strftime("%Y-%m-%d")
+    if first or not limit:                          # (no limit: nothing to keep a share of)
+        return
     entry = _stored("spent").get(site)
     if (entry[1] if entry and entry[0] == day else 0) < limit * (1 - BROWSE_RESERVE):
         return
@@ -496,8 +503,11 @@ def _room_again(site):
     """Whether today's count is below the day's limit AS IT IS NOW. A rest the budget began was stored with the limit of that moment, and a user who raised the
     limit (Settings > Speed & safety > Daily limits) had a site that still rested until tomorrow: the manage-accounts row said so, the gallery's pictures failed with it.
     Only today's count decides: after midnight the rest runs out by itself (a random half hour to three more, as spend() drew it)."""
+    limit = day_limit(site)
+    if not limit:                                   # the limits were switched off: a rest of the budget has no reason left
+        return True
     entry = _stored("spent").get(site)
-    return bool(entry) and entry[0] == time.strftime("%Y-%m-%d") and entry[1] < day_limit(site)
+    return bool(entry) and entry[0] == time.strftime("%Y-%m-%d") and entry[1] < limit
 
 
 def _rest(site):
@@ -512,7 +522,11 @@ def _rest(site):
                 del pauses_[site]
                 _store("paused")
         _flush()
-        log.info("%s: the rest ends, the day's limit has room again (%d of %d requests)", site, _stored("spent")[site][1], day_limit(site))
+        limit = day_limit(site)
+        if limit:
+            log.info("%s: the rest ends, the day's limit has room again (%d of %d requests)", site, _stored("spent").get(site, [0, 0])[1], limit)
+        else:
+            log.info("%s: the rest ends, the daily limits are off", site)
         return None
     return entry
 
@@ -548,13 +562,14 @@ def spend(url, n=1):
         if not entry or entry[0] != day:
             entry = spent[site] = [day, 0]
         entry[1] += n
-        over = entry[1] >= day_limit(site)
+        limit = day_limit(site)
+        over = bool(limit) and entry[1] >= limit        # (no limit: the count goes on, nothing rests)
         if over or entry[1] % 10 < n:
             _store("spent")
     _flush()
     if over:
         tomorrow = time.mktime(time.strptime(day, "%Y-%m-%d")) + 86400
-        pause(url, tomorrow - time.time() + _hours(0.5, 3), "today's %d %s" % (day_limit(site), BUDGET_REST))
+        pause(url, tomorrow - time.time() + _hours(0.5, 3), "today's %d %s" % (limit, BUDGET_REST))
 
 
 # ---- what was really asked, and what the sites say about their limits -------------------------------------
@@ -633,7 +648,7 @@ def note(url, endpoint, status=200, n=1):
 
 
 def usage(site):
-    """What the site was asked today: {"used" (counted against the budget), "budget" (the limit as it is set now: Settings > Speed & safety),
+    """What the site was asked today: {"used" (counted against the budget), "budget" (the limit as it is set now: Settings > Speed & safety; 0: no limit),
     "kinds": [[endpoint, n, refused], ...]}. Only for a site whose requests are counted at all (a cookie login, a booru's key): the caller knows."""
     day = time.strftime("%Y-%m-%d")
     with _lock:
@@ -857,8 +872,10 @@ _EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
         "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/mp4": ".m4a"}
 
 
-def configure(speed=None, tune=None):
+def configure(speed=None, tune=None, limits=None):
     with _lock:
+        if limits is not None:
+            _limits["limits"] = bool(limits)
         if speed in PROFILES:
             _limits["speed"] = speed
         if tune is not None:
@@ -875,7 +892,7 @@ def apply_settings():
         tune = json.loads(db.get_setting("speed_tune") or "{}")
     except ValueError:
         tune = {}
-    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {})
+    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {}, limits=db.get_setting("day_limits") != "0")
 
 
 def _tls13():

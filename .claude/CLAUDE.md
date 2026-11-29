@@ -1417,6 +1417,14 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   width, text, tone and tooltip in place after every `drawAccounts`, and the dialog asks `/api/accounts` every 3 s while it is open (`accPoll`, quiet on an error, ends with the dialog), so the syncs
   behind it show without redrawing a row (a redraw swallows a click on Check / Log out -- the activity bar's lesson). The state text must not carry the count again. Checked by `.github/checks.py`
   (`meter_checks`) and in Chromium (light, dark, a narrow window; a raised limit seen by the open dialog without a redraw).
+- **The daily limits have a switch, and off means off** (v0.86, setting `day_limits`, Settings > Speed & safety > Daily limits; the user, 2026-11-29: a forum's 3000 raised to 6k and then 8k, "if there is no need for a request
+  limit I do not want one in Sourcerer either" -- no site tells a person browsing by hand that a day's limit is reached): the limits were never a figure of the sites', only Sourcerer's own caution against a lock on the account, so
+  the user may drop them. `net.day_limit(site)` is **0 when the switch is off, and every caller reads 0 as "never"**, not as "nothing allowed" (`spend` never rests a site for the budget, `_keep_for_browse` keeps no share for Browse,
+  `_room_again` ends a rest the budget began at once, `usage` says `budget: 0`, the tally line says no limit); **counting goes on** (the bar in Manage Accounts becomes "N requests today" with no bar, `.acc-usage.open`, the tooltip says
+  why). The sliders keep their values while it is off (dimmed and disabled; `speed_tune` is untouched) and the risk pill reads *high*; switching on again lets the count that went on decide at the next request, so a site that
+  counted 5000 rests at once. **What stays whatever the switch says** (they are the sites' own words, not ours): a 429 or a bot check or three refused logins (`pause`), X's announced windows (`announce`, `window_wait`), the 502
+  circuit breaker (`gateway`), the pacing and the reading breaks of a login's lane, and `HOSTS`. **The default stays on**: a new user's account is not ours to risk; the switch is one click. `checks.py` (`no_limit_checks`),
+  in Chromium (both themes: the switch, the dimmed sliders, the bar's two shapes, back on).
 - **One gallery-dl reads per site at a time** (`_gdl._busy`): a gallery and
   a sync listing X at once looked like two clients on one session. The lock
   is held while a page is read, never while a caller keeps a listing
