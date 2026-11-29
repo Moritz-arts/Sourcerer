@@ -446,6 +446,8 @@ def refusal_checks():
             number = self.path.rstrip("/").rpartition("/")[2]
             if self.path.startswith("/attachments/") and number.isdigit() and int(number) >= 100:
                 body, code, kind = jpeg((10, 120, 10), (32, 24)), 200, "image/jpeg"
+            elif self.path.startswith("/xf/"):                     # XenForo's own page, rendered by the application: this member may not view it
+                body, code, kind = b'<html id="XF" lang="en-US" data-app="public" data-template="error"><head><title>Oops! We ran into some problems. | Forum</title></head><body>No permission</body></html>', 403, "text/html"
             else:                                                  # the forum's own error page, as a member without the permission sees it
                 body, code, kind = b"<html><head><title>Oops! We ran into some problems. | Forum</title></head><body>No permission</body></html>", 403, "text/html"
             self.send_response(code)
@@ -502,6 +504,34 @@ def refusal_checks():
             asked("/list/%d" % n, page=True)
         got = net.paused(base)
         check(got is not None and "the login three times" in got[1], "three refused pages still rest the site: that is the login's verdict", got)
+        check(net._stored("unfriendly").get(site), "...and a refused page that is no forum's own page is a word: the careful lane")
+
+        # v0.85: the forum's own "you may not view this" is about that page. One, read for a member's picture, put a whole forum on the careful lane for a day: its files
+        # were read one at a time, eight seconds apart (the user's log of 2026-11-28)
+        fresh()
+        for n in range(5):
+            asked("/xf/%d" % n, page=True)
+        check(net.paused(base) is None and not net._stored("unfriendly").get(site),
+              "a page the forum itself refuses (XenForo's own error page) rests nothing and puts the forum on no careful lane", (net.paused(base), net._stored("unfriendly")))
+        for n in range(5, 9):
+            asked("/xf/%d" % n, page=True)
+        got = net.paused(base)
+        check(got is not None and "8 files in a row" in got[1], "...eight different ones in a row still rest it (something is wrong with the login)", got)
+        fresh()
+        net.pause(base, 60, "today's 3000 " + net.BUDGET_REST)
+        check(not net._stored("unfriendly").get(site), "the day's budget is Sourcerer's own limit, no word of the site's: tomorrow is not read carefully for it")
+        net.pause(base, 60, "it asked Sourcerer to slow down")
+        check(net._stored("unfriendly").get(site), "a rest the site began still is one")
+        check(net.FRIENDLY_REST <= 6 * 3600, "a word is a reason for a few hours of care, not a day")
+        # the stamps the old rules left are lifted once
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key = 'unfriendly_v2'")
+            con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('unfriendly', ?)", (json.dumps({"forum.example": time.time() + 80000, "other.example": time.time() + 5}),))
+        db.init()
+        with db.connect() as con:
+            left = json.loads(con.execute("SELECT value FROM settings WHERE key = 'unfriendly'").fetchone()[0])
+            marked = con.execute("SELECT 1 FROM settings WHERE key = 'unfriendly_v2'").fetchone()
+        check(left == {} and marked, "a day on the careful lane that an old rule stamped is lifted once", left)
     finally:
         net.PROFILES.clear()
         net.PROFILES.update(saved[0])
