@@ -3,6 +3,10 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.87 — 2026-11-29
+
+- The window has no power button any more: its X leaves Sourcerer running in the background, or ends it when that switch is off
+
 ## v0.86 — 2026-11-29
 
 - Followed artists are no longer scanned in the background: only the follow lists and the artists with auto-download are read by themselves
