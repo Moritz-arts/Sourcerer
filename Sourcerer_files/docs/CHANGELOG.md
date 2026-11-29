@@ -3,6 +3,22 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.85 — 2026-11-29
+
+- The artist list: a card that waits in the queue shows a still ring, a card that works a spinning one
+- Forums: a page the forum refuses, a spent day's budget or an old rest no longer put a site on the careful lane for a day
+- A sweep's card waits for a site only where it would read it, so cards with nothing to read do not queue behind a long download
+- pixivFanbox: when gallery-dl's requests for posts are refused with the site's block page, Sourcerer lists the creator itself
+- Checks: the made-up master card's second source no longer holds a thread and the database busy after its test
+- Manage Accounts: every Log out button is a pastel red
+- Gallery: Select all ticks every loaded picture, the saved ones too
+- File names: the site's own name or a number, with the artist or the date in front of it or behind it; the artist in front by default
+- Settings: Sync is Auto-download, and Automatic refresh is one choice (off, 3, 6, 12 hours, a day, a week) that also sets how long an opened artist is left alone
+- Refresh all is gone: Manage Accounts has Refresh follows and the switch for adding the accounts you follow, and F5 refreshes the open artist
+- Windows: Sourcerer can start with the computer in the background and keep refreshing and downloading without a window
+- README: F5 refreshes the artist, and the refresh settings, the file names and starting with Windows are described
+- Numbered file names count from the oldest file up: 0001 is the oldest, and new posts go on from the last number
+
 ## v0.84 — 2026-11-28
 
 - pixivFanbox: a post the site refuses is no longer an empty creator, the walk fails with the site's words
