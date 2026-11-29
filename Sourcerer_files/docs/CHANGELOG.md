@@ -3,6 +3,22 @@
 Newest first. Each entry is made from the commit subjects when a version is made, so a subject is one short,
 plain sentence.
 
+## v0.86 — 2026-11-29
+
+- Followed artists are no longer scanned in the background: only the follow lists and the artists with auto-download are read by themselves
+- Manage Accounts: the switch is called Automatically add artists I follow, and the descriptions under it and under Login files are gone
+- An available update is marked with the same orange dot as Merge sources
+- File names: the artist in front is the default again where an older start had turned it into Nothing
+- Settings > Auto-download: shorter descriptions of Automatic refresh and of starting with Windows
+- Windows: Sourcerer in the background shows an icon beside the clock that opens it or quits it
+- Settings: in a narrow window the update dot sits on the corner of the Updates icon
+- Windows smoke test: the tray icon code must run and log its result without an error
+- Forums: an attachment browser is read to its last page whichever way it pages, and sources that stopped after one page are walked again
+- A forum whose server answers 502 twice in a row rests instead of every request waiting minutes for it
+- Forums: the log says whether a forum is read through its Media Gallery or its attachment browser
+- Downloads stop at 85 % of a site's day budget, so Browse still has requests left
+- Settings: the daily request limits have a switch; off, requests are only counted and no site rests for them
+
 ## v0.85 — 2026-11-29
 
 - The artist list: a card that waits in the queue shows a still ring, a card that works a spinning one
