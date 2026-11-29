@@ -650,7 +650,12 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   no word against Sourcerer**: `pause` skips `_unfriendly` for it (`DOWN_WORDS`, like the day's budget: no careful lane for six hours afterwards), and only the first rest of a streak goes to the activity log (`say`). gallery-dl's own 502 (a forum
   listed through the Media Gallery) is told to `net.gateway` by `xenforo.pages`. Not the same as a 503, which is the site asking (`it asked Sourcerer to slow down`, an hour or more, after the retries). `checks.py` (`gateway_checks`).
   **The day's tally names what a forum behind `index.php?` was asked** (`net._endpoint`): `/forum/index.php?media/full`, `?members/following`, `?attachments` -- the same log line said `/forum/index.php 5894` for pages, files and everything, and "where
-  did the day's 6000 requests go" could not be answered (it was one artist's downloads, one file every ~7 s all night: the budget is spent by downloads and Browse alike, **a reserve for Browse is still not built**).
+  did the day's 6000 requests go" could not be answered (it was one artist's downloads, one file every ~7 s all night).
+  **Downloads leave the last 15 % of the day's budget to Browse** (v0.86, `net.BROWSE_RESERVE`, `_keep_for_browse`, called by `_Polite.__enter__` for the bulk lane): the same log shows the other half of "artists do not load" -- those 5900 requests
+  were file downloads, at 16:57 Browse had loaded 28 pictures and the forum's 6000 were gone (`paused for 480 min: today's 6000 requests are done`), so every artist of that forum showed nothing until the user raised the limit. A file download
+  past 85 % of `day_limit(site)` is refused with `SlowDown` -- **the site is not paused**, pages and small pictures go on until 100 % (`spend` pauses there as ever) --, the activity log says it once a day (`net.NOTICES`: "downloads stop for today at
+  85 % of its 6000 requests -- the rest is kept for Browse (raise the limit ...)"), a download somebody waits for (a picture saved from Browse, `first`) is never refused, a raised limit gives room again, and yesterday's count is nobody's.
+  The sweep and the card's Download both stop there (each remaining file counts as not fetched, as under any rest: not towards `GIVE_UP`); the next day carries on. `checks.py` (`reserve_checks`).
 - **The activity bar writes what changes at every poll in place** (`data-dyn` text, bar width, speed, file) and rebuilds only when its structure
   changes: comparing the whole markup still rebuilt it at every poll of a running download and swallowed the click on Cancel.
 - **An empty X list may be the right answer for the wrong account** (v0.40's trace: `Following` = ClearCache + cursors and no user anywhere, `HomeLatestTimeline`
@@ -1402,7 +1407,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   *Forums and other sites with a login*, 3000) still read "Works, but the site rests until 02:26 tomorrow" in Manage Accounts and no thumbnail loaded in the gallery. `paused()` and
   `pauses()` compare today's count with the limit as it is now -- only for a rest that says the budget's words, and only for today's count (one begun yesterday runs out by itself, as
   drawn); `checks.py` (`budget_checks`). Downloads spend the same budget as Browse's pictures (3000 forum requests are minutes at Normal), so a site whose day went to downloads shows no
-  thumbnail until the limit is raised or tomorrow: a reserve for Browse is not built.
+  thumbnail until the limit is raised or tomorrow -- **until v0.86**: downloads now stop at 85 % and keep the rest for Browse (see *A site whose server is down*).
 - **Manage Accounts draws the day's count as a bar per login** (v0.78, `accUsageBar` / `paintUsage` in app.js, `server.get_accounts`, `net.usage`): a bar under the state text with
   "N of M requests today" -- the accent while there is room, orange from 80 %, red with "N of M · limit reached" once the limit is spent -- and the tooltip says where the limit
   is set (Settings > Speed & safety > Daily limits) and the three kinds of request asked most. **M is `net.day_limit(site)` as it is set NOW** (not the default, not what a rest was stored with),
