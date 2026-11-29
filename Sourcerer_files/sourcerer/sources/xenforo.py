@@ -974,6 +974,8 @@ def pages(url):
             if status == "429" or (e.slow and status != "409"):
                 net.pause(url, random.uniform(1, 3) * 3600, "it asked Sourcerer to slow down")
                 raise net.SlowDown("%s asked Sourcerer to slow down; it rests for a while" % host) from e
+            if status in ("502", "504"):
+                net.gateway(url, int(status))      # nothing behind the forum's gateway: the second answer in a row and it rests (SlowDown), for every reader of it
             if e.slow or status == "409":
                 net.pause(url, 6 * 3600, "it let only a browser through")
                 raise net.SlowDown("%s let only a browser through: log in to it under Manage "
