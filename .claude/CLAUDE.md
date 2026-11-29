@@ -1154,7 +1154,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   opens the new-card dialog.
 - **Downloading from the gallery has three ways, all through `galFetch`** (`/api/gallery/download`, one item): the
   arrow on a tile (hover) for one picture, the *Select* mode (Ctrl-click or the tick on a tile work anywhere,
-  Shift-click a range, Ctrl+A all loaded, Esc leaves; `G.sel`, the bar at the foot, `galDownloadMany`: three at a time,
+  Shift-click a range, **Select all / Ctrl+A: every loaded picture the site filter shows, saved ones too** -- v0.85: it left those out, and with the new ones already ticked the button seemed to do nothing; Download skips a saved one --, Esc leaves; `G.sel`, the bar at the foot, `galDownloadMany`: three at a time,
   one toast at the end) for several, and *Download whole artist* (the card's sync, only the sources that are switched on).
   A picture already in the library is never fetched again, whichever way. **A GIF plays** (`gallery._gif`, item `gif`): its
   grid picture and viewer picture are the file itself, not the site's still, and no `mid` / small JPEG is made of it;
