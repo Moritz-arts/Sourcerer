@@ -454,19 +454,17 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   An empty list is said once per run, and so is a login whose list waits (expired, site resting): a silent skip left "my follows are missing"
   with no trace. **A look that read no accounts does not hold the next one back** (`follows_seen:<key>`; gap `RETRY_HOURS` instead of
   `FOLLOWS_HOURS`): v0.34's silent empty look for X stamped a day and v0.35's fallback never ran.
-  **A listed card is in no automatic sweep**: `enqueue(None)` (the automatic refresh, the refresh at start) skips `listed = 1`, because a
-  thousand pixiv follows read in the background are a thousand requests nobody asked for. **The one exception is a card never read at all** (`last_sync IS NULL`: v0.54): a sweep scans it once (mode `scan`, one page per source, within
-  `net.scan_room`'s half of the day), and so does the look that made it (`follows._look` -> `enqueue(asked, auto=True, mode="scan")`, also the cards a
-  follow joined to an existing card) -- v0.53's cards sat empty in the Artists view. Never a *refresh* (four pages of each) for hundreds of cards on a login:
-  the first version of this change did, and 291 new X cards would have spent X's whole day on the import. **"All artists" (`gallery._Gallery`)
+  **A listed card is in no automatic sweep, and nothing reads it in the background**: `enqueue(None)` (the automatic refresh, the refresh at start) takes `listed = 0 AND auto_download = 1` and nothing else, because a
+  thousand pixiv follows read in the background are a thousand requests nobody asked for. **Until v0.85 one exception was made -- a card never read at all (`last_sync IS NULL`, v0.54) was scanned once, by a sweep and by the look that
+  made it (mode `scan`, `sync._peek`, `net.scan_room`) -- and it is gone** (v0.86, the user, 2026-11-29: only the follow lists and the cards with auto-download are read by themselves, the rest is loaded live when it is opened): 150 new follows
+  were 150 scans at every start, the activity bar read "Waiting: ... (153 in all)", and pixivFanbox's 400, a forum's 6000 and a good part of X's day were spent before anybody opened an artist. The price is known and accepted: a card made from a
+  follow list has no pictures in the Artists view and no date for "Latest activity" until it was opened once. **Never bring a background read of cards nobody opened back** -- not a scan, not a "first look" -- and never a *refresh* (four pages
+  of each) for hundreds of cards on a login either: 291 new X cards would have spent X's whole day on the import. **"All artists" (`gallery._Gallery`)
   takes every card, listed ones too** (the user: "All artists" means all, and Patreon's five creators were missing in v0.36); the load is
   kept down by its time window and, since v0.43, by never asking a login site's accounts at all (it shows their snapshots; see *All artists
   never asks a login site*). **Since v0.70 nothing reaches them but the user** (opening the artist, its Refresh, auto-download), and since v0.85 there is no Refresh all at all (the user's rule, 2026-11-23:
   "an artist is updated when I open it"; 2026-11-29: the button is gone and Manage Accounts' *Refresh follows* only asks the follow lists; `enqueue`'s `everyone` and `order` are gone).
-  The scan of a never-read card keeps `net.scan_room`'s half of the day (`SCAN_SHARE`: a scan is not free: pixiv 2 requests,
-  X a page of 20 counted against `BUDGETS`): the other half is for the cards that download, Browse and single pictures. Past
-  that the scans of that site are left out, said once a day (`sync._scan_told`) -- not once per card. The activity bar's
-  Cancel drops the whole queue (`sync.cancel_all`), or a sweep over every card could only be ended by quitting. Anything the user does with the card clears
+  The activity bar's Cancel drops the whole queue (`sync.cancel_all`), or a sweep over every card could only be ended by quitting. Anything the user does with the card clears
   it (`_save` on an edit, auto-download on, `enqueue` of that card by name, a merge); a card made by
   hand for an account that is listed takes the listed card over (`server._absorb_listed`). A new place
   that reads *every* card must say `WHERE listed = 0` (nothing is: the sweeps read the cards with auto-download only). What was added is remembered by lower-cased
@@ -1148,10 +1146,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   **There is no "Download all", and since v0.85 no "Refresh all" either** (the user's rule, 2026-11-29: the toolbar button is gone; its half that asked the follow lists is *Refresh follows* in Manage Accounts, its other half --
   reading the cards with auto-download -- is the automatic refresh and the one at every start). An artist is refreshed by its own Refresh (the head's button, the menu, `U`, and **F5 / Ctrl+R** for the open artist; in the Artists
   view and All artists those two keys only keep the page from reloading), by opening it when its last look is older than Automatic refresh's hours, and -- with auto-download -- by the sweeps. A sweep (`sync.enqueue(None)`) is the
-  cards with auto-download, looked at *and* downloaded, each held for those hours after its last read (`_cooling`), plus a listed card never read at all, scanned once (mode `scan`, `_peek`/`_peeked`: the newest page of each source, one page,
-  kept as its snapshot; the log says "N new posts online since
-  the last look" only when there are some, comparing with the *previous snapshot*, never with the library; no snapshot yet, nothing
-  is claimed; no "Checking" line and no profile request per card, a card nothing was asked of -- a site rests, its scans had their share -- says nothing and is not stamped `last_sync`; a plain Refresh of a card whose scan waits makes it a look of its own). Comparing a card's
+  cards with auto-download, looked at *and* downloaded, each held for those hours after its last read (`_cooling`) -- no other card, a listed one never read included (v0.86: the scan of those is gone, see *A listed card is in no automatic
+  sweep*). Comparing a card's
   posts with its library is what costs the time (a card never downloaded reads `REFRESH_PAGES` pages every time, its first page
   never being in the library): so **the automatic refresh and the refresh at every start look at the cards with auto-download only**
   (`sync.enqueue(None)`: `WHERE listed = 0 AND auto_download = 1`) -- nothing downloads every artist on one click. **Favorites** (`artists.favorite`, `/api/artists/<id>/favorite`, menu entry and key `F`, a gold star in the list):
@@ -1180,8 +1176,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   stayed at 24 while attachments went 219 -> 634 and post pages 77 -> 198 in 35 minutes): it was a DOWNLOAD of a backlog of hundreds of files, which holds its site's exclusive lane while the cards behind it wait. So a
   sweep downloads at most `SWEEP_FILES` (200) files of one card, the newest first; the rest is held (`_held`: `failures` rows with count 0, so `pending` is not empty and the next sweep walks on), its sources are not
   complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic refresh -- goes on at once, not after the hours).
-  `checks.py` (`sweep_checks`). The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
-  setting `scan_told:<site>`, not at every start.
+  `checks.py` (`sweep_checks`). The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
 - **Settings > Auto-download** (v0.85; the pane was *Sync*, with the sync icon -- it has the cloud of the card's auto-download mark now, and *Updates* got the download arrow so the rail shows no icon twice): *Automatic refresh*
   (a select: Off, 3 hours, 6 hours, **12 hours** -- the default --, Day, Week; `refresh_hours`), *Refresh at every start* (`scan_on_start`) and, on Windows only, *Run in the background when Windows starts* (`autostart`). The activity
   bar's pill says "Auto-refresh every 12 hours" while it is on. The follow switch is not here any more (Manage Accounts). The "Sync" of the user's words is "Auto-download" and "Automatic sync" is "Automatic refresh" everywhere the page

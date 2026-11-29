@@ -42,6 +42,8 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
   Each artist has an Auto-download switch.
 - **Browse opens from snapshots** and checks the site meanwhile. *All artists* never asks a login site: it shows the snapshots,
   and an artist is read when it is opened and its last look is older than the Automatic refresh time (12 h by default), and by its own Refresh.
+- **Nothing reads an artist nobody opened.** Only the follow lists (new followed accounts) and the artists with auto-download are read by themselves; every other artist is loaded live
+  when it is opened, so a login's daily requests are not spent on hundreds of cards (a new card shows pictures in the Artists view after its first opening).
 - **Followed accounts become cards** (only *listed*, in no sweep until you touch them). The same artist on several sites is combined
   by evidence — what profiles name, then the account name, then the display name — and every suggestion says why; "Not the same" is kept.
 - **Originals, under file names you choose.** The site's own name or a number counted from the oldest file up, with the artist or the date in front of it or behind it (`Artist_name` by default).
@@ -110,5 +112,4 @@ in-app update for the Python version and the installed Windows copy; *Actions �
 10. **Updater:** first real run on Windows and macOS.
 11. **TrackImage hand-over:** where files are passed on and how duplicates are matched.
 12. **X:** resume a long first sync where it stopped. **Quiet hours** for logged-in sites. **Gallery:** a filter by date.
-13. **A background refresh** of the snapshots of cards nobody opened, so *All artists* is complete without opening each artist.
-14. **Starting in the background on macOS and Linux** (a login item, an autostart entry), and a tray icon for the background Sourcerer: it shows that it runs and opens its window without a restart.
+13. **Starting in the background on macOS and Linux** (a login item, an autostart entry) with an icon in the menu bar / tray, as Windows has.

@@ -243,7 +243,7 @@ class _Source:
         All artists never asks a login site (X, pixiv, Patreon, pixivFanbox, Fantia, forums): it showed hundreds of accounts to the site on every
         opening, and X's whole day went on it (291 follows) -- what the sites can bear is not known (no limit is published) and the account
         is what gets locked. The posts come from what the looks saved (a sync, an artist opened on its own); an artist's own Refresh (F5)
-        is what asks the sites, within its share of the day (net.scan_room), and the gallery opens again from the new snapshots."""
+        is what asks the sites, and the gallery opens again from the new snapshots."""
         if self.spaced and self.login and self.site:
             self.offline = self.checked = True
             self.done = not self.local            # nothing but snapshots -- and, where the download is complete, the library behind them

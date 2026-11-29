@@ -385,7 +385,6 @@ def _look(key):
     db.set_setting("follows_seen:" + key, "0")        # until a look has read accounts, the next start looks again (look())
     site, label, total, public, twins, seen = _site(key), accounts.label(key), 0, {}, _Twins(), 0
     fallback, early, stats = False, False, collections.Counter()
-    asked = []                                         # cards this look made or joined: they get their first look (below)
     # A list read to its end by *this* login (a new login is another account, maybe) may stop early.
     stamp = accounts.saved(key) or "-"
     try:
@@ -398,9 +397,8 @@ def _look(key):
                 seen += len(page)
                 _prime(page, site.KIND, public)
                 with _adding:                        # (the lists of several logins are read side by side, the cards made one look at a time)
-                    made, joined, all_known = _add(page, site.KIND, public, twins, stats)
+                    made, _joined, all_known = _add(page, site.KIND, public, twins, stats)
                 total += len(made)
-                asked += made + joined
                 if all_known and not getattr(site, "WHOLE_FEED", False) and db.get_setting(done, "") == stamp:   # (a feed is ordered by time, not by when one followed: a new follow is on any page)
                     early = True
                     break                    # read to its end before: the rest is known
@@ -439,18 +437,8 @@ def _look(key):
         sync.event("info", "%s: %d followed account%s added to the list%s" % (
             label, total + twins.attached, "" if total + twins.attached == 1 else "s",
             " (%d joined an artist they are the same as)" % twins.attached if twins.attached else ""))
-    if asked:
-        # A card made from a login's follows is in nobody's sweep: the automatic refresh and the refresh at start leave
-        # cards only listed alone, so a card somebody follows stays empty until somebody notices it is
-        # empty. Ask for the cards this look made, and the ones a follow joined to an existing card (its
-        # new account needs a look too): a scan -- the newest page of each source, kept as its snapshot, which is
-        # what the Artists view and Browse show -- and nothing more: a follow list can be hundreds of accounts on a
-        # login (a refresh reads four pages of each), and a scan keeps to its share of the site's day (net.scan_room).
-        # auto=True: Sourcerer asked, so the cards stay cards nobody has touched (Manage Accounts does not change what a card is).
-        queued = sync.enqueue(asked, auto=True, mode="scan")
-        if queued:
-            sync.event("info", "%s: %d card%s put into the queue for their first look" % (
-                label, queued, "" if queued == 1 else "s"))
+    # The cards this look made are read by nobody: a card is read when somebody opens it (until v0.85 each new one was scanned once in the
+    # background -- a hundred new follows were a hundred requests on a login, and a day's budget gone before anybody looked at an artist).
     return total
 
 
