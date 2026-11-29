@@ -49,6 +49,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 - **One refresh time** (Settings > Auto-download: off, 3, 6, 12, 24 hours or a week): how often the artists with auto-download refresh on their own, at the start
   and while Sourcerer runs, how long a source that was read is left alone, and how long an opened artist is shown from its last look. There is no Refresh all; *Refresh follows*
   in Manage Accounts looks for new followed accounts.
+- **Background:** on Windows Sourcerer can start with the computer without a window and keep refreshing and downloading, also behind a master password; opening it again restarts it into a window.
 - **No warning boxes.** An action is undone by a way back (backups, login files), not by a question.
 - **Updates:** the Python version swaps its own folder (user data and `venv` carried over, old version restored on failure);
   an installed Windows copy updates through its installer; other standalone copies are replaced by hand.
@@ -110,3 +111,4 @@ in-app update for the Python version and the installed Windows copy; *Actions â€
 11. **TrackImage hand-over:** where files are passed on and how duplicates are matched.
 12. **X:** resume a long first sync where it stopped. **Quiet hours** for logged-in sites. **Gallery:** a filter by date.
 13. **A background refresh** of the snapshots of cards nobody opened, so *All artists* is complete without opening each artist.
+14. **Starting in the background on macOS and Linux** (a login item, an autostart entry), and a tray icon for the background Sourcerer: it shows that it runs and opens its window without a restart.

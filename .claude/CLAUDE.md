@@ -408,7 +408,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   a symlink, too. Finder starts a `.command` in `$HOME`, Explorer may start a
   `.bat` anywhere; never rely on the current folder.
 - **Nothing is written outside the folder.** pip's cache is pointed into
-  `venv/pip-cache`; keep it that way when adding anything that caches.
+  `venv/pip-cache`; keep it that way when adding anything that caches. **The one exception is the user's own switch** *Run in the background when Windows starts*
+  (`autostart.py`, below): one entry in the user's startup list, taken out when the switch goes off, on a Reset and by the installer's uninstall.
 
 ### Program
 
@@ -1185,6 +1186,18 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (a select: Off, 3 hours, 6 hours, **12 hours** -- the default --, Day, Week; `refresh_hours`), *Refresh at every start* (`scan_on_start`) and, on Windows only, *Run in the background when Windows starts* (`autostart`). The activity
   bar's pill says "Auto-refresh every 12 hours" while it is on. The follow switch is not here any more (Manage Accounts). The "Sync" of the user's words is "Auto-download" and "Automatic sync" is "Automatic refresh" everywhere the page
   says it: a new text must not bring the old names back.
+- **Run in the background when Windows starts** (v0.85, `autostart.py`, setting `autostart`; the user's wish: Sourcerer scans and updates also behind a master password, with nothing shown): Windows only (`supported()`; `/api/state` says
+  `autostart`, the page hides the row otherwise, `PUT /api/settings` answers 400). One per-user entry `HKCU\...\Run\Sourcerer` -- no administrator -- runs the standalone exe, or the venv's `pythonw.exe app.py` (what `launch.py` starts after
+  its checks; a launcher would flash a console at every login), with **`--background`**: `desktop.main` starts the server and the schedulers and no window or browser (`server.HEADLESS`, `running.json` says `"background": true`), leaves
+  at once when a Sourcerer already runs (`_running()` without `/api/focus`: a login must not pop a window up), and never stops by itself while the setting is on (`_idle_over`, `_staying`; `SOURCERER_DETACHED` is set, so the 15 minutes
+  without a page apply when it is off). **A window that is closed while the setting is on leaves Sourcerer running** (`desktop.main` after `webview.start`: `HEADLESS`, `running.json` rewritten): the power button (`#btn-quit`) shows in
+  the window then, it is the only way out, and an update by the installer run by hand has to wait for it (Setup waits 60 s and never forces: quit first). **Opening Sourcerer again hands over** (`server.focus` of a process with no
+  window: `updater.restart()` + `_shutdown()`, the Restart button's way; the new one waits until this one stops answering and opens a window; a sync that ran is picked up by the refresh at that start -- a source that was not finished is
+  read again): pywebview's GUI loop can be started once per process, so a window cannot be made later; where the restart fails the page opens in the browser. The entry follows the setting: made / removed by the switch (`autostart.apply`;
+  if Windows refuses, the switch stays where it was and the page is told), written again at every start while it is on (`autostart.refresh`: the program may have moved), taken out when the setting is off, on a **Reset**
+  (`security.wipe`) and by the installer's uninstall (`Sourcerer.iss`, `CurUninstallStepChanged`). Checked by `.github/checks.py` (`autostart_checks`, a fake `winreg`) and `.github/exe/smoke.py` (the standalone programs: `--background`
+  serves and says so, a second one leaves, a normal start hands over) -- **never run on a real Windows login**. Not done: macOS and Linux (a login item, an autostart file) and a tray icon (it would show that the background Sourcerer
+  runs and open its window without a restart).
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow

@@ -20,13 +20,14 @@ import urllib.parse
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from . import accounts, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, updater
+from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, updater
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
 WINDOW = None          # set by desktop.py when a pywebview window is open
 CUSTOM_FRAME = False   # desktop.py took the window's title bar off: the page draws the buttons for it
 URL = ""               # where this server answers, for a second start to open
+HEADLESS = False       # a background Sourcerer (--background, or a window closed while "run in the background" is on): no window, and none can be made in this process
 LAST_SEEN = [time.monotonic()]   # when a page last asked for anything
 LAYOUTS = ("together", "per_source")
 DEDUPES = ("keep_all", "best", "master")
@@ -400,6 +401,18 @@ def focus():
             _forward(WINDOW)
         except Exception as e:
             log.info("could not bring the window forward: %s", e)
+    elif HEADLESS:
+        # Started with Windows, or its window was closed: this process has no window and the window loop of the GUI can be started only once per process, so it
+        # hands over -- the Restart button's way: a new Sourcerer waits for this one to go and opens its window. A sync that runs now is picked up by the
+        # refresh at its start (a source that was not finished is read again, one that was is left alone).
+        try:
+            updater.restart()
+            _shutdown()
+            return jsonify(ok=True, restarting=True)
+        except Exception:
+            log.exception("could not hand over to a window")
+            import webbrowser
+            webbrowser.open(URL)
     else:
         import webbrowser
         webbrowser.open(URL)
@@ -474,7 +487,7 @@ def state():
                    fields=[{"label": label, "example": example, "logged_in": on.get(label, False)}
                            for label, example in sources.FIELDS],
                    logins=accounts.problems(rows), pauses=net.pauses(),
-                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, **window_state())
+                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, autostart=autostart.supported(), **window_state())
 
 
 # ---- artist cards --------------------------------------------------------------
@@ -1386,7 +1399,13 @@ def save_settings():
             value = str(max(low, min(high, int(value))))
         else:
             return jsonify(error="Unknown setting: %s." % key), 400
+        if key == "autostart" and value == "1" and not autostart.supported():
+            return jsonify(error="Starting with the computer is only set up for Windows."), 400
         clean[key] = value
+    if "autostart" in clean:                       # the entry in Windows' startup list follows the switch; if it cannot be made, the switch stays where it was
+        problem = autostart.apply(clean["autostart"] == "1") if autostart.supported() else None
+        if problem:
+            return jsonify(error=problem), 400
     follows_was = db.get_setting("import_follows")
     for key, value in clean.items():
         if key == "refresh_hours" and db.get_setting(key) != value:

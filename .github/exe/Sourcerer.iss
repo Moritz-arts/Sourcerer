@@ -141,3 +141,11 @@ begin
   if CurStep = ssInstall then
     RetireOldProgramFolder;
 end;
+
+{ "Run in the background when Windows starts" (sourcerer/autostart.py) is one entry in the user's own startup list -- the one thing Sourcerer writes outside
+  its folder. The uninstall takes it out; Sourcerer itself does when the switch goes off and on a Reset. }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Sourcerer');
+end;
