@@ -84,11 +84,12 @@ DEFAULTS = {
     "show_days": "0",           # '1': the gallery is divided by when its posts were made: Today, Yesterday, 2 days ago ... (app.js: galDays)
     "browse_window": "7",       # All artists reaches back this many days first ('0': everything); "Load older" goes on (gallery.py)
     "browse_library": "1",      # '1': the older posts of a source whose download is complete are listed from the library, not the site (gallery.py)
-    "scan_on_start": "1",       # '1': every start looks for new posts of the cards with auto-download (not those read in the last 12 h), as Refresh does
-    "auto_sync": "0",           # '1': sync every card on its own
-    "auto_hours": "6",          # how often, in hours
-    "import_follows": "1",      # '1': the accounts a login follows become artists in the list (follows.py)
-    "last_auto": "",            # when it last did
+    # Settings > Auto-download. refresh_hours is Automatic refresh: the cards with auto-download are read and download what they find this often while Sourcerer runs
+    # ('0': never by itself) -- and an artist without it, opened by hand, is read again when its last look is older than this (sync._cooling, gallery.fresh_for).
+    "refresh_hours": "12",      # one of REFRESH_CHOICES
+    "scan_on_start": "1",       # '1': every start refreshes the cards with auto-download that are due, and looks for new accounts the logins follow
+    "autostart": "0",           # '1': Sourcerer starts with Windows, without a window, and keeps running when its window is closed (autostart.py)
+    "import_follows": "1",      # '1': the accounts a login follows become artists in the list (follows.py; Manage Accounts)
     # The one speed choice (net.PROFILES says what each level is): how many files at once, how many requests to one site, the pauses, the
     # gap between artists on a site where a login can get banned, the pace of its files, how pictures are asked for. A site that is
     # touchier -- pixiv, Patreon, X, the boorus, every login -- keeps its own lower limit (net.HOSTS) whatever is chosen.

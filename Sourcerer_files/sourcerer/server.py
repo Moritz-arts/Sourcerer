@@ -37,7 +37,7 @@ CHOICES = {"name_base": ("original", "number"), "name_prefix": ("none", "artist"
            "tile_logo": ("0", "1"), "show_days": ("0", "1"), "scan_on_start": ("0", "1"), "grid_quality": ("best", "fast"),
            "speed": tuple(net.PROFILES),
            "browse_window": ("0", "7", "14", "30", "90"), "browse_library": ("0", "1")}
-RANGES = {"card_size": (160, 800), "auto_hours": (1, 168)}
+RANGES = {"card_size": (160, 800)}
 
 
 def _background(fn, *args):
@@ -1380,7 +1380,7 @@ def save_settings():
         clean[key] = value
     follows_was = db.get_setting("import_follows")
     for key, value in clean.items():
-        if key in ("auto_sync", "auto_hours") and db.get_setting(key) != value:
+        if key == "refresh_hours" and db.get_setting(key) != value:
             db.set_setting("next_auto", "")        # drawn from the old interval: draw anew when due
         if key == "speed":                         # a level takes the sliders back to it; the daily limits stay
             keep = {k: v for k, v in net.tuning().items() if k.startswith("limit_")}

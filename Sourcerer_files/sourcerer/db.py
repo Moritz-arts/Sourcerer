@@ -133,7 +133,7 @@ COLUMNS = {
         "auto_download": "INTEGER NOT NULL DEFAULT 0",
         "pending": "INTEGER NOT NULL DEFAULT 0",   # new posts the last look found that are not downloaded
         # 1: made from a login's follows and not touched since -- it is only in the list. No look in the
-        # background (the automatic sync, the scan at start) and not in "All artists" until the user does
+        # background (the automatic refresh, the refresh at start) and not in "All artists" until the user does
         # something with the card (edits it, syncs it, turns auto-download on, merges it); opening it in Browse
         # reads it without clearing this.
         "listed": "INTEGER NOT NULL DEFAULT 0",
@@ -270,6 +270,22 @@ def init():
                 con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('name_prefix', ?)", ("date" if old[0] == "dated" else "none",))
                 con.execute("DELETE FROM settings WHERE key = 'filenames'")
             con.execute("INSERT INTO settings (key, value) VALUES ('names_v1', '1')")
+        # v0.85: Automatic sync (on / off and its hours) became one choice, Automatic refresh (refresh_hours: 0 is off). A choice made on purpose is kept, the
+        # hours as the nearest of the new ones; nothing chosen gets the new default, twelve hours.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'refresh_v1'").fetchone():
+            on = con.execute("SELECT value FROM settings WHERE key = 'auto_sync'").fetchone()
+            hours = con.execute("SELECT value FROM settings WHERE key = 'auto_hours'").fetchone()
+            if on and on[0] != "1":
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_hours', '0')")
+            elif on:
+                try:
+                    wanted = int(hours[0]) if hours else 6
+                except ValueError:
+                    wanted = 6
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_hours', ?)",
+                            (str(min(config.REFRESH_CHOICES[1:], key=lambda h: abs(h - wanted))),))
+            con.execute("DELETE FROM settings WHERE key IN ('auto_sync', 'auto_hours', 'next_auto', 'last_auto')")
+            con.execute("INSERT INTO settings (key, value) VALUES ('refresh_v1', '1')")
     _move_fanbox_login()
 
 
@@ -380,6 +396,16 @@ def settings():
     with connect() as con:
         stored = {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM settings")}
     return dict(config.DEFAULTS, **{k: v for k, v in stored.items() if k in config.DEFAULTS})
+
+
+def refresh_hours():
+    """Settings > Auto-download > Automatic refresh: the hours a source that was read is left alone, and how often the cards with auto-download are
+    read on their own (0: Sourcerer reads nothing by itself). One of config.REFRESH_CHOICES; anything else is the default."""
+    try:
+        hours = int(get_setting("refresh_hours"))
+    except (TypeError, ValueError):
+        hours = -1
+    return hours if hours in config.REFRESH_CHOICES else int(config.DEFAULTS["refresh_hours"])
 
 
 def setting_int(key, low, high):

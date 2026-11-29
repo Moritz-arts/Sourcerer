@@ -21,6 +21,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
+* Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
+  alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
 * gallery.picture for a site with no resolver (the booru-like case the forum fix must not change).
 * a forum's videos, animated WebPs and crops (xenforo._media, net.fetch_picture / sniff, gallery.picture, server.py): the type comes from the extension and
   from the file's first bytes when the server says only octet-stream, a clip is held to a larger limit than a picture and kept apart in memory, a video with
@@ -1599,17 +1601,20 @@ def resume_checks():
         sync._modes.clear()
         sync._auto.clear()
     now = time.time()
-    saved_settings = {k: db.get_setting(k) for k in ("auto_sync", "auto_hours", "next_auto", "last_auto")}
+    saved_settings = {k: db.get_setting(k) for k in ("refresh_hours", "next_auto")}
     try:
-        db.set_setting("auto_sync", "1")
-        db.set_setting("auto_hours", "6")
+        db.set_setting("refresh_hours", "6")
         db.set_setting("next_auto", str(now + 3600))
-        check(not sync._auto_due(now), "automatic sync waits for its time")
+        check(not sync._auto_due(now), "automatic refresh waits for its time")
         db.set_setting("next_auto", str(now - 5 * 86400))                  # (Sourcerer was closed for days)
         check(sync._auto_due(now), "... and is due as soon as Sourcerer runs after it was closed for days")
         nxt = float(db.get_setting("next_auto"))
         check(now + 6 * 3600 * 0.85 - 1 <= nxt <= now + 6 * 3600 * 1.2 + 1 and not sync._auto_due(now), "... then the next one is set hours ahead", nxt - now)
-        db.set_setting("auto_sync", "0")
+        db.set_setting("next_auto", "")                                    # (a first start, or the hours were just changed: the start's own refresh covers now)
+        first = sync._auto_due(now)
+        kept = float(db.get_setting("next_auto") or 0)
+        check(not first and now + 6 * 3600 * 0.85 - 1 <= kept <= now + 6 * 3600 * 1.2 + 1, "no time kept yet: the first refresh falls due hours from now, not at once", (first, kept - now))
+        db.set_setting("refresh_hours", "0")
         db.set_setting("next_auto", str(now - 100))
         check(not sync._auto_due(now), "switched off, it never starts")
     finally:
@@ -2769,18 +2774,95 @@ def cooling_checks():
     from sourcerer import config, gallery, sync
     def ago(hours):
         return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
-    for url in ("https://www.pixiv.net/users/1", "https://bsky.app/profile/a.bsky.social"):          # a cookie login's site and an open one: the same rule
-        check(sync._cooling({"looked_at": ago(11), "url": url, "latest": ago(24 * 400)}, True),
-              "a sweep leaves a source read 11 hours ago alone (%s)" % url.split("/")[2])
-        check(not sync._cooling({"looked_at": ago(13), "url": url, "latest": ago(1)}, True), "... and reads it again after twelve hours (%s)" % url.split("/")[2])
-    check(not sync._cooling({"looked_at": ago(1), "url": "https://x.com/a", "latest": None}, False), "a card asked for by name is never held back")
-    check(not sync._cooling({"looked_at": None, "url": "https://x.com/a", "latest": None}, True), "a source never read has no gap")
-    check(sync.COOL_HOURS * 3600 == gallery.FRESH_ARTIST, "an artist opened on its own is left alone as long as a sweep leaves it", (sync.COOL_HOURS, gallery.FRESH_ARTIST))
-    check(config.DEFAULTS["scan_on_start"] == "1", "the scan at every start is on by default")
+    was = db.get_setting("refresh_hours")
+    try:
+        db.set_setting("refresh_hours", "12")
+        for url in ("https://www.pixiv.net/users/1", "https://bsky.app/profile/a.bsky.social"):          # a cookie login's site and an open one: the same rule
+            check(sync._cooling({"looked_at": ago(11), "url": url, "latest": ago(24 * 400)}, True),
+                  "a sweep leaves a source read 11 hours ago alone (%s)" % url.split("/")[2])
+            check(not sync._cooling({"looked_at": ago(13), "url": url, "latest": ago(1)}, True), "... and reads it again after twelve hours (%s)" % url.split("/")[2])
+        check(not sync._cooling({"looked_at": ago(1), "url": "https://x.com/a", "latest": None}, False), "a card asked for by name is never held back")
+        check(not sync._cooling({"looked_at": None, "url": "https://x.com/a", "latest": None}, True), "a source never read has no gap")
+        check(gallery.fresh_artist() == 12 * 3600, "an artist opened on its own is left alone as long as a sweep leaves it", gallery.fresh_artist())
+        # Automatic refresh's hours are the one time for both
+        db.set_setting("refresh_hours", "3")
+        check(sync._cooling({"looked_at": ago(2), "url": "https://x.com/a"}, True) and not sync._cooling({"looked_at": ago(4), "url": "https://x.com/a"}, True) and gallery.fresh_artist() == 3 * 3600,
+              "three hours: a source read 2 hours ago is left alone, one read 4 hours ago is read; the artist's snapshot stands in for three hours")
+        db.set_setting("refresh_hours", "168")
+        check(sync._cooling({"looked_at": ago(100), "url": "https://x.com/a"}, True) and gallery.fresh_artist() == 168 * 3600, "a week")
+        db.set_setting("refresh_hours", "0")
+        check(sync._cooling({"looked_at": ago(24 * 90), "url": "https://x.com/a"}, True) and not sync._cooling({"looked_at": None, "url": "https://x.com/a"}, True)
+              and gallery.fresh_artist() == float("inf"), "off: a sweep leaves everything it has read alone for good, a source never read is still read, a snapshot never goes stale")
+        db.set_setting("refresh_hours", "7")                                 # not one of the choices
+        check(db.refresh_hours() == 12, "a value that is none of the choices is the default", db.refresh_hours())
+    finally:
+        db.set_setting("refresh_hours", was)
+    check(config.DEFAULTS["scan_on_start"] == "1" and config.DEFAULTS["refresh_hours"] == "12" and config.DEFAULTS["autostart"] == "0", "the refresh at every start is on, the automatic refresh is twelve hours, nothing starts with Windows")
+
+# ---- the settings that moved: file names, Automatic refresh ---------------------------------------------------------------------------------------
+
+def settings_move_checks():
+    """2026-11-29: 'filenames' became three settings and Automatic sync (on/off and its hours) became one choice, refresh_hours. What somebody chose on purpose is kept;
+    nothing chosen is the new default."""
+    was = {k: db.get_setting(k) for k in ("name_prefix", "refresh_hours", "next_auto")}
+
+    def names(old):
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key IN ('names_v1', 'filenames', 'name_prefix')")
+            for k, v in old.items():
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+        db.init()
+        with db.connect() as con:
+            left = con.execute("SELECT value FROM settings WHERE key = 'filenames'").fetchone()
+        return db.get_setting("name_prefix"), left
+    for old, want in (({}, "artist"), ({"filenames": "dated"}, "date"), ({"filenames": "original"}, "none")):
+        got, left = names(old)
+        check(got == want and left is None, "file names %s: the prefix is %r, and the old key goes" % (old or "(nothing chosen)", want), (got, left))
+    got, _ = names({})
+    again = db.get_setting("name_prefix")
+    db.set_setting("name_prefix", "date")
+    db.init()
+    check(again == "artist" and db.get_setting("name_prefix") == "date", "a second start keeps what was chosen")
+
+    def hours(old):
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key IN ('refresh_v1', 'refresh_hours', 'auto_sync', 'auto_hours', 'next_auto', 'last_auto')")
+            for k, v in old.items():
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+        db.init()
+        with db.connect() as con:
+            left = {r[0] for r in con.execute("SELECT key FROM settings WHERE key IN ('auto_sync', 'auto_hours', 'next_auto', 'last_auto')")}
+        return db.refresh_hours(), left
+    for old, want in (({}, 12), ({"auto_sync": "0", "auto_hours": "6"}, 0), ({"auto_sync": "1", "auto_hours": "6"}, 6), ({"auto_sync": "1", "auto_hours": "1"}, 3),
+                      ({"auto_sync": "1", "auto_hours": "8"}, 6), ({"auto_sync": "1", "auto_hours": "30"}, 24), ({"auto_sync": "1", "auto_hours": "168"}, 168),
+                      ({"auto_sync": "1"}, 6), ({"auto_sync": "1", "auto_hours": "x"}, 6), ({"auto_sync": "1", "auto_hours": "12", "next_auto": "123", "last_auto": "x"}, 12)):
+        got, left = hours(old)
+        check(got == want and not left, "Automatic sync %s becomes Automatic refresh %s, the old keys go" % (old or "(nothing chosen)", "off" if not want else "every %d hours" % want), (got, left))
+    db.set_setting("refresh_hours", "24")
+    db.init()
+    check(db.refresh_hours() == 24, "a second start keeps what was chosen")
+
+    client = server.app.test_client()
+    ok = {v: client.put("/api/settings", json={"refresh_hours": v}).status_code for v in ("0", "3", "6", "12", "24", "168")}
+    bad = [client.put("/api/settings", json=body).status_code for body in ({"refresh_hours": "5"}, {"refresh_hours": "1"}, {"auto_sync": "1"}, {"auto_hours": "6"})]
+    check(all(c == 200 for c in ok.values()) and bad == [400, 400, 400, 400], "Settings saves the choices of Automatic refresh, and no other hours nor the old keys", (ok, bad))
+    client.put("/api/settings", json={"refresh_hours": "168"})
+    db.set_setting("next_auto", "123")
+    client.put("/api/settings", json={"refresh_hours": "24"})
+    cleared = db.get_setting("next_auto")
+    db.set_setting("next_auto", "456")
+    client.put("/api/settings", json={"refresh_hours": "24"})
+    check(cleared == "" and db.get_setting("next_auto") == "456", "changing the hours draws the next time anew, saving the same hours again does not", (cleared, db.get_setting("next_auto")))
+    for k, v in was.items():
+        db.set_setting(k, v or "")
+
+
+# ---- starting with Windows, in the background -------------------------------------------------------------------------------------------------------
+
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, settings_move_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

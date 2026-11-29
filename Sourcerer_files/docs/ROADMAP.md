@@ -41,11 +41,14 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 - **Refresh and Download are separate.** Refresh looks (and keeps the newest posts as snapshots), Download fetches.
   Each artist has an Auto-download switch.
 - **Browse opens from snapshots** and checks the site meanwhile. *All artists* never asks a login site: it shows the snapshots,
-  and an artist is read when it is opened (then left alone for 12 h), and by its own Refresh.
+  and an artist is read when it is opened and its last look is older than the Automatic refresh time (12 h by default), and by its own Refresh.
 - **Followed accounts become cards** (only *listed*, in no sweep until you touch them). The same artist on several sites is combined
   by evidence — what profiles name, then the account name, then the display name — and every suggestion says why; "Not the same" is kept.
 - **Originals, under file names you choose.** The site's own name or a number, with the artist or the date in front of it or behind it (`Artist_name` by default).
   The same picture from two sites is found by a difference hash; each artist chooses keep all, best quality or master source. A file already there is never downloaded again.
+- **One refresh time** (Settings > Auto-download: off, 3, 6, 12, 24 hours or a week): how often the artists with auto-download refresh on their own, at the start
+  and while Sourcerer runs, how long a source that was read is left alone, and how long an opened artist is shown from its last look. There is no Refresh all; *Refresh follows*
+  in Manage Accounts looks for new followed accounts.
 - **No warning boxes.** An action is undone by a way back (backups, login files), not by a question.
 - **Updates:** the Python version swaps its own folder (user data and `venv` carried over, old version restored on failure);
   an installed Windows copy updates through its installer; other standalone copies are replaced by hand.
@@ -54,7 +57,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 - **A saved file's date is the day the source published it,** never when the work was made, and a file manager's "newest first" keeps the upload
   order: the file's modified and created time are set from the post's date, or -- where a site gives none -- from the listing's order among the
   posts around it. Files saved before are put in order from the artist's menu (*Put files in upload order*).
-- **A sweep takes what is new and a bounded amount of it.** The scan at start, the automatic sync and Refresh all stop an incomplete source at its first
+- **A sweep takes what is new and a bounded amount of it.** The refresh at start and the automatic refresh stop an incomplete source at its first
   known post and download at most 200 files of one card; the rest follows with the next sweep, or at once with Download on the card (no limit).
 - **Show days** (Settings > Appearance, off by default): the gallery is put in order by date and divided by lines -- Today, Yesterday, 2 days ago, 3+ days ago,
   1-3 weeks ago, months, years. It only draws; no request is made for it.
@@ -62,7 +65,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
 ## Done
 
 **Core** — window, artist cards, background sync with queue, progress and log, original file names, parallel downloads,
-settings (library, file names, automatic sync, speed, theme, updates, repair, security with a master password and reset).
+settings (library, file names, automatic refresh and the refresh at start, starting with Windows, speed, theme, updates, repair, security with a master password and reset).
 
 **Sites and logins** — every site above; one login per site in *Manage Accounts* (cookies, OAuth, app password, API key),
 checked at every start; a login that ran out is flagged; each login that is counted shows a bar of today's requests against its daily limit.

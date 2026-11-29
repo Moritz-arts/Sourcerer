@@ -453,7 +453,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   An empty list is said once per run, and so is a login whose list waits (expired, site resting): a silent skip left "my follows are missing"
   with no trace. **A look that read no accounts does not hold the next one back** (`follows_seen:<key>`; gap `RETRY_HOURS` instead of
   `FOLLOWS_HOURS`): v0.34's silent empty look for X stamped a day and v0.35's fallback never ran.
-  **A listed card is in no automatic sweep**: `enqueue(None)` (the automatic sync, the scan at start) skips `listed = 1`, because a
+  **A listed card is in no automatic sweep**: `enqueue(None)` (the automatic refresh, the refresh at start) skips `listed = 1`, because a
   thousand pixiv follows read in the background are a thousand requests nobody asked for. **The one exception is a card never read at all** (`last_sync IS NULL`: v0.54): a sweep scans it once (mode `scan`, one page per source, within
   `net.scan_room`'s half of the day), and so does the look that made it (`follows._look` -> `enqueue(asked, auto=True, mode="scan")`, also the cards a
   follow joined to an existing card) -- v0.53's cards sat empty in the Artists view. Never a *refresh* (four pages of each) for hundreds of cards on a login:
@@ -468,7 +468,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Cancel drops the whole queue (`sync.cancel_all`), or a sweep over every card could only be ended by quitting. Anything the user does with the card clears
   it (`_save` on an edit, auto-download on, `enqueue` of that card by name, a merge); a card made by
   hand for an account that is listed takes the listed card over (`server._absorb_listed`). A new place
-  that reads *every* card must say `WHERE listed = 0` (nothing is: Refresh all reads the follow lists and the cards with auto-download only). What was added is remembered by lower-cased
+  that reads *every* card must say `WHERE listed = 0` (nothing is: the sweeps read the cards with auto-download only). What was added is remembered by lower-cased
   profile URL (`followed`): a deleted or merged card does not return. A list read to its end once by
   this login (`follows_read:<key>:<list>` holds the login's `saved` stamp, so another account starts
   over) is read again only up to its first page of known accounts -- the newest follows come first. A
@@ -563,18 +563,25 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   only a patch: what a site can bear is unknown and the account is what gets locked). A snapshot of such a source is shown up to 30 days old
   (`OFFLINE_AGE`; Patreon's thumbnail links expire: 7 days), a source without one shows nothing and its chip says "N accounts not looked at yet";
   the chip is hollow with the tooltip "from the last look ... Open the artist (or its Refresh) to read it". **What asks the sites is an artist opened on its own, its Refresh and the
-  syncs of auto-download cards** (Refresh all no longer scans every card, v0.70), and a finished sync opens the gallery again from the fresh snapshots. An artist opened on its own is read live -- unless its snapshot is fresh
-  (see *Browse opens from snapshots*: twelve hours). The better design for X (its Following timeline as one feed, `HomeLatestTimeline`, mapped to the cards by author) is not built.
-- **A sweep leaves a source alone for twelve hours after it was read** (v0.45, flat since v0.70: `sync._cooling`, `COOL_HOURS`, `sources.looked_at`): the user's rule
-  (2026-11-23) -- an artist rarely posts every few hours, so a source read less than 12 h ago is not read again by a *sweep* (the automatic sync, the scan at start,
-  **Refresh all**'s auto-download cards), on every site, whatever the artist's activity and whatever a backlog (v0.45-v0.69 graded the gap by `sources.latest`:
+  syncs of auto-download cards** (nothing scans every card since v0.70, and there is no Refresh all since v0.85), and a finished sync opens the gallery again from the fresh snapshots. An artist opened on its own is read live -- unless its snapshot is fresh
+  (see *Browse opens from snapshots*: Automatic refresh's hours). The better design for X (its Following timeline as one feed, `HomeLatestTimeline`, mapped to the cards by author) is not built.
+- **A sweep leaves a source alone for Automatic refresh's hours after it was read** (v0.45, flat since v0.70, the hours are the user's choice since v0.85: `sync._cooling`, `db.refresh_hours`, `sources.looked_at`): the user's rule
+  (2026-11-23) -- an artist rarely posts every few hours, so a source read less than that long ago is not read again by a *sweep* (the automatic refresh, the refresh at start),
+  on every site, whatever the artist's activity and whatever a backlog (v0.45-v0.69 graded the gap by `sources.latest`:
   12 / 24 / 72 h on a login site, 1 / 6 / 24 h on the others, the shortest for a backlog -- dropped: one rule the user can say in a sentence; a stopped download
-  is carried on by the next sweep *after* the twelve hours, or at once by Refresh / Download on the card). **Never held back:** a card somebody asked
+  is carried on by the next sweep *after* those hours, or at once by Refresh / Download on the card). **Never held back:** a card somebody asked
   for by name (Refresh or Download on a card: `enqueue([ids])` is not a sweep, `_auto` marks the sweep's cards) and a source never read. **`looked_at` is set only by a
   read that worked** (`look()` without an error, and `snapshots.save`, so Browse's first page counts too): a look that failed, or met a resting site, is
   no reason to wait; `db.init` fills it once from `last_checked` for looks without an error (`looked_at_v1`). A sweep says once, when it is done,
-  "N sources were left alone, read lately (X 120, Pixiv 40, ...)" (`_cooled`) -- "I pressed Refresh all and nothing happened" must be answerable
+  "N sources were left alone, read lately (X 120, Pixiv 40, ...) -- a sweep reads one again after 12 hours" (`_cooled`) -- "nothing happened at the start" must be answerable
   from the log; the per-card Refresh always reads.
+  **One time for everything** (v0.85, Settings > Auto-download > **Automatic refresh**: Off, 3, 6, **12** (the default), 24 or 168 hours; `db.refresh_hours`, `config.REFRESH_CHOICES`, anything else is the default): it is the look gap of a sweep
+  (`_cooling`), the interval of the automatic refresh (`sync._auto_due`, `next_auto`, drawn 0.85-1.2 times the hours so it is no clock; **a `next_auto` that is missing -- a first start, the hours just changed -- is drawn from now, never
+  due at once**, or the refresh at start and the automatic one would both fire) and how long an artist opened on its own is shown from its snapshot (`gallery.fresh_artist`), so "an artist is read when I open it and its last look is older
+  than this, or by its own Refresh" is one sentence. **Off (0) means nothing is read by itself**: no sweep at the start, no automatic one, a source that was read is left alone by every sweep, an opened artist keeps its snapshot for as
+  long as there is one to show (`fresh_artist` is infinite; `SEED_AGE` still drops one that old) -- a source never read is still read, and a card's own Refresh always reads; the follow lists have their own switch and schedule
+  (Manage Accounts). The old pair (`auto_sync`, `auto_hours`) moved over once (`refresh_v1`: a choice made on purpose is kept, the hours as the nearest choice; nothing chosen is the new default of twelve hours).
+  Checked by `.github/checks.py` (`cooling_checks`, `settings_move_checks`, `queue_checks`).
 - **`BUDGETS` count real HTTP requests, and the tally says what they were** (v0.43, `net.note`, `net.usage`, `net.announce`, `_gdl._Watch`): until
   v0.42 X, pixivFanbox and Fantia counted the *files* of a page (~10 per request), so "today's 1500 requests are done" was about 150 real ones -- Sourcerer's
   own unit, not X's limit (`db.init` drops that day's old counts once, `budget_units_v1`). gallery-dl runs with `-v` for these listings
@@ -955,7 +962,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   logged-in card listed NO picture at all while name and avatar (read from the page) were fine -- the user's report; a visitor's 640 px copies have no query and always worked.
   `_media` names the file and makes the small rendition from the address without the query (that rendition is public and unsigned). **The login is not tried against a real account** (no way to here): nothing says how an expired one looks, so there is no `still_logged_in`.
   **A member's signed link runs out while its file waits** (v0.79, `poipiku.resolve` / `renew` / `_link`, `net.RENEWERS`): a sync lists the whole artist (5-7 s a post) BEFORE it downloads the first file, and the gallery
-  opens from snapshots that are hours old (`FRESH_ARTIST`), so the `Expires` of a link had passed and `cdn.poipiku.com` answered with 403 ("refused access") -- a sync that failed every file, a viewer that stayed on the blurry
+  opens from snapshots that are hours old (`gallery.fresh_artist`), so the `Expires` of a link had passed and `cdn.poipiku.com` answered with 403 ("refused access") -- a sync that failed every file, a viewer that stayed on the blurry
   grid picture, a manual download that "did not go through". Two hooks ask the site for the post's links again (`ShowIllustDetailF.jsp`, as gallery-dl's listing, `net.post_read(data=)` inside `net.guess()`): **`resolve`** (the hook
   `sync._fetch` and the gallery already ask) before the request, for a link with under `RENEW` (30 s) left, and **`renew`**, which `net._get` asks when a FILE request of a signed link was refused (403) -- the file is
   asked for once more with the new link (a clock that is off, or a lifetime nobody saw, make the first hook wrong). **The listed link is always the fallback**: when the site cannot give a new one (login ran out, post changed) the
@@ -1009,8 +1016,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   nothing marked complete. A download sets each source it read to what is left of it (failed,
   cut off, rested).
   *Download* walks and downloads as before. With no mode asked for, the card
-  decides: `artists.auto_download` on = a sync (the button, Sync all, Automatic
-  sync) downloads too, off = it only looks. Queue rules (`enqueue`): a full
+  decides: `artists.auto_download` on = a sync (the button, the automatic refresh, the refresh at
+  start) downloads too, off = it only looks. Queue rules (`enqueue`): a full
   download covers whatever waits; a restricted one (Browse's Download all) joins a
   restricted wait and is dropped from a full one -- and **nothing widens a restricted
   download** (a plain sync asked meanwhile changes nothing: it would download the sources the
@@ -1057,7 +1064,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   A streamed run gives each page's new files to the download pool the moment `_scan` has read the page (`emit`, after the site's cap), so the window says *Downloading 12 / 340+* (`cur["scanning"]` while a source is still
   being read; the total grows) from the first page on. **What the end of the classic path does with the whole list is done per page** (`hand_over`): the source is set `complete = 0` at its first files
   (stopped half way, its early stop would skip what was never saved), `net.clean_parts` once per folder, the per-source counts of what is left (`remaining`, `unsettled`, which `_set_pending` and `_held` read). **Not streamed:**
-  a sweep (the automatic sync, the scan at start, Refresh all: capped at `SWEEP_FILES` and held by `_hold_rest`, which needs the whole list) and several sources under `master` (the master's copies must be there first).
+  a sweep (the automatic refresh, the refresh at start: capped at `SWEEP_FILES` and held by `_hold_rest`, which needs the whole list) and several sources under `master` (the master's copies must be there first).
   **Times:** `_timeline` needs the whole listing (the images of one post a few milliseconds apart, an undated post between its dated neighbours, a file saved again at the time it had), so a streamed file is saved with what it carries
   (its post's date, else the time it was saved) and `_stamp_run` puts the run's times on the files when the downloads are done. A run that never gets there (the program closed) leaves those first times; *Put files in upload
   order* sets them right. The listing and the downloads of one site now run at the same time (lanes of their own: pages on the login lane, files on the bulk lane / another host), but they count against one daily budget.
@@ -1144,7 +1151,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the last look" only when there are some, comparing with the *previous snapshot*, never with the library; no snapshot yet, nothing
   is claimed; no "Checking" line and no profile request per card, a card nothing was asked of -- a site rests, its scans had their share -- says nothing and is not stamped `last_sync`; a plain Refresh of a card whose scan waits makes it a look of its own). Comparing a card's
   posts with its library is what costs the time (a card never downloaded reads `REFRESH_PAGES` pages every time, its first page
-  never being in the library): so **Automatic sync and the scan at every start still look at the cards with auto-download only**
+  never being in the library): so **the automatic refresh and the refresh at every start look at the cards with auto-download only**
   (`sync.enqueue(None)`: `WHERE listed = 0 AND auto_download = 1`) -- nothing downloads every artist on one click. **Favorites** (`artists.favorite`, `/api/artists/<id>/favorite`, menu entry and key `F`, a gold star in the list):
   only a mark, it changes nothing about syncing; the order *Favorites* puts them first under a group head, and a merge keeps
   the star. A card that syncs shows a spinning ring in place of its number, a card that WAITS in the queue a still, dashed one (v0.85: every queued card spun, so "why does it spin when one artist downloads?" -- 25
@@ -1159,19 +1166,24 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   A picture already in the library is never fetched again, whichever way. **A GIF plays** (`gallery._gif`, item `gif`): its
   grid picture and viewer picture are the file itself, not the site's still, and no `mid` / small JPEG is made of it;
   Mastodon's "gifv" is a looping video and plays in the viewer.
-- **Every start looks for new posts** (setting `scan_on_start`, default **on** again since v0.70 -- off from v0.49 to v0.69; `sync.scheduler`, 20-60 s after the start, after the login check): the
-  same as Refresh -- cards with auto-download download what they find, listed cards are left out; a source read in the last 12 h is left alone (`_cooling`), so a restart within the day asks no site. Sourcerer's own updates
+- **Refresh at every start** (setting `scan_on_start`, default **on** again since v0.70 -- off from v0.49 to v0.69; "Look for new posts at every start" until v0.85; `sync.scheduler`, 20-60 s after the start, after the login check): the
+  same as Refresh -- cards with auto-download download what they find, listed cards are left out; a source read within Automatic refresh's hours is left alone (`_cooling`), so a restart within the day asks no site; **and every login's
+  follow list is looked at** (`follows.start`'s first look, 90-150 s after the start; with the setting off the first look comes 10-14 h later -- the user's wish, 2026-11-29). With Automatic refresh **off** the start reads no artist but still looks at the follows. Sourcerer's own updates
   are checked at every start too (the dot on the settings button).
   **A sweep takes what is new, and a bounded amount of it** (v0.79, `sync._scan(shallow=)`, `SWEEP_FILES`, `_sync_artist(auto=True)`; the user's choice, 2026-11-28, after a start sat 10+ minutes on one forum artist).
-  (1) A source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source). In a sweep (the scan at start,
-  the automatic sync, Refresh all) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about completeness; its pending count is left alone), the old backlog is fetched by the card's
+  (1) A source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source). In a sweep (the refresh at start,
+  the automatic refresh) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about completeness; its pending count is left alone), the old backlog is fetched by the card's
   own *Download* / Refresh (`auto=False`: the whole history, no limit). **Not while the card has unfinished files** (`pending`: a backlog held below, or files that failed fewer than `GIVE_UP` times): then the sweep walks
   on. **A source with nothing saved has no known post to stop at**, so a sweep still walks a new card to its end. (2) **That was not the stall in the log** (the user's log of 2026-11-28: the attachment browser's page count
   stayed at 24 while attachments went 219 -> 634 and post pages 77 -> 198 in 35 minutes): it was a DOWNLOAD of a backlog of hundreds of files, which holds its site's exclusive lane while the cards behind it wait. So a
   sweep downloads at most `SWEEP_FILES` (200) files of one card, the newest first; the rest is held (`_held`: `failures` rows with count 0, so `pending` is not empty and the next sweep walks on), its sources are not
-  complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic sync -- goes on at once, not after twelve hours).
-  `checks.py` (`sweep_checks`). The automatic sync that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
+  complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic refresh -- goes on at once, not after the hours).
+  `checks.py` (`sweep_checks`). The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead); a site's "half of today's requests" notice is said once a day, kept in the
   setting `scan_told:<site>`, not at every start.
+- **Settings > Auto-download** (v0.85; the pane was *Sync*, with the sync icon -- it has the cloud of the card's auto-download mark now, and *Updates* got the download arrow so the rail shows no icon twice): *Automatic refresh*
+  (a select: Off, 3 hours, 6 hours, **12 hours** -- the default --, Day, Week; `refresh_hours`), *Refresh at every start* (`scan_on_start`) and, on Windows only, *Run in the background when Windows starts* (`autostart`). The activity
+  bar's pill says "Auto-refresh every 12 hours" while it is on. The follow switch is not here any more (Manage Accounts). The "Sync" of the user's words is "Auto-download" and "Automatic sync" is "Automatic refresh" everywhere the page
+  says it: a new text must not bring the old names back.
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow
@@ -1341,11 +1353,10 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   never enforced for a source that was complete already). **A connection that drops is not the file's fault** (`ConnectionError`, `Timeout`, a body cut off --
   `ChunkedEncodingError`): not counted towards `GIVE_UP`, logged once, and `OFFLINE_AFTER` (4) in a row with none coming through in between leave the rest of the sync untried
   ("The connection is down ... waits for the next sync") instead of 48 workers asking for hours. `_stream` compares the bytes with `Content-Length` (no compression): a
-  cut-off picture is an error, never a kept file. A `.part` older than an hour in a card's folder is removed when it downloads (`net.clean_parts`). The automatic sync is
-  `_auto_due` (Settings > Sync on and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
-  not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read lately (`_cooling`: pixiv / Patreon /
-  pixivFanbox / Fantia 6 h, X / forums 12 h at the shortest, longer for a quiet artist; Bluesky / Mastodon / Misskey / boorus 1 h): "Every 6 hours" is the sweep, not a promise
-  to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
+  cut-off picture is an error, never a kept file. A `.part` older than an hour in a card's folder is removed when it downloads (`net.clean_parts`). The automatic refresh is
+  `_auto_due` (Settings > Auto-download not off and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
+  not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read within the hours (`_cooling`): "every 6 hours" is the sweep,
+  not a promise to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
 - **A site that objects rests, all of it** (`net.pause`, saved in the
   setting `paused`): a 429 on a login, a bot check, three refused logins,
   X's ratelimit or lock (gallery-dl `ratelimit: abort`, `_run`). A site is
@@ -1449,8 +1460,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   gallery** -- the pictures would jump; the page offers "N new posts - show", which
   opens the gallery again from the refreshed snapshot. The live page is saved as the
   source's snapshot as soon as it arrives. **A fresh snapshot stands in for the live check** (v0.50, `gallery.FRESH` 5 minutes in All artists, `FRESH_LOGIN` an
-  hour on a cookie login's site there; **an artist opened on its own: `FRESH_ARTIST`, twelve hours on every site** since v0.70 -- the click reads it, then it is left
-  alone, the twin of `sync.COOL_HOURS`; `_Source.seed` sets `fresh` and `checked`, a look of any kind -- a sync, Refresh, an earlier opening -- stamps
+  hour on a cookie login's site there; **an artist opened on its own: `gallery.fresh_artist()`, Automatic refresh's hours (twelve by default) on every site** since v0.70 -- the click reads it, then it is left
+  alone, the twin of `sync._cooling`; `_Source.seed` sets `fresh` and `checked`, a look of any kind -- a sync, Refresh, an earlier opening -- stamps
   `snapshots.Snap.fetched`): opening the same artist again, or a card a sweep just read, asks no site. The live listing starts only when the posts
   of the snapshot are all shown (`_kick`; the prefetch of `more()` skips a fresh source while it has posts left, `not (s.fresh and s.buffer)`), from
   its first page as ever -- what the artist posted meanwhile is counted as new then, a few minutes later than before, and *Refresh* on the artist reads
@@ -1659,8 +1670,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   file was still on disk or not, so after the user deleted a card's folder Download said "Checking 1 source ... Finished" with nothing new and made no
   folder (the user's log, 2026-11-19: `Checking` -> `Finished` in 1-6 s, three times). A card **asked for by name** (`not auto`: Refresh, Download, the
   menu) now counts a file as not saved when its *folder* is gone -- the activity log says "N saved files gone with their folder: fetched again" -- while a
-  file missing from a folder that is still there was culled on purpose and stays known (the schema's old promise), a **sweep** (automatic sync, Refresh all, the
-  scan at start) never fetches again (a folder somebody moved away would cost thousands of requests), and nothing is restored while the library's own
+  file missing from a folder that is still there was culled on purpose and stays known (the schema's old promise), a **sweep** (the automatic refresh, the
+  refresh at start) never fetches again (a folder somebody moved away would cost thousands of requests), and nothing is restored while the library's own
   folder is missing (an unplugged drive is no deleted artist). `_record` points the old row at the new file, or clears its path when the copy was not kept.
   Checked by `.github/checks.py` (`library_checks`).
 - **A file already there is never downloaded again** (`sync._adopt`): the

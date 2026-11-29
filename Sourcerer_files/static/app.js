@@ -250,9 +250,9 @@ function renderActivity() {
   (S.pauses || []).filter(function (p) { return p.until * 1000 > Date.now(); }).forEach(function (p) {
     html += '<span class="pill rest" title="' + esc(p.why) + '">' + icon("clock") + esc(p.name) + " rests until " + esc(restUntil(p.until)) + "</span>";
   });
-  if (S.settings.auto_sync === "1") {
-    html += '<span class="pill" title="Settings › Sync">' + icon("clock") + "Auto-sync every " +
-      esc(hoursText(S.settings.auto_hours)) + "</span>";
+  if (+S.settings.refresh_hours) {
+    html += '<span class="pill" title="Settings › Auto-download › Automatic refresh">' + icon("clock") + "Auto-refresh every " +
+      esc(hoursText(S.settings.refresh_hours)) + "</span>";
   }
   var open = !$("logpanel").classList.contains("hidden"), n = open ? 0 : problems();
   html += '<button id="btn-log" class="mini' + (open ? " open" : "") + '" data-act="log" title="Activity log (Ctrl+L)">' +
@@ -2591,8 +2591,7 @@ function fillSettings() {
   $("set-tilelogo").checked = st.tile_logo !== "0";
   $("set-showdays").checked = st.show_days === "1";
   $("set-browselib").checked = st.browse_library !== "0";
-  $("set-auto").checked = st.auto_sync === "1";
-  $("set-hours").value = st.auto_hours; $("set-hours").disabled = st.auto_sync !== "1";
+  $("set-hours").value = st.refresh_hours;
   fillSpeed();
   $$("[data-set]").forEach(function (b) { b.classList.toggle("selected", st[b.dataset.set] === b.dataset.value && !(b.dataset.set === "speed" && S.speed.tuned)); });
   $("set-prefix").value = st.name_prefix; $("set-suffix").value = st.name_suffix;
@@ -2666,8 +2665,7 @@ $("set-showdays").addEventListener("change", function () { saveSetting({ show_da
 $("set-browselib").addEventListener("change", function () { saveSetting({ browse_library: this.checked ? "1" : "0" }); });
 $("set-scanstart").addEventListener("change", function () { saveSetting({ scan_on_start: this.checked ? "1" : "0" }); });
 $("set-follows").addEventListener("change", function () { saveSetting({ import_follows: this.checked ? "1" : "0" }); });
-$("set-auto").addEventListener("change", function () { saveSetting({ auto_sync: this.checked ? "1" : "0" }); });
-$("set-hours").addEventListener("change", function () { saveSetting({ auto_hours: this.value }); });
+$("set-hours").addEventListener("change", function () { saveSetting({ refresh_hours: this.value }); });
 $("btn-settings").addEventListener("click", function () { openSettings(S.update && S.update.available ? "updates" : null); });
 // ---- log files ----------------------------------------------------------------
 var LG = { files: [], name: "", problems: false, timer: 0 };

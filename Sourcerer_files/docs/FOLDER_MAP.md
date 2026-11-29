@@ -39,8 +39,8 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │   │   ├─ xenforo.py         XenForo forums (media gallery or attachment browser, albums, threads)
     │   │   ├─ booru.py           boorus: Danbooru / e621, Gelbooru 0.2, Moebooru; API keys
     │   │   └─ _gdl.py            gallery-dl as a separate process: lists, never downloads
-    │   ├─ sync.py                sync queue, scan then download, dedupe, folders,
-    │   │                           automatic sync, link checks, profile pictures
+    │   ├─ sync.py                sync queue, scan then download, dedupe, folders and file names,
+    │   │                           automatic refresh, link checks, profile pictures
     │   ├─ gallery.py             the gallery: all sources of a card in one stream,
     │   │                           straight from the sites, pictures in memory only
     │   ├─ follows.py             the accounts a login follows become listed cards (Bluesky,
