@@ -1672,9 +1672,14 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **A pasted link is normalised before it is stored.** `sources.normalize`
   turns any page of a profile (`/media`, a post) into the profile; dedupe
   happens after that. `remote_key` is untouched by it.
-- **File names are the site's own** (`Media.filename`, else the server's
-  Content-Disposition); Settings may put the date in front. Collisions get
-  `_2`, `_3`.
+- **File names are the site's own, or a number, with the artist or the date around them** (v0.85; `sync.naming`, `_final_path`, `_decorate`; Settings > Library: *Original name | Numbering*,
+  then **Prefix** and **Suffix**, each *Nothing | Artist | Date*; pieces joined with underscores; **the default is `Artist_<original name>`** -- the user, 2026-11-29). The original is `Media.filename`, else the server's
+  Content-Disposition; the date is the day the post was made (`Media.posted`; a post with none leaves it out, no stray underscore); the artist is the card's name, made safe and cut at `ARTIST_CHARS` (40) so the file's own name is what
+  tells two files apart, and the whole stem at `MAX_STEM`. **A number is the artist's next** (`artists.name_counter`, read under the save lock so concurrent downloads never share one; `0001`, grows past four digits), counted on from the last one
+  given and past any that is taken on disk, and **only a file that is kept takes one** (a duplicate that is not kept leaves it; a deleted file's number is not used again). Collisions of original names get `_2`, `_3`. **Only new files are named so**
+  (as the folder layout). **Adoption** (`_local_names`, `_adopt`): a file already in the folder is taken over under the plain name, with the date in front (v0.84's names) and with today's prefix / suffix (the date as `????-??-??`) --
+  never a numbered one: a number says nothing of the file. The old choice moved over once (`names_v1`: `filenames = dated` is the date as the prefix, an `original` that was chosen on purpose is no prefix, nothing chosen is the new default).
+  Checked by `.github/checks.py` (`naming_checks`, `settings_move_checks`).
 - **A card's folder is `artists.folder`, or `<library>/<name>` when empty.**
   Always go through `sync.artist_folder(row)`, never build the path by hand.
 

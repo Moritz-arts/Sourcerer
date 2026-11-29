@@ -67,10 +67,16 @@ DEFAULT_LIBRARY = (pathlib.Path.home() / "Pictures" / "Sourcerer") if _HOME_DATA
 # User-Agent not starting with Mozilla/5.0 -- pixiv's Cloudflare did, for logged-in requests.
 USER_AGENT = "Mozilla/5.0 (compatible; Sourcerer/%s; +https://github.com/%s)" % (VERSION, REPO)
 
+# The hours Automatic refresh can be set to (Settings > Auto-download); 0 is off.
+REFRESH_CHOICES = (0, 3, 6, 12, 24, 168)
+
 # Every setting and what it is until somebody changes it. Stored as text.
 DEFAULTS = {
     "library": "",              # empty: DEFAULT_LIBRARY
-    "filenames": "original",    # 'original' or 'dated' (<date>_<original>)
+    # File names (sync._final_path): <prefix>_<name>_<suffix>, only the pieces that are there. The name is the site's own ('original') or the artist's next number ('number').
+    "name_base": "original",    # 'original' or 'number'
+    "name_prefix": "artist",    # 'none', 'artist' or 'date' (the day the post was made)
+    "name_suffix": "none",      # the same three
     "card_size": "230",         # px, the smallest width a card may have
     "theme": "system",          # 'system', 'light', 'dark'
     "grid_quality": "fast",     # 'fast': the sites' small pictures in the grid (a wide tile is sharpened); 'best': the largest rendition below the original, always

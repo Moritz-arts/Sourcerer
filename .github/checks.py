@@ -20,9 +20,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * a sync that was stopped (the connection dropped, Cancel, a crash) is carried on: what was saved stays, the source is walked again, a dropped connection is not counted against
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
-* Refresh all also looks at the accounts every login follows (server.py: start_sync -> follows.look_async), one card's Refresh and a download do not;
-* a sweep leaves a source read less than 12 hours ago alone, on every site, a card asked for by name never (sync.py: _cooling), the scan at start is on by default,
-  and an artist opened on its own is shown from a snapshot of the last twelve hours (gallery.py: FRESH_ARTIST);
+* file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
 * gallery.picture for a site with no resolver (the booru-like case the forum fix must not change).
 * a forum's videos, animated WebPs and crops (xenforo._media, net.fetch_picture / sniff, gallery.picture, server.py): the type comes from the extension and
   from the file's first bytes when the server says only octet-stream, a clip is held to a larger limit than a picture and kept apart in memory, a video with
@@ -703,7 +701,7 @@ def library_gallery_checks():
         check(ordered(items) and keys[:3] == ["k0", "k1", "k2"] and keys[-1] == "k%d" % (N - 1), "... newest first, snapshot and library in one run", keys[:5] + keys[-2:])
         check(all(i["saved"] and i["thumb"].startswith("/api/thumb/") and i["large"].startswith("/api/gallery/file/") for i in items), "... every post shows its own file", items[PAGE_N + 1])
         old_item = items[N - 1]
-        check(old_item["fname"] == "f%03d.jpg" % (N - 1) and old_item["post"] == "https://fakelib.test/p/%d" % (N - 1) and old_item["posted"] and not old_item["info"] and old_item["w"] == 64,
+        check(old_item["fname"] == "Artist L_f%03d.jpg" % (N - 1) and old_item["post"] == "https://fakelib.test/p/%d" % (N - 1) and old_item["posted"] and not old_item["info"] and old_item["w"] == 64,
               "a post from the library keeps its file's name, its post and its date, and asks the site for no information", old_item)
         check(g.state()[0]["library"] is True, "the source says its older posts come from the library", g.state())
 
@@ -2622,6 +2620,148 @@ def refresh_checks():
     check(everyone == (200, ["follows", "enqueue"]), "Refresh all also looks at the accounts every login follows", everyone)
     check(one == (200, ["enqueue"]) and arranged == (200, ["enqueue"]), "one card's Refresh reads that card and its sources only", (one, arranged))
     check(download == (200, ["enqueue"]), "a download of the cards that download reads no follow list", download)
+    check(pressed == (200, [("follows", True)]), "Refresh follows asks every login for the accounts it follows (and says so when it leaves one alone)", pressed)
+    check(refused.status_code == 400 and not refused_calls, "... and is refused while \"Add the accounts I follow\" is off", (refused.status_code, refused_calls))
+    # the log says which list was left alone for its minimum between two looks, when somebody asked
+    said, event = [], sync.event
+    sync.event = lambda kind, text, *a, **k: said.append(text)
+    real_keys, real_site, real_paused, real_one = follows.keys, follows._site, net.paused, follows._look_one
+    real_after = follows.combine, follows.rename_listed
+    try:
+        follows.combine = follows.rename_listed = lambda *a: 0
+        follows.keys = lambda: ["x"]
+        follows._site = lambda key: types.SimpleNamespace(FOLLOWS_HOURS=23, LABEL="X")
+        net.paused = lambda url: False
+        follows._look_one = lambda key: None
+        db.set_setting("import_follows", "1")
+        db.set_setting("follows_seen:x", "1")
+        db.set_setting("follows_at:x", str(time.time() - 3 * 3600))
+        follows.look(asked=True)
+        told = list(said)
+        said.clear()
+        follows.look()
+        quiet = list(said)
+    finally:
+        sync.event, follows.keys, follows._site, net.paused, follows._look_one = event, real_keys, real_site, real_paused, real_one
+        follows.combine, follows.rename_listed = real_after
+        db.set_setting("import_follows", follows_was)
+    check(len(told) == 1 and "X" in told[0] and "3 hours ago" in told[0] and "every 23 hours" in told[0], "a list read lately says so when Refresh follows was pressed", told)
+    check(not quiet, "... and the schedule's own look says nothing about it", quiet)
+
+
+# ---- file names: the name, the artist or the date in front of it or behind it ------------------------------------------------------------------
+
+def naming_checks():
+    """2026-11-29: File names became a name -- the site's own, or a number -- with the artist or the date in front of it or behind it, joined with underscores; the artist in
+    front is the default. A number is the artist's next, counted on from the last one given and past any that is taken, and only a file that is kept takes one."""
+    import collections
+    from sourcerer import config, sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-names-"))
+    keys = ("name_base", "name_prefix", "name_suffix")
+    was = {k: db.get_setting(k) for k in keys}
+    artist = {"id": 91, "name": "Artist N"}
+
+    def media(filename="abcdefgh1234.jpg", posted="2025-03-14T10:00:00Z"):
+        return Media(remote_key="n-" + filename, url="http://x/" + filename, post_url="", filename=filename, name="n", posted=posted)
+
+    def named(base, prefix, suffix, m=None, count=0, who=artist, folder=root, ext=".jpg"):
+        for k, v in zip(keys, (base, prefix, suffix)):
+            db.set_setting(k, v)
+        m = m or media()
+        path, number = sync._final_path(folder, m, ext, None, m.posted, who, sync.naming(), count)
+        return path.name, number
+    try:
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key IN ('name_base', 'name_prefix', 'name_suffix')")
+        check(sync.naming() == {"base": "original", "prefix": "artist", "suffix": ""}, "by default a file is named <artist>_<its own name>", sync.naming())
+        check((config.DEFAULTS["name_base"], config.DEFAULTS["name_prefix"], config.DEFAULTS["name_suffix"]) == ("original", "artist", "none"), "the defaults say the same")
+        for want, args in (("Artist N_abcdefgh1234.jpg", ("original", "artist", "none")), ("abcdefgh1234.jpg", ("original", "none", "none")),
+                           ("2025-03-14_abcdefgh1234.jpg", ("original", "date", "none")), ("abcdefgh1234_2025-03-14.jpg", ("original", "none", "date")),
+                           ("Artist N_abcdefgh1234_2025-03-14.jpg", ("original", "artist", "date")), ("2025-03-14_abcdefgh1234_Artist N.jpg", ("original", "date", "artist")),
+                           ("Artist N_0001.jpg", ("number", "artist", "none")), ("0001.jpg", ("number", "none", "none")),
+                           ("2025-03-14_0001_Artist N.jpg", ("number", "date", "artist"))):
+            got = named(*args)
+            check(got[0] == want and bool(got[1]) == (args[0] == "number"), "%s / %s in front / %s behind: %s" % (args + (want,)), got)
+        check(named("number", "none", "none", count=41) == ("0042.jpg", 42), "a number goes on from the last one given")
+        check(named("original", "date", "none", media(posted=""))[0] == "abcdefgh1234.jpg" and named("original", "none", "date", media(posted=""))[0] == "abcdefgh1234.jpg",
+              "a post that has no date leaves the date out, with no stray underscore")
+        check(named("original", "artist", "none", who={"id": 1, "name": "A/B:C"})[0] == "A_B_C_abcdefgh1234.jpg", "an artist's name that a file system refuses is made safe")
+        long_name = named("original", "artist", "none", who={"id": 1, "name": "N" * 100})[0]
+        check(long_name == "N" * sync.ARTIST_CHARS + "_abcdefgh1234.jpg", "a long artist name takes no more than %d characters: the file's own name is what tells two files apart" % sync.ARTIST_CHARS, long_name)
+        check(named("original", "artist", "none", media("abcdefgh"), ext=".png")[0] == "Artist N_abcdefgh.png", "a name without an extension gets the one the content says")
+        taken = root / "taken"
+        taken.mkdir()
+        (taken / "Artist N_0001.jpg").write_bytes(b"x")
+        (taken / "Artist N_0002.jpg").write_bytes(b"x")
+        (taken / "Artist N_abcdefgh1234.jpg").write_bytes(b"x")
+        check(named("number", "artist", "none", folder=taken) == ("Artist N_0003.jpg", 3), "a number that is taken is passed over", named("number", "artist", "none", folder=taken))
+        check(named("original", "artist", "none", folder=taken)[0] == "Artist N_abcdefgh1234_2.jpg", "a name that is taken gets _2 as before")
+
+        # end to end: what a download does with the names and the counter
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = 91")
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (91, 'Artist N', ?, 'together', 'best', 1, 0)", (str(root / "lib"),))
+            con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (91, 91, 'namesite', 'https://names.test/a', 0)")
+        (root / "lib").mkdir()
+        site = types.SimpleNamespace(KIND="namesite", LABEL="Namesite")
+        src = {"id": 91, "artist_id": 91, "url": "https://names.test/a"}
+        row = lambda: dict(db.connect().execute("SELECT * FROM artists WHERE id = 91").fetchone())
+        pictures = {}
+
+        def save(n, filename=None, same=None):
+            data = pictures.setdefault(same if same is not None else n, jpeg(((n * 37) % 256, (n * 91) % 256, (n * 53) % 256), (64 + n, 48)))
+
+            def fetch(folder, count):
+                part = folder / (".%d.part" % n)
+                folder.mkdir(parents=True, exist_ok=True)
+                part.write_bytes(data)
+                return part, hashlib.sha256(data).hexdigest(), ".jpg", None
+            m = Media(remote_key="end-%d" % n, url="http://x/%d" % n, post_url="", filename=filename or "pic%d_abcdefgh.jpg" % n, name="n", posted="2025-03-14T10:00:00Z", fetch=fetch)
+            ok = sync._fetch(row(), src, site, m, collections.defaultdict(int))
+            return ok
+
+        db.set_setting("name_base", "number"); db.set_setting("name_prefix", "artist"); db.set_setting("name_suffix", "none")
+        save(1), save(2)
+        names = sorted(f.name for f in (root / "lib").glob("*.jpg"))
+        check(names == ["Artist N_0001.jpg", "Artist N_0002.jpg"] and row()["name_counter"] == 2, "numbered names: the first files are 0001 and 0002, the counter is 2", (names, row()["name_counter"]))
+        save(3, same=1)                                                   # the same picture again: a duplicate is not kept
+        check(len(list((root / "lib").glob("*.jpg"))) == 2 and row()["name_counter"] == 2, "a duplicate that is not kept takes no number", row()["name_counter"])
+        (root / "lib" / "Artist N_0002.jpg").unlink()
+        save(4)
+        names = sorted(f.name for f in (root / "lib").glob("*.jpg"))
+        check(names == ["Artist N_0001.jpg", "Artist N_0003.jpg"] and row()["name_counter"] == 3, "a file that was deleted leaves its number unused: the count goes on", (names, row()["name_counter"]))
+        db.set_setting("name_base", "original")
+        save(5, "zzzzzzzz5555.jpg")
+        check((root / "lib" / "Artist N_zzzzzzzz5555.jpg").is_file() and row()["name_counter"] == 3, "back to the site's own names: <artist>_<name>, the counter stays", sorted(f.name for f in (root / "lib").glob("*.jpg")))
+
+        # a file that is there already is taken over, under the plain name, with the date in front (what v0.84 made) and with today's prefix
+        def adoptable(existing, filename, setting=("original", "artist", "none")):
+            for k, v in zip(keys, setting):
+                db.set_setting(k, v)
+            (root / "lib" / existing).write_bytes(jpeg((9, 9, 9), (50, 40)))
+            asked = []
+            m = Media(remote_key="adopt-" + existing, url="http://x/a", post_url="", posted="", filename=filename, name="n", fetch=lambda folder, count: asked.append(1) or (_ for _ in ()).throw(RuntimeError("downloaded")))
+            cur = collections.defaultdict(int)
+            return sync._fetch(row(), src, site, m, cur) is True and not asked and cur["existing"] == 1
+        check(adoptable("Artist N_yyyyyyyy1111.jpg", "yyyyyyyy1111.jpg"), "a file named <artist>_<name> is adopted, not downloaded again")
+        check(adoptable("yyyyyyyy2222.jpg", "yyyyyyyy2222.jpg"), "... a file under the plain name too")
+        check(adoptable("2024-05-05_yyyyyyyy3333.jpg", "yyyyyyyy3333.jpg"), "... and one with the date in front (v0.84's names)")
+        check(adoptable("yyyyyyyy4444_Artist N.jpg", "yyyyyyyy4444.jpg", ("original", "none", "artist")), "... the artist behind it, when the names say so")
+        check(adoptable("2023-02-02_yyyyyyyy5555_Artist N.jpg", "yyyyyyyy5555.jpg", ("original", "date", "artist")), "... the date in front and the artist behind")
+
+        # the page's settings
+        client = server.app.test_client()
+        ok = [client.put("/api/settings", json={k: v}).status_code for k, v in (("name_base", "number"), ("name_prefix", "date"), ("name_suffix", "artist"))]
+        got = client.get("/api/settings").get_json()["settings"]
+        check(ok == [200, 200, 200] and (got["name_base"], got["name_prefix"], got["name_suffix"]) == ("number", "date", "artist") and "filenames" not in got, "Settings > Library saves the three choices", (ok, got))
+        check(client.put("/api/settings", json={"name_prefix": "everything"}).status_code == 400 and client.put("/api/settings", json={"name_base": "date"}).status_code == 400
+              and client.put("/api/settings", json={"filenames": "dated"}).status_code == 400, "a piece that is none of the three, and the old key, are refused")
+    finally:
+        for k, v in was.items():
+            db.set_setting(k, v)
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = 91")
+        shutil.rmtree(root, ignore_errors=True)
 
 
 def cooling_checks():
@@ -2640,7 +2780,7 @@ def cooling_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

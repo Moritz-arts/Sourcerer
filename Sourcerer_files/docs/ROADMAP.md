@@ -44,8 +44,8 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
   and an artist is read when it is opened (then left alone for 12 h), and by its own Refresh.
 - **Followed accounts become cards** (only *listed*, in no sweep until you touch them). The same artist on several sites is combined
   by evidence — what profiles name, then the account name, then the display name — and every suggestion says why; "Not the same" is kept.
-- **Originals, under the site's own file names.** The same picture from two sites is found by a difference hash; each artist
-  chooses keep all, best quality or master source. A file already there is never downloaded again.
+- **Originals, under file names you choose.** The site's own name or a number, with the artist or the date in front of it or behind it (`Artist_name` by default).
+  The same picture from two sites is found by a difference hash; each artist chooses keep all, best quality or master source. A file already there is never downloaded again.
 - **No warning boxes.** An action is undone by a way back (backups, login files), not by a question.
 - **Updates:** the Python version swaps its own folder (user data and `venv` carried over, old version restored on failure);
   an installed Windows copy updates through its installer; other standalone copies are replaced by hand.

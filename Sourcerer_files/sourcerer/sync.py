@@ -158,22 +158,55 @@ def target_folder(artist, label):
     return base / safe_name(label) if artist["layout"] == "per_source" else base
 
 
-def _final_path(folder, media, ext, server_name, posted):
-    """The file's own name where the site has one; <date>_ in front if Settings say so."""
+MAX_STEM = 160               # characters of a file's name before its extension (a path is at most 260 on Windows, and the folders come first)
+ARTIST_CHARS = 40            # ... of which the artist's name may take this many: the file's own name is what tells two files apart
+
+
+def naming():
+    """Settings > Library > File names: {"base": "original" | "number", "prefix": "" | "artist" | "date", "suffix": the same}."""
+    st = db.settings()
+    pick = lambda key: st[key] if st[key] in ("artist", "date") else ""
+    return {"base": "number" if st["name_base"] == "number" else "original", "prefix": pick("name_prefix"), "suffix": pick("name_suffix")}
+
+
+def _piece(kind, artist, posted):
+    """What a name's prefix or suffix says: the artist, or the day the post was made (nothing where the site gives none)."""
+    if kind == "artist" and artist is not None:
+        return safe_name(artist["name"])[:ARTIST_CHARS].rstrip(" .")
+    if kind == "date" and posted:
+        return posted[:10]
+    return ""
+
+
+def _decorate(scheme, base, artist, posted):
+    """<prefix>_<base>_<suffix>, only the pieces that are there."""
+    parts = [_piece(scheme["prefix"], artist, posted), base, _piece(scheme["suffix"], artist, posted)]
+    return "_".join(p for p in parts if p)[:MAX_STEM]
+
+
+def _final_path(folder, media, ext, server_name, posted, artist=None, scheme=None, count=0):
+    """Where a file goes: (path, number). Its name is the site's own where the site has one, or -- with numbered names -- the
+    artist's next number (count + 1, on from the last one given, past any that is taken); the artist and the date stand in
+    front of it or behind it as Settings say. The number is 0 for a name that is the site's own; the caller keeps the count."""
+    scheme = scheme or naming()
     name = safe_name(server_name or media.filename or media.name)
     stem, own = os.path.splitext(name)
     # Keep an extension the name already has; add the one the content says.
     # Up to 12 characters: artists attach .swatches, .procreate, .brushset files.
     if not own or len(own) > 12 or not re.fullmatch(r"\.[A-Za-z0-9]+", own):
         stem, own = name, ext
-    if db.get_setting("filenames") == "dated" and posted:
-        stem = "%s_%s" % (posted[:10], stem)
+    if scheme["base"] == "number":
+        number = count + 1
+        while (folder / (_decorate(scheme, "%04d" % number, artist, posted) + own)).exists():
+            number += 1
+        return folder / (_decorate(scheme, "%04d" % number, artist, posted) + own), number
+    stem = _decorate(scheme, stem, artist, posted)
     path = folder / (stem + own)
     n = 2
     while path.exists():
         path = folder / ("%s_%d%s" % (stem, n, own))
         n += 1
-    return path
+    return path, 0
 
 
 # ---- queue ------------------------------------------------------------------
@@ -1454,14 +1487,22 @@ def _fetch(artist, src, site, media, cur, when=None):
         cur["dropped"] = 0                         # (a file came through: the connection is there)
     size = part.stat().st_size
     phash, width, height = imaging.info(part)
+    scheme = naming()
     with _save:
-        path = _final_path(folder, media, ext, server_name, media.posted)
+        count = 0
+        if scheme["base"] == "number":                             # (read under the lock: the card's row of this run is as old as the run)
+            with db.connect() as con:
+                row = con.execute("SELECT name_counter FROM artists WHERE id = ?", (artist["id"],)).fetchone()
+            count = row[0] if row else 0
+        path, number = _final_path(folder, media, ext, server_name, media.posted, artist, scheme, count)
         with _lock:
             cur.update(file=path.name, size=size)
         keep, replaces = _decide(artist, src, sha, phash, width, height, size)
         with db.connect() as con:
             if keep:
                 os.replace(part, path)
+                if number:                                         # a number is used only by a file that is kept
+                    con.execute("UPDATE artists SET name_counter = ? WHERE id = ?", (number, artist["id"]))
                 stamped = _stamp(path, when if when is not None else media.posted)
                 for old in replaces:
                     _remove(old["path"])
@@ -1494,9 +1535,10 @@ def _record(con, artist, src, media, sha, path, phash, width, height, size, stam
             con.execute("UPDATE files SET path = NULL WHERE id = ?", (old["id"],))
 
 
-def _local_names(media):
-    """Glob patterns a copy of this file already in the folder would match: its
-    own name, also with the date in front (Settings > File names)."""
+def _local_names(media, artist=None):
+    """Glob patterns a copy of this file already in the folder would match: its own name, also with the date in front (what
+    v0.84 and older made of Settings > File names) and with the prefix and suffix the names have now. A numbered name says
+    nothing of the file: only a file under the site's own name is told by its name."""
     if media.local:
         stems = media.local
     elif media.filename:
@@ -1508,14 +1550,25 @@ def _local_names(media):
         stems = [glob.escape(stem) + ".*"]
     else:
         return []
-    return stems + ["????-??-??_" + s for s in stems]
+    found = stems + ["????-??-??_" + s for s in stems]
+    scheme = naming()
+    if artist is not None and scheme["base"] == "original" and (scheme["prefix"] or scheme["suffix"]):
+        # (a date stands as ????-??-??: the post's day is not known to a name found on the disk)
+        piece = {"artist": glob.escape(_piece("artist", artist, "")), "date": "????-??-??"}
+        before = piece.get(scheme["prefix"]) + "_" if scheme["prefix"] else ""
+        after = "_" + piece.get(scheme["suffix"]) if scheme["suffix"] else ""
+        for s in stems:
+            body, dot, ext = s.rpartition(".")
+            if dot and (before or after):
+                found.append(before + body + after + "." + ext)
+    return found
 
 
 def _adopt(artist, src, media, folder, cur):
     """A file that is already there is taken over, not downloaded again: from
     the archive of a deleted card, or under its own name in the card's folder
     (a card made again, a collection that was there before Sourcerer)."""
-    patterns = _local_names(media)
+    patterns = _local_names(media, artist)
     with db.connect() as con:                                 # the looking is outside the save lock: every download waits for it
         known = con.execute("SELECT * FROM archive WHERE remote_key = ?", (media.remote_key,)).fetchone()
         if not (known and known["path"] and os.path.isfile(known["path"])):
