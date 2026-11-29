@@ -2344,7 +2344,7 @@ def stream_checks():
         folder.mkdir()
         tag = url.rsplit("/", 1)[1]
         for u in (url,) + tuple(extra):
-            plan[u] = {"dated": dated, "gate": gate, "fail": fail, "reached": threading.Event(), "go": threading.Event()}
+            plan[u] = {"dated": dated, "gate": gate and u == url, "fail": fail, "reached": threading.Event(), "go": threading.Event()}
         with db.connect() as con:
             con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', ?, 1, 0)", (aid, "Stream %d" % aid, str(folder), dedupe))
             for u in (url,) + tuple(extra):
@@ -2448,6 +2448,7 @@ def stream_checks():
         check(cur.get("phase") == "scan" and saved(66) == 0, "with a master source among several, the listing still comes first", (cur.get("phase"), saved(66)))
         plan["https://stream.test/f"]["go"].set()
         t.join(30)
+        check(not t.is_alive() and saved(66) == 30, "... and finishes: the master's copies are kept, the other source's identical ones are not, and nothing is left running behind the test", (t.is_alive(), saved(66)))
     finally:
         sources.SITES.remove(fake)
         with db.connect() as con:
