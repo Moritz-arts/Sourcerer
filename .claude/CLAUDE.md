@@ -712,7 +712,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   not logged in. The dialog **opens with the add row already open** (`openAccounts`, type empty),
   Cancel turns it back into the button. A forum may answer the embedded login window with a bare
   nginx 403 (the log says where the window was: `login window at <host><path>`): XenForo rows
-  offer *Import…* (cookies.txt of a normal browser) in the app window too. Settings has no Accounts pane. The toolbar button shows
+  offer *Import…* (cookies.txt of a normal browser) in the app window too. **Every Log out button is a pastel red** (`button.logout`, the same in both themes: it must not be mistaken for Check).
+  **Below the rows: *Add the accounts I follow* (`import_follows`, `#set-follows`) and *Refresh follows* (`#btn-follows`, disabled while the switch is off)** -- they were Settings > Sync's (v0.85, the user's wish: "that goes into
+  Manage Accounts"). Settings has no Accounts pane. The toolbar button shows
   `S.logins` (the ones that ran out) as a red count.
 - **The card dialog lists a site only when a login of it is saved**
   (`fields[].logged_in` in `/api/state`, an expired one counts) -- plus

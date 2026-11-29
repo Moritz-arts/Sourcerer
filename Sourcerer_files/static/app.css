@@ -84,6 +84,10 @@ button.flat { border-color: transparent; }
 button.mini { font-size: 12px; padding: 3px 8px; }
 button.danger { color: var(--text-danger); }
 button.mini.danger:hover:not(:disabled) { background: var(--bg-danger); }
+/* Log out: a pastel red in both themes, so the way out of a login is easy to tell from Check. */
+button.logout { background: #f4b9b9; color: #5c1717; border-color: #e89a9a; }
+button.logout:hover:not(:disabled) { background: #f8c9c9; }
+button.logout:active:not(:disabled) { background: #eea7a7; }
 
 input[type=text], input[type=password], input:not([type]), select {
   font: inherit; font-size: 13px; height: 30px; padding: 4px 10px; width: 100%;
