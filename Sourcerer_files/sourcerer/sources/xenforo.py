@@ -822,6 +822,9 @@ def _uses_media_gallery(url):
             _gallery_route[host] = True
         except requests.HTTPError as e:
             _gallery_route[host] = _status(e) != 404
+        # said once per forum and run: which of the two ways a forum's members are read ("it only fetched 20, the attachment browser has 200" -- a forum with a gallery is
+        # read through the gallery alone, and its members' attachments are not listed)
+        log.info("%s: %s", host, "members are read from its Media Gallery" if _gallery_route[host] else "no Media Gallery: members are read from their attachment browser")
     return _gallery_route[host]
 
 
@@ -971,11 +974,11 @@ def pages(url):
             # The status, not the digits: a thread id may contain 409.
             status = re.search(r"'(\d{3}) ", str(e))
             status = status.group(1) if status else ""
+            if status in ("502", "504"):
+                net.gateway(url, int(status))      # nothing behind the forum's gateway: the second answer in a row and it rests (SlowDown), for every reader of it
             if status == "429" or (e.slow and status != "409"):
                 net.pause(url, random.uniform(1, 3) * 3600, "it asked Sourcerer to slow down")
                 raise net.SlowDown("%s asked Sourcerer to slow down; it rests for a while" % host) from e
-            if status in ("502", "504"):
-                net.gateway(url, int(status))      # nothing behind the forum's gateway: the second answer in a row and it rests (SlowDown), for every reader of it
             if e.slow or status == "409":
                 net.pause(url, 6 * 3600, "it let only a browser through")
                 raise net.SlowDown("%s let only a browser through: log in to it under Manage "
