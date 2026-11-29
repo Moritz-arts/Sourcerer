@@ -1198,7 +1198,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   button's. Plain ctypes on libraries of their own (`WinDLL`, never `windll.user32`: see *Never set `argtypes`*), the message loop in a thread of its own with a hidden top-level window (a message-only window would not get the broadcast
   `TaskbarCreated`, which puts the icon back when Explorer restarts or was not ready at the login). **The icon must be deleted before the process ends** (`tray.stop()` in `_shutdown` and in `desktop.main`'s `finally`: `os._exit` leaves
   Windows a ghost in the area until the pointer passes over it). Best effort: no icon is a log line ("tray icon: ..."), never a failed start. Checked by `.github/checks.py` (`tray_checks`: made-up libraries that record the calls, the window
-  procedure fed by hand) -- **never seen on a real Windows desktop** (no Windows here): if there is no icon, `sourcerer.log` says why; the Win32 prototypes are the first suspect (a struct size, a handle as an int).
+  procedure fed by hand) and `.github/exe/smoke.py` (the Windows runner's `--background` start must log its result without an error; it logs `tray icon: in the notification area`, so the Win32 prototypes and `NIM_ADD` work on a real
+  Windows -- a taskbar that refuses the icon would be a line, not a failure). **Nobody has looked at the notification area itself** (the click, the menu, `TaskbarCreated`, the icon's removal when the process ends): if one of them does
+  nothing, `sourcerer.log` and the window procedure (`_Tray._wndproc`) are where to look.
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow
