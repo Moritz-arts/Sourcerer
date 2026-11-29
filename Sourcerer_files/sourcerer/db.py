@@ -138,6 +138,7 @@ COLUMNS = {
         # reads it without clearing this.
         "listed": "INTEGER NOT NULL DEFAULT 0",
         "favorite": "INTEGER NOT NULL DEFAULT 0",   # 1: starred by the user (the list can put these first)
+        "name_counter": "INTEGER NOT NULL DEFAULT 0",   # the last number a file of this artist was given when the names are numbered (sync._final_path)
     },
     "snapshots": {"tail": "TEXT"},
     "sources": {
@@ -261,6 +262,14 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'unfriendly_v2'").fetchone():
             _rename_json(con, "unfriendly", {}, drop=lambda v: True)
             con.execute("INSERT INTO settings (key, value) VALUES ('unfriendly_v2', '1')")
+        # v0.85: File names became a name (original / number) with a prefix and a suffix; the old choice 'dated' is the date as the prefix, an 'original' that was
+        # chosen on purpose is no prefix (nothing chosen: the new default, the artist in front).
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'names_v1'").fetchone():
+            old = con.execute("SELECT value FROM settings WHERE key = 'filenames'").fetchone()
+            if old:
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('name_prefix', ?)", ("date" if old[0] == "dated" else "none",))
+                con.execute("DELETE FROM settings WHERE key = 'filenames'")
+            con.execute("INSERT INTO settings (key, value) VALUES ('names_v1', '1')")
     _move_fanbox_login()
 
 

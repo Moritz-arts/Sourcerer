@@ -2595,8 +2595,16 @@ function fillSettings() {
   $("set-hours").value = st.auto_hours; $("set-hours").disabled = st.auto_sync !== "1";
   fillSpeed();
   $$("[data-set]").forEach(function (b) { b.classList.toggle("selected", st[b.dataset.set] === b.dataset.value && !(b.dataset.set === "speed" && S.speed.tuned)); });
-  $("filename-example").textContent = "For example: " + (st.filenames === "dated" ? "2025-03-14_" : "") +
-    "a6f1c09b2e7d4f31.png" + " — the name the file has on the site, wherever it has one.";
+  $("set-prefix").value = st.name_prefix; $("set-suffix").value = st.name_suffix;
+  $("filename-example").textContent = nameExample(st);
+}
+
+// What a file's name will look like (sync._final_path): <prefix>_<name>_<suffix>, joined with underscores; only the pieces that are there.
+function nameExample(st) {
+  var piece = { artist: "ArtistName", date: "2025-03-14" }, numbered = st.name_base === "number";
+  var name = [piece[st.name_prefix], numbered ? "0001" : "a6f1c09b2e7d4f31", piece[st.name_suffix]].filter(Boolean).join("_") + ".png";
+  return "For example: " + name + " — " + (numbered ? "the artist's files are counted up as they are saved." : "the name the file has on the site, wherever it has one.") +
+    " The date is the day the post was made. A change applies to new files.";
 }
 
 function openSettings(pane) {
@@ -2651,6 +2659,8 @@ $("btn-browse").addEventListener("click", function () {
     if (d.path) return saveSetting({ library: d.path }).then(load);
   }).catch(fail);
 });
+$("set-prefix").addEventListener("change", function () { saveSetting({ name_prefix: this.value }); });
+$("set-suffix").addEventListener("change", function () { saveSetting({ name_suffix: this.value }); });
 $("set-tilelogo").addEventListener("change", function () { saveSetting({ tile_logo: this.checked ? "1" : "0" }); });
 $("set-showdays").addEventListener("change", function () { saveSetting({ show_days: this.checked ? "1" : "0" }); });
 $("set-browselib").addEventListener("change", function () { saveSetting({ browse_library: this.checked ? "1" : "0" }); });
