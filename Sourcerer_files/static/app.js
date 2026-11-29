@@ -1163,8 +1163,8 @@ function renderBrowseList() {
   S.brOrderIds = ids;
   var active = new Set((S.sync.active || []).map(function (c) { return c.artist_id; })), queue = new Set(S.sync.queue || []);
   function count(a) {
-    var on = active.has(a.id);
-    if (on || queue.has(a.id)) return '<i class="spin" title="' + (on ? "Working…" : "Queued") + '"></i>';
+    if (active.has(a.id)) return '<i class="spin" title="Working…"></i>';
+    if (queue.has(a.id)) return '<i class="spin wait" title="Waiting in the queue"></i>';        // (a still, dashed ring: a card that waits is not a card that works)
     return countText(a);
   }
   // A group (a site, or Favorites / Others) folds under its head; a search shows everything it finds.

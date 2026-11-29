@@ -115,6 +115,7 @@ input[type=range] { accent-color: var(--fill-accent); cursor: pointer; }
 .spin { width: 12px; height: 12px; flex: none; display: inline-block; border-radius: 50%; border: 2px solid var(--border-strong);
   border-top-color: var(--fill-accent); animation: spin .8s linear infinite; }
 .spin.sm { width: 9px; height: 9px; border-width: 1.5px; }
+.spin.wait { animation: none; border-style: dashed; border-color: var(--text-muted); opacity: .55; }       /* waiting in the queue: the ring stands still */
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 

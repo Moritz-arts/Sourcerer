@@ -1126,7 +1126,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   never being in the library): so **Automatic sync and the scan at every start still look at the cards with auto-download only**
   (`sync.enqueue(None)`: `WHERE listed = 0 AND auto_download = 1`) -- nothing downloads every artist on one click. **Favorites** (`artists.favorite`, `/api/artists/<id>/favorite`, menu entry and key `F`, a gold star in the list):
   only a mark, it changes nothing about syncing; the order *Favorites* puts them first under a group head, and a merge keeps
-  the star. A card that syncs shows a ring in place of its number. The list is
+  the star. A card that syncs shows a spinning ring in place of its number, a card that WAITS in the queue a still, dashed one (v0.85: every queued card spun, so "why does it spin when one artist downloads?" -- 25
+  cards waited behind one forum download). The list is
   replaced only when its markup changed (it is redrawn on every poll while a sync runs, and
   replacing it swallowed a click that began before). The *Add artist* button at the bottom
   opens the new-card dialog.
