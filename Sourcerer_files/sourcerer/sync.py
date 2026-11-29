@@ -950,7 +950,10 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     # A download asked for on the card starts with the first page it reads: the files of each page go to the download pool at once, while the rest of the history is still being read
     # ("Checking sources" of an artist with thousands of files took minutes before the first one). Not a sweep (it is capped and held by _hold_rest, which needs the whole list), and not
     # with several sources under `master` (the master's copies must be there first: its listing and downloads come before the others').
-    stream = download and not auto and (master is None or len(srcs) <= 1)
+    # Numbered names count from the oldest file up -- 1 is the oldest, the newest has the highest number, new posts go on from there -- and a source lists newest first: the whole list of what is
+    # new must be read before the first file gets its number. So a download with numbered names is not streamed.
+    numbered = download and naming()["base"] == "number"
+    stream = download and not auto and not numbered and (master is None or len(srcs) <= 1)
     cur = {"artist_id": artist_id, "name": artist["name"], "phase": "scan", "done": 0, "total": 0,
            "first": any(not s["complete"] for s in srcs), "new": 0, "duplicates": 0,
            "failed": 0, "existing": 0, "file": "", "size": 0, "found": 0, "scanning": len(srcs) if stream else 0,
@@ -977,6 +980,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     remaining = collections.Counter()                                             # per source: still to download
     unsettled = collections.defaultdict(set)                                      # ... and which
     when = {}                                                                     # (source id, remote key) -> the time its file gets (_timeline)
+    numbers = {}                                                                  # (source id, remote key) -> the number its file gets, with numbered names (_numbers)
 
     def one(job):
         src, site, media = job
@@ -985,7 +989,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         if cur.get("offline"):                     # the connection is down: nothing more is tried this time, the next sync carries on
             failed_sources.add(src["id"])
             return
-        done = _fetch(artist, src, site, media, cur, when.get((src["id"], media.remote_key)))
+        done = _fetch(artist, src, site, media, cur, when.get((src["id"], media.remote_key)), numbers.get((src["id"], media.remote_key)))
         settled = bool(done)
         if done is None:                           # its site rests: not tried, not counted
             failed_sources.add(src["id"])
@@ -1141,6 +1145,11 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         todo = jobs
         _stamp_run(artist_id, jobs, {sid: out["order"] for sid, out in results.items() if out})
     else:
+        orders = {sid: out["order"] for sid, out in results.items() if out}
+        if numbered:
+            # The whole list's times say which file is older; the run takes it from the oldest: a sweep's cap leaves the newest for the next sweep, so the numbers stay in the order the posts were made
+            when.update(_timeline(artist_id, todo, orders))
+            todo = _by_age(todo, when, master is None)
         todo, cut = _hold_rest(artist, todo, walked) if auto else (todo, [])
         everything = todo + cut
         with _lock:
@@ -1157,7 +1166,10 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         for src, _site, m in everything:
             unsettled[src["id"]].add(m.remote_key)
         net.apply_settings()
-        when.update(_timeline(artist_id, todo, {sid: out["order"] for sid, out in results.items() if out}))
+        if numbered:
+            numbers.update(_numbers(artist_id, todo))
+        else:
+            when.update(_timeline(artist_id, todo, orders))
         with ThreadPoolExecutor(max_workers=net.profile()["parallel"]) as classic:
             list(classic.map(one, todo))
     left = [m.remote_key for _src, site, m in todo if getattr(site, "SKIPS_KNOWN", False)]
@@ -1187,7 +1199,8 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
 
 
 def _hold_rest(artist, todo, walked):
-    """(what a sweep downloads, what it holds): at most SWEEP_FILES of a card, the newest first. The sources of what is held are not complete (their early stop would
+    """(what a sweep downloads, what it holds): at most SWEEP_FILES of a card, in the order the list comes: the newest first -- the oldest first when the names are numbered
+    (_by_age), so the numbers stay in the order the posts were made. The sources of what is held are not complete (their early stop would
     never reach it), its files are held (`failures`, so the next sweep walks on instead of stopping at the first known post: `pending`), they are read but not "read
     lately" (the next sweep -- the next start, the automatic refresh -- goes on at once, not after twelve hours), and the card says how many wait."""
     if len(todo) <= SWEEP_FILES:
@@ -1200,6 +1213,35 @@ def _hold_rest(artist, todo, walked):
         con.executemany("UPDATE sources SET looked_at = NULL WHERE id = ?", [(sid,) for sid in ids])
     event("info", "%d of %d new files this time; the rest follows with the next sweep, or at once with Download on the card" % (SWEEP_FILES, SWEEP_FILES + len(cut)), artist)
     return todo, cut
+
+
+def _by_age(todo, when, across=True):
+    """A run's files oldest first, for numbered names: the posts in the order they were made -- by the time each file got (_timeline; an undated post sits between its neighbours) -- and the files of
+    a post in the order its source lists them, the first image first. todo comes newest first, one source after the other; the files of a post are one after the other in it. across: the posts of all
+    sources in one order; without it (a master source among several: its copies come first) the sources stay one after the other, each in its own order."""
+    posts, last = [], None
+    for index, job in enumerate(todo):
+        src, _site, m = job
+        mark = (src["id"], m.post_url) if m.post_url else None
+        if mark is not None and mark == last:
+            posts[-1][2].append(job)
+        else:
+            posts.append((when.get((src["id"], m.remote_key), 0.0), index, [job]))
+        last = mark
+    posts.sort(key=lambda post: (post[0], -post[1]))        # (the same time: the one listed later is the older)
+    ordered = [job for post in posts for job in post[2]]
+    if across:
+        return ordered
+    ids = list(dict.fromkeys(src["id"] for src, _site, _m in todo))
+    return [job for sid in ids for job in ordered if job[0]["id"] == sid]
+
+
+def _numbers(artist_id, todo):
+    """(source id, remote key) -> the number each file of a run gets, in the order of todo (oldest first, _by_age), on from the last number the artist was given."""
+    with db.connect() as con:
+        row = con.execute("SELECT name_counter FROM artists WHERE id = ?", (artist_id,)).fetchone()
+    start = row[0] if row else 0
+    return {(src["id"], m.remote_key): start + i for i, (src, _site, m) in enumerate(todo, 1)}
 
 
 _scan_said = {}              # site -> the day it was said that scans wait for tomorrow
@@ -1435,9 +1477,10 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
     return fresh, True, False, order
 
 
-def _fetch(artist, src, site, media, cur, when=None):
+def _fetch(artist, src, site, media, cur, when=None, assigned=None):
     """Download one file: True when it is there (or a duplicate), False when it
-    failed, None when its site rests and it was not even asked for. when: the time the saved file gets (_timeline); none, its post's date."""
+    failed, None when its site rests and it was not even asked for. when: the time the saved file gets (_timeline); none, its post's date.
+    assigned: the number a numbered name gets (_numbers: the run gave them out oldest first); none, the artist's next."""
     folder = target_folder(artist, site.LABEL)
     if _adopt(artist, src, media, folder, cur):
         return True
@@ -1493,10 +1536,13 @@ def _fetch(artist, src, site, media, cur, when=None):
     scheme = naming()
     with _save:
         count = 0
-        if scheme["base"] == "number":                             # (read under the lock: the card's row of this run is as old as the run)
-            with db.connect() as con:
-                row = con.execute("SELECT name_counter FROM artists WHERE id = ?", (artist["id"],)).fetchone()
-            count = row[0] if row else 0
+        if scheme["base"] == "number":
+            if assigned:
+                count = assigned - 1
+            else:                                                  # (read under the lock: the card's row of this run is as old as the run)
+                with db.connect() as con:
+                    row = con.execute("SELECT name_counter FROM artists WHERE id = ?", (artist["id"],)).fetchone()
+                count = row[0] if row else 0
         path, number = _final_path(folder, media, ext, server_name, media.posted, artist, scheme, count)
         with _lock:
             cur.update(file=path.name, size=size)
@@ -1505,7 +1551,7 @@ def _fetch(artist, src, site, media, cur, when=None):
             if keep:
                 os.replace(part, path)
                 if number:                                         # a number is used only by a file that is kept
-                    con.execute("UPDATE artists SET name_counter = ? WHERE id = ?", (number, artist["id"]))
+                    con.execute("UPDATE artists SET name_counter = MAX(name_counter, ?) WHERE id = ?", (number, artist["id"]))    # (files finish in any order)
                 stamped = _stamp(path, when if when is not None else media.posted)
                 for old in replaces:
                     _remove(old["path"])

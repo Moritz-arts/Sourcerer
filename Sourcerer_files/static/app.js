@@ -2607,7 +2607,8 @@ function fillSettings() {
 function nameExample(st) {
   var piece = { artist: "ArtistName", date: "2025-03-14" }, numbered = st.name_base === "number";
   var name = [piece[st.name_prefix], numbered ? "0001" : "a6f1c09b2e7d4f31", piece[st.name_suffix]].filter(Boolean).join("_") + ".png";
-  return "For example: " + name + " — " + (numbered ? "the artist's files are counted up as they are saved." : "the name the file has on the site, wherever it has one.") +
+  return "For example: " + name + " — " + (numbered ? "the oldest file of an artist is 0001, the newest has the highest number, and new files go on from there. A download reads the whole list first; a site that hands over its history in parts (pixiv, X, Patreon, boorus) numbers each part from its oldest file."
+              : "the name the file has on the site, wherever it has one.") +
     " The date is the day the post was made. A change applies to new files.";
 }
 

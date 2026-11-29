@@ -44,7 +44,7 @@ drops every new file, de-duplicated across sources, into a [TrackImage](https://
   and an artist is read when it is opened and its last look is older than the Automatic refresh time (12 h by default), and by its own Refresh.
 - **Followed accounts become cards** (only *listed*, in no sweep until you touch them). The same artist on several sites is combined
   by evidence — what profiles name, then the account name, then the display name — and every suggestion says why; "Not the same" is kept.
-- **Originals, under file names you choose.** The site's own name or a number, with the artist or the date in front of it or behind it (`Artist_name` by default).
+- **Originals, under file names you choose.** The site's own name or a number counted from the oldest file up, with the artist or the date in front of it or behind it (`Artist_name` by default).
   The same picture from two sites is found by a difference hash; each artist chooses keep all, best quality or master source. A file already there is never downloaded again.
 - **One refresh time** (Settings > Auto-download: off, 3, 6, 12, 24 hours or a week): how often the artists with auto-download refresh on their own, at the start
   and while Sourcerer runs, how long a source that was read is left alone, and how long an opened artist is shown from its last look. There is no Refresh all; *Refresh follows*
