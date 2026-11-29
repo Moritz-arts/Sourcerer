@@ -262,6 +262,11 @@ BUDGETS = {"pixiv": 1500, "patreon": 1500, "x": 600, "pixivfanbox": 300, "fantia
 BUDGET = 3000
 BOT_REST = (12, 24)         # hours a site rests after it answered with a block page (not a challenge that passes)
 FILE_REFUSALS = 8           # different files in a row a site may refuse before it rests (a page, a list or an API call: three)
+GATEWAY = (502, 504)        # a gateway with nothing behind it: the site's own server is down or overloaded (a 503 is the site asking, handled apart)
+DOWN_AFTER = 2              # such answers in a row, with nothing that went through between, after which the site is left alone (gateway())
+DOWN_REST = (120, 600)      # seconds: the first rest of a site that is down, doubled while it stays down, and the longest
+DOWN_WORDS = "down or busy"  # what such a rest says: pause() takes it for no word against Sourcerer (no careful lane afterwards)
+_down = {}                  # site -> [answers of that kind in a row, rests so far]
 
 # A site is every host one company runs: a stop from pixiv's API stops its image host too (pause()). The day's budget counts only
 # the requests that carry the login -- the API hosts: the cookie domains (accounts.SITES) leave out the image hosts.
@@ -336,8 +341,8 @@ def _flush():
                 break
 
 
-def pause(url, seconds, why):
-    """Leave a site alone for seconds: no sync, check or gallery asks it meanwhile."""
+def pause(url, seconds, why, say=True):
+    """Leave a site alone for seconds: no sync, check or gallery asks it meanwhile. say: tell the activity log (PAUSED); a rest renewed in a row says it once."""
     site, until = site_of(url), time.time() + seconds
     with _lock:
         pauses = _stored("paused")
@@ -347,13 +352,32 @@ def pause(url, seconds, why):
         _store("paused")
     _flush()
     log.info("%s paused for %d min: %s", site, seconds // 60, why)
-    if BUDGET_REST not in why:                   # (the day's budget is Sourcerer's own limit, no word of the site's: the next day was read carefully for it)
+    if BUDGET_REST not in why and DOWN_WORDS not in why:      # (the day's budget is Sourcerer's own limit and a server that is down says nothing against Sourcerer: no careful lane for either)
         _unfriendly(url)
-    for fn in PAUSED:
+    for fn in PAUSED if say else ():
         try:
             fn(site, until, why)
         except Exception:
             log.exception("after pausing %s", site)
+
+
+def gateway(url, code):
+    """A request answered 502 or 504: the site's front door is open and nothing is behind it -- its server is down or overloaded. One is a blip (the request is retried
+    as ever); DOWN_AFTER in a row with nothing that went through between and the site is left alone -- DOWN_REST at first, twice as long each time it is still down -- and
+    SlowDown is raised. Without it every request waited out the Retry-After the forum sent with its 502 (a minute, three times: 3.5 minutes with the site's lane held, for
+    each request that queued behind it -- v0.85's log of a forum that answered 502 for hours, while nothing from it loaded). The first answer after a rest renews it, longer:
+    a site that is still down is asked once, not three times. Any answer that is no 502 / 504 (_get) ends the count."""
+    site = site_of(url)
+    with _lock:
+        entry = _down.setdefault(site, [0, 0])
+        entry[0] += 1
+        if entry[0] < DOWN_AFTER:
+            return
+        entry[0], entry[1] = DOWN_AFTER - 1, entry[1] + 1
+        rests = entry[1]
+        seconds = min(DOWN_REST[0] * 2 ** min(rests - 1, 8), DOWN_REST[1]) * random.uniform(1.0, 1.25)
+    pause(url, seconds, "it answers %d (%s): it is %s" % (code, "Bad Gateway" if code == 502 else "Gateway Timeout", DOWN_WORDS), say=rests == 1)
+    raise SlowDown("%s answers %d: it is %s; Sourcerer leaves it alone for a while" % (name_of(site), code, DOWN_WORDS))
 
 
 # What a pause says when a login began it: a new login ends it (lift).
@@ -518,8 +542,17 @@ _windows = {}               # (site, kind of request) -> (left, limit, reset as 
 
 
 def _endpoint(url):
-    """The kind of request, not the one: the path without ids and without the query ('/ajax/user/#/profile/all')."""
-    return re.sub(r"\d{3,}", "#", urllib.parse.urlparse(url).path or "/")[:60]
+    """The kind of request, not the one: the path without ids and without the query ('/ajax/user/#/profile/all'). A forum that routes through `index.php?` keeps its route in
+    the query, and with the path alone a whole day of it was one kind of request ('/forum/index.php 5894' -- pages, files or what?): the words of the route stay
+    ('/forum/index.php?media/full', '/forum/index.php?members/following'), the names and numbers in it do not."""
+    parts = urllib.parse.urlparse(url)
+    path = re.sub(r"\d{3,}", "#", parts.path or "/")
+    route = parts.query.split("&", 1)[0]
+    if path.endswith("index.php") and route and "=" not in route:
+        words = [w for w in route.strip("/").split("/") if re.fullmatch(r"[a-z][a-z-]{1,24}", w)]
+        if words:
+            path += "?" + "/".join(words[:3])
+    return path[:60]
 
 
 def _lane_text(site):
@@ -1131,6 +1164,14 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
             if lane:                              # a login's or a token's request: tallied, and the limit it announces is read
                 note(url, _endpoint(url), code)
                 announce(url, resp.headers)
+            if code in GATEWAY:
+                try:
+                    gateway(url, code)            # the second in a row and the site is down: it rests, nobody waits out its Retry-After
+                except SlowDown:
+                    resp.close()
+                    raise
+            elif code < 500:
+                _down.pop(site_of(url), None)     # an answer that is no gateway's: whatever was wrong is over
             if login and code == 403:
                 if _bot_page(url, resp):          # Cloudflare's block page: not a password problem, and not for three tries
                     why = _describe(resp)

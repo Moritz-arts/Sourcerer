@@ -15,6 +15,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * the sliders under the levels and the daily limits (net.py: clean_tune, _row, day_limit, server.py: /api/speed);
 * what a refused file does to a site (net.py: _refusal): one file is one refusal and it takes eight different ones in a row, a refused page or list still
   takes three;
+* a site whose server is down answers 502 / 504: two in a row and it rests (a few minutes, twice as long each time it is still down, no careful lane afterwards), nobody waits out
+  its Retry-After with the site's lane held; a blip is retried; the day's tally of a forum behind index.php? names the route (net.py: gateway, _endpoint);
 * what a card already has (sync.py: _saved_keys): asked for by name, a file whose folder was deleted is fetched again, one missing from a folder that is
   still there stays deleted, a sweep and an offline library fetch nothing again; a saved file gets its post's date, and where the site gave none the
   listing's order among the posts around it (a cut-off run carries on below what it saved, a file fetched again gets its old time), the images of one post
@@ -706,6 +708,96 @@ def refusal_checks():
         net.PROFILES.update(saved[0])
         net.JITTER, net.LOGIN_PACE, net.accounts.headers_for = saved[1], saved[2], saved[3]
         fresh()
+
+
+# ---- a site whose server is down answers 502: it rests, nobody waits out its Retry-After --------------------------------------------------------
+
+def gateway_checks():
+    """2026-11-29, the user's log: a forum answered nearly every page with 502 and "Retry-After: 60" for hours (46 of 50 requests, the front page too). Each request waited
+    it out three times -- 3.5 minutes with the site's lane held, for every request that queued behind it -- so nothing from that forum loaded and a sweep spent minutes per card.
+    Two such answers in a row and the site rests (a few minutes, twice as long each time it is still down); one is a blip and is retried; an answer that went through ends the count."""
+    from sourcerer import sync
+    state = {"code": 502, "seq": [], "hits": []}
+
+    class Gate(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            state["hits"].append(self.path)
+            code = state["seq"].pop(0) if state["seq"] else state["code"]
+            self.send_response(code)
+            if code >= 500:
+                self.send_header("Retry-After", "1")
+            self.send_header("Content-Length", "1")
+            self.end_headers()
+            self.wfile.write(b"x")
+    base = serve(Gate)
+    site = net.site_of(base)
+
+    def clean():
+        net._stored("paused").pop(site, None)
+        net._stored("unfriendly").pop(site, None)
+        net._down.pop(site, None)
+        state["hits"].clear()
+        state["seq"].clear()
+        state["code"] = 502
+
+    def ask(path="/a"):
+        began = time.time()
+        try:
+            net.get_text(base + path)
+            return "answered", time.time() - began
+        except net.SlowDown as e:
+            return str(e), time.time() - began
+        except Exception as e:
+            return e.__class__.__name__, time.time() - began
+    sync._log.clear()
+    clean()
+    try:
+        said, took = ask()
+        rest = net.paused(base)
+        check("answers 502" in said and "down or busy" in said and len(state["hits"]) == 2 and took < 6,
+              "two 502 in a row: the second is no reason to wait again -- the site rests, after one wait of its Retry-After (it was three, with the lane held)", (said, len(state["hits"]), round(took, 1)))
+        check(rest is not None and "it answers 502" in rest[1] and 100 < rest[0] - time.time() < 160, "... a rest of a couple of minutes, that says why", rest)
+        said, took = ask("/b")
+        check("rests until" in said and len(state["hits"]) == 2 and took < 1, "every request after it fails at once, nothing is asked of the site", (said, len(state["hits"]), round(took, 1)))
+        check(net._stored("unfriendly").get(site) is None, "a server that is down said nothing against Sourcerer: no careful lane afterwards", net._stored("unfriendly"))
+        check(len([e for e in sync._log if "it answers 502" in e["text"]]) == 1, "the activity log says it once", [e["text"] for e in sync._log])
+        # the day's tally of a forum that routes through index.php? says what the requests were (it was "/forum/index.php 5894": pages? files?)
+        check(net._endpoint("https://forum.example/forum/index.php?media/artist-name.12345/full") == "/forum/index.php?media/full"
+              and net._endpoint("https://forum.example/forum/index.php?members/john.123/following/&page=2") == "/forum/index.php?members/following"
+              and net._endpoint("https://forum.example/forum/index.php?attachments/12345/") == "/forum/index.php?attachments"
+              and net._endpoint("https://forum.example/index.php") == "/index.php" and net._endpoint("https://x.com/i/api/graphql/abc/UserMedia?variables=1") == "/i/api/graphql/abc/UserMedia"
+              and net._endpoint("https://forum.example/forum/index.php?page=2") == "/forum/index.php", "a forum behind index.php? is tallied by the words of its route, not as one kind of request")
+
+        net._stored("paused")[site][0] = time.time() - 1                       # (the rest is over)
+        state["hits"].clear()
+        said, took = ask("/c")
+        rest = net.paused(base)
+        check("answers 502" in said and len(state["hits"]) == 1 and took < 1 and rest is not None and 220 < rest[0] - time.time() < 320,
+              "the first answer after the rest renews it, twice as long: a site that is still down is asked once, not waited for", (said, len(state["hits"]), round(took, 1), rest))
+        check(len([e for e in sync._log if "it answers 502" in e["text"]]) == 1, "... and a renewed rest is not said again", [e["text"] for e in sync._log])
+
+        net._stored("paused")[site][0] = time.time() - 1
+        state["code"] = 200
+        said, took = ask("/d")
+        check(said == "answered" and net._down.get(site) is None, "an answer that went through ends the count", (said, net._down.get(site)))
+        state["seq"][:] = [502, 200]                                           # a blip: one 502, then it answers
+        said, took = ask("/e")
+        check(said == "answered" and net.paused(base) is None and took > 0.9, "one 502 is a blip: retried after its Retry-After, the site does not rest", (said, round(took, 1), net.paused(base)))
+        state["seq"][:] = [502, 200, 502, 200]                                 # ... and blips with an answer between never add up
+        ask("/f")
+        ask("/g")
+        check(net.paused(base) is None, "blips with an answer between them never make a rest", net.paused(base))
+        state["code"] = 504
+        clean()
+        state["code"] = 504
+        said, took = ask("/h")
+        check("answers 504" in said and net.paused(base) is not None, "a 504 counts as a 502 does", said)
+    finally:
+        clean()
+        sync._log.clear()
 
 
 # ---- the sliders under the levels, and the daily limits ----------------------------------------------------------------------------------------
@@ -3485,7 +3577,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
