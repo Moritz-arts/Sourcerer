@@ -791,8 +791,13 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **A forum that stayed quiet is read faster** (v0.59, `net._friendly` / `_unfriendly`, `FORUM_PACE` 1.0 s, reading breaks 40-80 requests / 6-20 s): after
   `FRIENDLY_AFTER` (12) requests with a forum's login that went through without a word the forum's lane drops from `LOGIN_PACE` (2.0 s) to 1.0 s (the gap is
   still drawn at random, 1.0-1.6 s) -- the careful lane made a list of followed members take twice as long as clicking through it (41.7 s -> 22.1 s for 119 rows).
-  **Any word from the forum ends it for 24 h** (setting `unfriendly`, survives a restart): a counted refusal (401, a 403 that is no guess), and every `pause()`
-  (a bot check, a 429, a 409, three refusals, the budget); a new login (`lift`) starts the count afresh. Only `xenforo:` logins can earn it -- pixiv, X, Patreon,
+  **Any word from the forum ends it for `FRIENDLY_REST` (6 h; 24 h until v0.85)** (setting `unfriendly`, survives a restart): a counted refusal (401, a 403 that is no guess), and every
+  `pause()` (a bot check, a 429, a 409, three refusals) -- **but not the day's budget** (it is Sourcerer's own limit: a site that spent its 3000 was read carefully the next day) **and not a
+  forum's own "you may not view this"** (`net._forum_page`: a 403 whose HTML carries XenForo's `id="XF"` -- the application speaking, about THAT page, counted like a refused file: once per page, eight
+  different ones rest the site, never the careful lane). **Why it mattered** (the user's log of 2026-11-28, "the download speed dropped again insanely low"): a member's profile page, read for a picture,
+  answered "Oops! We ran into some problems" and put the whole forum on the careful lane for a day, where files go one at a time, 8 s apart (`_rhythm`: a site that said a word is read at the careful lane
+  for FILES too) -- 6439 files would have taken 14 hours; and v0.81's wrong rest and a spent day's budget had stamped it the same way. `db.init` lifts every stored stamp once (`unfriendly_v2`).
+  A new login (`lift`) starts the count afresh. Only `xenforo:` logins can earn it -- pixiv, X, Patreon,
   pixivFanbox and Fantia keep the careful lane for lists and pages (their *files* follow the speed chosen, *One speed choice* below). Gallery-dl's own reads of a forum (`sleep-request`) are not part of it. Measured on one real forum only.
 - **A forum without the Media Gallery addon is listed from its attachment browser** (`xenforo._attachment_pages`; its member pages 404, so gallery-dl has
   nothing to list). `pages()` first asks **the forum's front page `index.php?media/`**, once per forum (`_uses_media_gallery`): XenForo answers an unknown route

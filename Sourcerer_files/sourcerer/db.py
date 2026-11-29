@@ -257,6 +257,10 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'forum_pause_v1'").fetchone():
             _lift_forum_rest(con)
             con.execute("INSERT INTO settings (key, value) VALUES ('forum_pause_v1', '1')")
+        # v0.85: a refused page of a forum, a rest of v0.81 and a day's budget each put a site on the careful lane for a day; those stamps are lifted once.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'unfriendly_v2'").fetchone():
+            _rename_json(con, "unfriendly", {}, drop=lambda v: True)
+            con.execute("INSERT INTO settings (key, value) VALUES ('unfriendly_v2', '1')")
     _move_fanbox_login()
 
 

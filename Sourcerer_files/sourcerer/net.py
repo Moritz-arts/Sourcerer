@@ -95,7 +95,7 @@ READ_BREAK = (15, 60)       # ... of this many seconds
 # check -- ends it for FRIENDLY_REST (_unfriendly), and only forums can earn it: pixiv, X & co. keep the careful lane always.
 FORUM_PACE = 1.0
 FRIENDLY_AFTER = 12
-FRIENDLY_REST = 24 * 3600
+FRIENDLY_REST = 6 * 3600      # (24 h until v0.85: one word, even a refused profile page, read a forum's files one at a time, 8 s apart, for a day)
 FORUM_READ_EVERY = (40, 80)
 FORUM_READ_BREAK = (6, 20)
 # ---- the speed choice -----------------------------------------------------------------------------------------------------------
@@ -347,7 +347,8 @@ def pause(url, seconds, why):
         _store("paused")
     _flush()
     log.info("%s paused for %d min: %s", site, seconds // 60, why)
-    _unfriendly(url)
+    if BUDGET_REST not in why:                   # (the day's budget is Sourcerer's own limit, no word of the site's: the next day was read carefully for it)
+        _unfriendly(url)
     for fn in PAUSED:
         try:
             fn(site, until, why)
@@ -714,6 +715,16 @@ def _bot_page(url, resp):
     if getattr(_local, "guess", False):               # a guessed endpoint: only the page's own words, not the Server header
         return False
     return site_of(url) in BUDGETS and ("cloudflare" in (resp.headers.get("Server") or "").lower() or bool(resp.headers.get("cf-ray")))
+
+
+def _forum_page(resp):
+    """Whether a 403 is a forum's own page (XenForo's "Oops! We ran into some problems": this member may not view that page) and not a guard's bare 403 or a block
+    page. It is about THAT page, as a refused file is about that file: one such page -- a member's profile, read for a picture -- put a whole forum on the careful lane
+    for a day, and its files were read one at a time, eight seconds apart (the user's log of 2026-11-28)."""
+    if "html" not in (resp.headers.get("Content-Type") or "").lower():
+        return False
+    text = _sample(resp)
+    return 'id="XF"' in text or 'id="XenForo"' in text
 
 
 def _say_refusal(url, resp):
@@ -1174,8 +1185,10 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
                 continue
             if login and code in (401, 403):
                 if not (code == 403 and getattr(_local, "guess", False)):
-                    _refusal(url, False, file and code == 403)
-                    if not (file and code == 403):       # (a permission on one file is no word about how Sourcerer behaves)
+                    # A permission on one file, or the forum's own "you may not view this" for one page, is no word about how Sourcerer behaves
+                    own = code == 403 and not file and _forum_page(resp)
+                    _refusal(url, False, own or (file and code == 403))
+                    if not own and not (file and code == 403):
                         _unfriendly(url)
             elif login and code < 400:
                 _refusal(url, True)
