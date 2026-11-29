@@ -504,7 +504,7 @@ def spend(url, n=1):
         pause(url, tomorrow - time.time() + _hours(0.5, 3), "today's %d %s" % (day_limit(site), BUDGET_REST))
 
 
-SCAN_SHARE = 0.5            # a sweep's look at cards that do not download (Refresh all) may use this much of a day's budget
+SCAN_SHARE = 0.5            # a sweep's look at cards that do not download (the one scan of a card never read) may use this much of a day's budget
 
 
 def scan_room(url):

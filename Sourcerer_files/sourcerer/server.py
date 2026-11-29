@@ -764,13 +764,22 @@ def start_sync():
     # download, "refresh" to only look, "order" to put the saved files in the listing's order; none: the card's auto-download decides.
     only = [int(i) for i in body.get("sources") or []] if ids else None
     mode = body.get("mode") if body.get("mode") in ("download", "refresh", "order") else None
-    order = [i for i in body.get("order") or [] if isinstance(i, int)] if ids is None else None
-    # No artist: Refresh all -- the accounts every login follows, for new ones (the cheap lists at once; X's, pixivFanbox's and Fantia's keep their
-    # minimum between two looks: a whole list read on every press would be an account's day), and the cards with auto-download, in the order the
-    # list shows them, each held for sync.COOL_HOURS after its last read. The other cards are not scanned: an artist is read when it is opened, and by its own Refresh.
+    # There is no Refresh all (v0.85): an artist is read when it is opened and its last look is older than Automatic refresh, by its own Refresh, and --
+    # with auto-download -- by the automatic refresh and the one at every start (sync.scheduler). The accounts the logins follow are asked for new ones
+    # from Manage Accounts (/api/follows/refresh). A call with no artist and no mode asks for nothing.
     if ids is None and mode is None:
-        follows.look_async()
-    return jsonify(added=sync.enqueue(ids, only=only, mode=mode, order=order))
+        return jsonify(error="Name an artist."), 400
+    return jsonify(added=sync.enqueue(ids, only=only, mode=mode))
+
+
+@app.post("/api/follows/refresh")
+def refresh_follows():
+    """Manage Accounts > Refresh follows: every login's list of followed accounts is read for new ones (the cheap lists at once; X's, pixivFanbox's and
+    Fantia's keep their minimum between two looks: a whole list read on every press would be an account's day -- the log says which were left)."""
+    if db.get_setting("import_follows") != "1":
+        return jsonify(error="Switch on \"Add the accounts I follow\" first."), 400
+    follows.look_async(asked=True)
+    return jsonify(ok=True)
 
 
 @app.post("/api/artists/<int:artist_id>/auto-download")

@@ -5,8 +5,8 @@ pixiv list that (`following(key)` in their modules, yielding (list name, pages o
 "avatar"})). Every followed account becomes a card -- once -- so the list fills itself and a source
 needs no pasted link. Such a card is only *listed* (`artists.listed`): nothing reads its sites in
 the background and nothing downloads until the user does something with it, because hundreds of
-cards looked at by every sweep (the automatic sync) would be hundreds of requests nobody asked for.
-(A card is read when the user opens it, and by its own Refresh; Refresh all reads none of them. All artists
+cards looked at by every sweep (the automatic refresh) would be hundreds of requests nobody asked for.
+(A card is read when the user opens it, and by its own Refresh; Refresh follows reads none of them. All artists
 shows them, from the snapshots those looks saved; it never asks a login site, gallery._Source.seed.)
 
 What is added is remembered (`followed`, by lower-cased profile URL), so a card the user deleted
@@ -440,7 +440,7 @@ def _look(key):
             label, total + twins.attached, "" if total + twins.attached == 1 else "s",
             " (%d joined an artist they are the same as)" % twins.attached if twins.attached else ""))
     if asked:
-        # A card made from a login's follows is in nobody's sweep: Sync all and the automatic sync leave
+        # A card made from a login's follows is in nobody's sweep: the automatic refresh and the refresh at start leave
         # cards only listed alone, so a card somebody follows stays empty until somebody notices it is
         # empty. Ask for the cards this look made, and the ones a follow joined to an existing card (its
         # new account needs a look too): a scan -- the newest page of each source, kept as its snapshot, which is
@@ -561,9 +561,10 @@ def _say_skipped(only):
             sync.event("warn", "%s: the list of followed accounts waits: %s" % (a["label"], why))
 
 
-def look(only=None):
+def look(only=None, asked=False):
     """Every login's followed accounts (or those of the keys in only), each login in its own thread (X's list must not
-    wait behind pixiv's, which takes minutes); then the cards that turn out to be one artist are combined."""
+    wait behind pixiv's, which takes minutes); then the cards that turn out to be one artist are combined. asked: somebody pressed
+    Refresh follows -- a list that is left alone for its minimum between two looks says so in the activity log."""
     global _retry
     if db.get_setting("import_follows") == "1":
         _say_skipped(only)
@@ -576,7 +577,11 @@ def look(only=None):
             # ... but only once it has given accounts: a look that found none (an older version's, a list that failed to
             # parse) must not hold the next one back for a day -- that was "X still shows nothing" after the fix came.
             gap = (hours * 3600 if int(db.get_setting("follows_seen:" + key, "0") or 0) else RETRY_HOURS * 3600) if hours else 0
-            if gap and not only and time.time() - float(db.get_setting("follows_at:" + key, "0") or 0) < gap:
+            since = time.time() - float(db.get_setting("follows_at:" + key, "0") or 0)
+            if gap and not only and since < gap:
+                if asked:
+                    sync.event("info", "%s: the accounts it follows were read %d hours ago; that list is read at most every %d hours" % (
+                        getattr(_site(key), "LABEL", key), since // 3600, gap // 3600))
                 continue
             todo.append(key)
         threads = [threading.Thread(target=_look_one, args=(key,), daemon=True, name="follows:" + key) for key in todo]
@@ -597,8 +602,8 @@ def _look_one(key):
             log.exception("follows %s", key)
 
 
-def look_async(only=None):
-    threading.Thread(target=look, args=(only,), daemon=True, name="follows").start()
+def look_async(only=None, asked=False):
+    threading.Thread(target=look, args=(only, asked), daemon=True, name="follows").start()
 
 
 def _after_login(key, how):
@@ -611,16 +616,20 @@ accounts.CHANGED.append(_after_login)
 
 def start():
     """After the start's account check (sync.scheduler) -- an expired login is then known and
-    skipped -- and every ten to fourteen hours."""
+    skipped -- and every ten to fourteen hours. The look at the start is part of "Refresh at every start"
+    (Settings > Auto-download): without it the first look comes with the schedule."""
     def run():
         time.sleep(random.uniform(90, 150))
         global _retry
+        first = db.get_setting("scan_on_start") == "1"          # (the start's own look; without it the first comes with the schedule)
         while True:
             _retry = False
             try:
-                look()
+                if first:
+                    look()
             except Exception:
                 log.exception("follows")
+            first = True
             began, wait = time.time(), random.uniform(*HOURS) * 3600
             while time.time() - began < (RETRY_HOURS * 3600 if _retry else wait):     # (a look started by a login may ask for it meanwhile)
                 time.sleep(60)

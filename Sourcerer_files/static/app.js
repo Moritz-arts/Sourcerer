@@ -265,7 +265,6 @@ function renderActivity() {
   });
   var barEl = $("activity").querySelector('[data-dyn="bar"]');
   if (barEl) barEl.style.width = (dyn.bar || 0) + "%";
-  $("btn-sync-all").disabled = !S.artists.length;
   if (open) renderLog();
 }
 
@@ -389,10 +388,9 @@ function poll() {
 }
 
 // Sync looks for new posts (a card with auto-download downloads them too); download
-// fetches what is not in the library yet. One card, or every card without an id.
+// fetches what is not in the library yet. One card: there is no Refresh all (v0.85), the follow lists are asked from Manage Accounts.
 function sync(artistId, download) {
-  // Refresh all (no artist): every artist, down the list as it is shown now.
-  var body = artistId ? { artist_id: artistId } : { order: S.brOrderIds || [] };
+  var body = { artist_id: artistId };
   if (download) body.mode = "download";
   api("POST", "/api/sync", body).then(function () {
     lastKey = ""; return api("GET", "/api/sync");
@@ -965,7 +963,7 @@ document.addEventListener("keydown", function (e) {
     var box = $(S.view === "artists" ? "av-search" : "br-search");
     e.preventDefault(); box.focus(); return box.select();
   }
-  if (k === "F5" || (ctrl && low === "r")) { e.preventDefault(); return sync(null); }
+  if (k === "F5" || (ctrl && low === "r")) { e.preventDefault(); var open = artistById(S.brArtist); return S.view === "gallery" && open ? artistAct("sync", open) : undefined; }   // the open artist's Refresh
   if (ctrl && k === ",") { e.preventDefault(); return openSettings(); }
   if (ctrl && low === "l") { e.preventDefault(); return toggleLog(); }
 
@@ -1153,14 +1151,12 @@ function renderBrowseList() {
     if (bySite && ex.site !== ey.site) return !ex.site ? 1 : !ey.site ? -1 : BR_COLLATOR.compare(ex.site, ey.site);
     return BR_COLLATOR.compare(x.name, y.name);
   });
-  var ids = [], seen = {}, mark = "";                                      // ids: what Refresh all follows, every artist once, as the list shows them
+  var mark = "";
   list.forEach(function (e) {
-    if (!seen[e.a.id]) { seen[e.a.id] = 1; ids.push(e.a.id); }
     if (bySite) sites[e.site] = (sites[e.site] || 0) + 1;
     if (byStar && e.a.favorite) stars++;
     if (e.a.id === S.brArtist && (!mark || e.site === S.brAt)) mark = e.site;   // the open artist is marked once: in the group clicked last, else the first
   });
-  S.brOrderIds = ids;
   var active = new Set((S.sync.active || []).map(function (c) { return c.artist_id; })), queue = new Set(S.sync.queue || []);
   function count(a) {
     if (active.has(a.id)) return '<i class="spin" title="Working…"></i>';
@@ -2581,12 +2577,18 @@ function fillSpeed() {
   paintTune();
 }
 
+// The follow switch and Refresh follows live in Manage Accounts (they were Settings' once).
+function fillFollows() {
+  $("set-follows").checked = S.settings.import_follows === "1";
+  $("btn-follows").disabled = S.settings.import_follows !== "1";
+}
+
 function fillSettings() {
   var st = S.settings;
   $("set-library").value = S.library;
   $("btn-browse").classList.toggle("hidden", !S.window);
   fillSecurity();
-  $("set-follows").checked = st.import_follows === "1";
+  fillFollows();
   $("set-scanstart").checked = st.scan_on_start !== "0";
   $("set-tilelogo").checked = st.tile_logo !== "0";
   $("set-showdays").checked = st.show_days === "1";
@@ -2666,6 +2668,9 @@ $("set-browselib").addEventListener("change", function () { saveSetting({ browse
 $("set-scanstart").addEventListener("change", function () { saveSetting({ scan_on_start: this.checked ? "1" : "0" }); });
 $("set-follows").addEventListener("change", function () { saveSetting({ import_follows: this.checked ? "1" : "0" }); });
 $("set-hours").addEventListener("change", function () { saveSetting({ refresh_hours: this.value }); });
+$("btn-follows").addEventListener("click", function () {
+  api("POST", "/api/follows/refresh").then(function () { toast("Looking for new followed accounts…"); lastKey = ""; }).catch(fail);
+});
 $("btn-settings").addEventListener("click", function () { openSettings(S.update && S.update.available ? "updates" : null); });
 // ---- log files ----------------------------------------------------------------
 var LG = { files: [], name: "", problems: false, timer: 0 };
@@ -2893,6 +2898,7 @@ function accBoxes(d) {
 
 function openAccounts(key) {
   closeMenu();
+  fillFollows();
   S.accWant = key || "";
   S.accHtml = "";
   if (!key && !S.accAdding) { S.accAdding = true; S.accType = ""; }    // opens on the add row: nothing to press first
@@ -3249,7 +3255,6 @@ $("btn-quit").addEventListener("click", function () {
     $("overlay").classList.remove("hidden");
   }).catch(fail);
 });
-$("btn-sync-all").addEventListener("click", function () { sync(null); });
 
 // ---- the window's own title bar (Windows) ------------------------------------------------
 // desktop.py takes the native title bar off and says so (frame: "custom"): the page's bar is then the top of the window and

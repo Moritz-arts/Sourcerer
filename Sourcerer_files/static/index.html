@@ -81,7 +81,6 @@
       <button type="button" role="tab" data-view="recommended" title="Artists your sites recommend (coming)">Recommended</button>
     </div>
     <span class="grow"></span>
-    <button id="btn-sync-all" title="Look for new followed accounts, and for new posts of the artists with auto-download (they download what they find; not those read in the last 12 hours). Other artists are read when you open them (F5)"><svg class="ic"><use href="#i-refresh"/></svg> Refresh all</button>
     <button id="btn-accounts" title="Log in to your sites and keep the logins working"><svg class="ic"><use href="#i-key"/></svg> Manage Accounts<span id="acc-count" class="count hidden"></span></button>
     <button id="btn-quit" class="icon hidden" aria-label="Quit" title="Quit Sourcerer"><svg class="ic"><use href="#i-power"/></svg></button>
     <button id="btn-settings" class="icon" aria-label="Settings" title="Settings (Ctrl+,)"><svg class="ic"><use href="#i-settings"/></svg><span id="update-dot" class="dot hidden"></span></button>
@@ -324,6 +323,13 @@
   </div>
   <div class="dlg-body">
     <div id="acc-grid" class="acc-grid"></div>
+    <div class="row follow-row">
+      <div><div class="row-title">Add the accounts I follow</div>
+        <p class="hint">The accounts your logins follow join the list as artists &ndash; after a login, at every start and every half day. Nothing is read or
+           downloaded for them until you open one or do something with it. Refresh follows looks for new ones now; the artists themselves are refreshed on their own.</p></div>
+      <button type="button" id="btn-follows" class="mini" title="Ask every login for the accounts it follows"><svg class="ic"><use href="#i-refresh"/></svg> Refresh follows</button>
+      <label class="switch"><input type="checkbox" id="set-follows"><span></span></label>
+    </div>
     <p class="hint"><span class="dot ok"></span> The login works. <span class="dot warn"></span> It works, but the site rests for a while.
        <span class="dot error"></span> It ran out &ndash; log in again. <span class="dot blank"></span> Not logged in.
        Sourcerer keeps what proves a login on this computer, never your password, and checks every login at each start.</p>
@@ -596,7 +602,7 @@
         <table class="keys">
           <tr><td><span class="kbd">Ctrl</span> <span class="kbd">N</span> &nbsp;or&nbsp; <span class="kbd">N</span></td><td>New card</td></tr>
           <tr><td><span class="kbd">Ctrl</span> <span class="kbd">F</span> &nbsp;or&nbsp; <span class="kbd">/</span></td><td>Search the artists</td></tr>
-          <tr><td><span class="kbd">F5</span> &nbsp;or&nbsp; <span class="kbd">Ctrl</span> <span class="kbd">R</span></td><td>Refresh all: new followed accounts, and new posts of the artists with auto-download</td></tr>
+          <tr><td><span class="kbd">F5</span> &nbsp;or&nbsp; <span class="kbd">Ctrl</span> <span class="kbd">R</span></td><td>Refresh the open artist</td></tr>
           <tr><td><span class="kbd">Ctrl</span> <span class="kbd">,</span></td><td>Settings</td></tr>
           <tr><td><span class="kbd">Ctrl</span> <span class="kbd">L</span></td><td>Show or hide the activity log</td></tr>
           <tr><td><span class="kbd">&uarr;</span> <span class="kbd">&darr;</span> <span class="kbd">Home</span> <span class="kbd">End</span></td><td>Pick the previous or next artist</td></tr>
