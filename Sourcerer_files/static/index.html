@@ -458,9 +458,8 @@
         <h3>Auto-download</h3>
         <div class="row">
           <div><div class="row-title">Automatic refresh</div>
-            <p class="hint">While Sourcerer runs, the artists with auto-download are refreshed on their own: they look for new posts and download what they find.
-               An artist is read again only when its last look is older than this &ndash; an artist without auto-download too, when you open it. Its Refresh button
-               always reads. Off: nothing is refreshed by itself.</p></div>
+            <p class="hint">When Sourcerer runs, the artists with auto-download enabled are refreshed on their own in the set interval. Artists without auto-download
+               are only refreshed in that interval, when you open them. Refreshing an artist manually always reads new posts.</p></div>
           <select id="set-hours" class="narrow">
             <option value="0">Off</option><option value="3">3 hours</option><option value="6">6 hours</option>
             <option value="12">12 hours</option><option value="24">Day</option><option value="168">Week</option>
@@ -474,8 +473,7 @@
         </div>
         <div class="row hidden" id="row-autostart">
           <div><div class="row-title">Run in the background when Windows starts</div>
-            <p class="hint">Sourcerer starts with Windows without a window and goes on refreshing and downloading &ndash; also with a master password: nothing is shown
-               until you open it. Closing the window leaves it running; the power button in the bar quits it. Opening Sourcerer again restarts it into a window.</p></div>
+            <p class="hint">Sourcerer starts automatically with the PC, without a window, and keeps refreshing and downloading &ndash; even when a master password is set.</p></div>
           <label class="switch"><input type="checkbox" id="set-autostart"><span></span></label>
         </div>
       </section>
