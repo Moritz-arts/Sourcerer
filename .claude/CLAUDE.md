@@ -1167,7 +1167,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Refresh at every start** (setting `scan_on_start`, default **on** again since v0.70 -- off from v0.49 to v0.69; "Look for new posts at every start" until v0.85; `sync.scheduler`, 20-60 s after the start, after the login check): the
   same as Refresh -- cards with auto-download download what they find, listed cards are left out; a source read within Automatic refresh's hours is left alone (`_cooling`), so a restart within the day asks no site; **and every login's
   follow list is looked at** (`follows.start`'s first look, 90-150 s after the start; with the setting off the first look comes 10-14 h later -- the user's wish, 2026-11-29). With Automatic refresh **off** the start reads no artist but still looks at the follows. Sourcerer's own updates
-  are checked at every start too (the dot on the settings button).
+  are checked at every start too (the orange dot on the settings button and beside *Updates* -- v0.86: the same `.br-dot` as *Merge sources*, the page's one "something waits for you" mark; it was violet).
   **A sweep takes what is new, and a bounded amount of it** (v0.79, `sync._scan(shallow=)`, `SWEEP_FILES`, `_sync_artist(auto=True)`; the user's choice, 2026-11-28, after a start sat 10+ minutes on one forum artist).
   (1) A source that is not `complete` -- a few files that never came keep it so -- was read page by page to its very first post at EVERY start (the early stop belongs to a complete source). In a sweep (the refresh at start,
   the automatic refresh) such a source stops at its first known post too: `_scan` answers `walked = None` (no word about completeness; its pending count is left alone), the old backlog is fetched by the card's
