@@ -1225,6 +1225,12 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   procedure fed by hand) and `.github/exe/smoke.py` (the Windows runner's `--background` start must log its result without an error; it logs `tray icon: in the notification area`, so the Win32 prototypes and `NIM_ADD` work on a real
   Windows -- a taskbar that refuses the icon would be a line, not a failure). **Nobody has looked at the notification area itself** (the click, the menu, `TaskbarCreated`, the icon's removal when the process ends): if one of them does
   nothing, `sourcerer.log` and the window procedure (`_Tray._wndproc`) are where to look.
+- **A Sourcerer in the background must not end for an error** (v0.88; the user's screenshot, 2026-11-29: Windows' own "Failed to execute script 'app' due to unhandled exception: unable to open database file", traceback `desktop.main` ->
+  `_serve_until_idle` -> `_idle_over` -> `_staying` -> `db.get_setting` -> `db.connect`): a background Sourcerer lives in `desktop._serve_until_idle`, which asks the database every 30 s whether the switch is on, so **one
+  blip of the database -- a virus scanner or OneDrive holding the file, a drive that wakes up -- ended the whole process and showed a dialog**. Now `_staying()` keeps its last answer (`_STAYING`, primed at the start while the database works;
+  one warning in the log per streak), the loop catches whatever the check trips on and asks again (`log.exception` once per streak), `db.connect()` asks again up to `CONNECT_TRIES` times where the *folder is there* (`CANTOPEN` is not covered by the busy timeout;
+  a folder that is gone is an answer, no wait), and the two threads that read a setting before their loop (`sync.scheduler`, `follows.start`) have it inside their `try` -- an exception there ended the thread for good and nothing was refreshed any more.
+  A new loop that lives as long as the program must catch everything its body can raise. `checks.py` (`background_blip_checks`). What exactly made the user's database unreachable is not known (an install folder under OneDrive, an update over a running instance and a Userdata that was moved are the guesses).
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow

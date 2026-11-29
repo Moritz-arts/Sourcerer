@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sqlite3
+import time
 
 from . import config
 
@@ -165,8 +166,20 @@ COLUMNS = {
 }
 
 
+CONNECT_TRIES, CONNECT_WAIT = 5, 0.6      # a database that is there but cannot be opened is asked for again (below)
+
+
 def connect():
-    con = sqlite3.connect(config.DB_PATH, timeout=30)
+    # "unable to open database file" is not only a missing folder: a virus scanner or a sync client (OneDrive) that holds the file for a moment says it too, and so does a
+    # drive that wakes up. The busy timeout does not cover it, so a folder that is there is asked again; one that is not is an answer.
+    for attempt in range(CONNECT_TRIES):
+        try:
+            con = sqlite3.connect(config.DB_PATH, timeout=30)
+            break
+        except sqlite3.OperationalError:
+            if attempt == CONNECT_TRIES - 1 or not config.DB_PATH.parent.is_dir():
+                raise
+            time.sleep(CONNECT_WAIT)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
