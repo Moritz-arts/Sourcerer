@@ -609,7 +609,11 @@ def start():
     def run():
         time.sleep(random.uniform(90, 150))
         global _retry
-        first = db.get_setting("scan_on_start") == "1"          # (the start's own look; without it the first comes with the schedule)
+        try:
+            first = db.get_setting("scan_on_start") == "1"      # (the start's own look; without it the first comes with the schedule)
+        except Exception:
+            log.exception("follows")
+            first = False
         while True:
             _retry = False
             try:

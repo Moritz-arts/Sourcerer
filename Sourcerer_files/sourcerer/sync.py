@@ -471,16 +471,14 @@ def scheduler():
         threading.Thread(target=restamp, daemon=True, name="file-times").start()
         # "Refresh at every start" (Settings > Auto-download): the cards with auto-download that are due -- not read within Automatic refresh's hours, _cooling --
         # look for new posts and download what they find; the accounts the logins follow are looked at by follows.start. With Automatic refresh off nothing is read.
-        if db.get_setting("scan_on_start") == "1" and db.refresh_hours():
-            try:
-                if enqueue(auto=True):
-                    event("info", "Refreshing the artists with auto-download, as at every start")
-            except Exception:
-                log.exception("refresh at start")
+        try:
+            if db.get_setting("scan_on_start") == "1" and db.refresh_hours() and enqueue(auto=True):
+                event("info", "Refreshing the artists with auto-download, as at every start")
+        except Exception:
+            log.exception("refresh at start")
         next_check = time.monotonic() + random.uniform(*ACCOUNT_HOURS) * 3600
         while True:
             time.sleep(60)
-            _upgrade_gallery_dl()
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + random.uniform(*ACCOUNT_HOURS) * 3600
                 try:
@@ -488,6 +486,7 @@ def scheduler():
                 except Exception:
                     log.exception("account check")
             try:
+                _upgrade_gallery_dl()                # (inside the try: a database that cannot be read for a moment must not end the scheduler for good)
                 if _auto_due(time.time()):
                     time.sleep(random.randint(0, 180))
                     if time.monotonic() - _swept < SWEEP_GAP:

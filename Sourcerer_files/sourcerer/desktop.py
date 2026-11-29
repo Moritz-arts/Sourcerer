@@ -279,9 +279,21 @@ def _window_problem():
     return None
 
 
+_STAYING = {"now": False, "failed": False}      # what _staying() answered last, and whether the database could not be read the last time
+
+
 def _staying():
-    """"Run in the background when Windows starts" is on: Sourcerer is not closed for want of a page or a window."""
-    return autostart.supported() and db.get_setting("autostart") == "1"
+    """"Run in the background when Windows starts" is on: Sourcerer is not closed for want of a page or a window. A database that cannot be read for a moment (a drive that sleeps or
+    is gone, a scanner holding the file) must not decide: the answer is then the last one that was read -- the user's v0.87 got a window of Windows' own, "Failed to execute script
+    'app' due to unhandled exception: unable to open database file", out of this call, and the background Sourcerer was gone."""
+    try:
+        _STAYING["now"] = autostart.supported() and db.get_setting("autostart") == "1"
+        _STAYING["failed"] = False
+    except Exception as e:
+        if not _STAYING["failed"]:
+            _STAYING["failed"] = True
+            log.warning("The setting 'run in the background' cannot be read (%s); Sourcerer goes on as it was", e)
+    return _STAYING["now"]
 
 
 def _idle_over():
@@ -292,9 +304,18 @@ def _idle_over():
 
 def _serve_until_idle():
     """Browser mode without a console: run while a page is open, or a sync is -- and always while Sourcerer is to stay in the background."""
+    failed = False
     while True:
         time.sleep(30)
-        if _idle_over():
+        try:
+            over = _idle_over()
+            failed = False
+        except Exception:                   # this loop is what keeps a background Sourcerer alive: whatever the check trips on, it asks again in 30 seconds
+            if not failed:
+                log.exception("the idle check")
+                failed = True
+            continue
+        if over:
             log.info("No page open for %d minutes -- Sourcerer stops.", IDLE_MINUTES)
             return 0
 
@@ -329,6 +350,7 @@ def main(argv=None):
     _after_update()
     net.apply_settings()
     autostart.refresh(db.get_setting("autostart") == "1")       # (the entry follows the setting: a moved program is found, a leftover one goes)
+    _staying()                              # (the answer is kept while the database works: see _staying)
     sync.scheduler()
     follows.start()
     httpd = make_server("127.0.0.1", args.port, server.app, threaded=True)

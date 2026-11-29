@@ -3440,6 +3440,75 @@ def autostart_checks():
         db.set_setting("autostart", was)
 
 
+def background_blip_checks():
+    """2026-11-29, the user's screenshot: a Sourcerer in the background ended with Windows' own "Failed to execute script 'app' due to unhandled exception: unable to open
+    database file" -- the idle loop of desktop.main asked the database whether the setting 'run in the background' was on, and one answer that did not come ended the process.
+    A database that cannot be opened for a moment (a scanner, a sync client, a drive that wakes up) must cost nothing: the loop goes on, the setting keeps its last answer, and
+    connect() asks again where the folder is there."""
+    import sqlite3
+    from sourcerer import autostart, config, desktop
+    saved = autostart.supported, db.get_setting, dict(desktop._STAYING), desktop._idle_over, desktop.time, db.sqlite3, db.time, config.DB_PATH
+    real_get = db.get_setting
+    try:
+        autostart.supported = lambda: True
+        db.get_setting = lambda key, default=None: "1" if key == "autostart" else real_get(key, default)
+        check(desktop._staying() is True, "the setting 'run in the background' is read")
+
+        def blip(key, default=None):
+            raise sqlite3.OperationalError("unable to open database file")
+        db.get_setting = blip
+        check(desktop._staying() is True and desktop._staying() is True, "a database that cannot be read for a moment does not change the answer, and does not raise")
+        db.get_setting = lambda key, default=None: "0" if key == "autostart" else real_get(key, default)
+        check(desktop._staying() is False, "the next answer that can be read is the setting's")
+
+        seq = iter([RuntimeError("the check tripped"), False, True])
+        asked = []
+
+        def idle():
+            value = next(seq)
+            asked.append(value)
+            if isinstance(value, Exception):
+                raise value
+            return value
+        desktop._idle_over = idle
+        desktop.time = types.SimpleNamespace(sleep=lambda seconds: None, monotonic=time.monotonic, time=time.time)
+        check(desktop._serve_until_idle() == 0 and len(asked) == 3, "the idle loop asks again after a check that raised, and still ends when Sourcerer is idle", asked)
+        desktop._idle_over, desktop.time = saved[3], saved[4]
+
+        calls = []
+        real_connect = sqlite3.connect
+
+        def flaky(path, timeout=30, fail=2):
+            calls.append(1)
+            if len(calls) <= fail:
+                raise sqlite3.OperationalError("unable to open database file")
+            return real_connect(path, timeout=timeout)
+        db.sqlite3 = types.SimpleNamespace(connect=flaky, Row=sqlite3.Row, OperationalError=sqlite3.OperationalError)
+        db.time = types.SimpleNamespace(sleep=lambda seconds: None)
+        con = db.connect()
+        con.close()
+        check(len(calls) == 3, "connect() asks again when the folder is there and the file cannot be opened for a moment", len(calls))
+        calls.clear()
+        db.sqlite3 = types.SimpleNamespace(connect=lambda path, timeout=30: flaky(path, timeout, fail=99), Row=sqlite3.Row, OperationalError=sqlite3.OperationalError)
+        try:
+            db.connect()
+            ok = False
+        except sqlite3.OperationalError:
+            ok = True
+        check(ok and len(calls) == db.CONNECT_TRIES, "... and gives up after CONNECT_TRIES, with the database's own words", len(calls))
+        calls.clear()
+        config.DB_PATH = pathlib.Path(tempfile.gettempdir()) / "sourcerer-no-such-folder-0f1e" / "sourcerer.db"
+        try:
+            db.connect()
+            ok = False
+        except sqlite3.OperationalError:
+            ok = True
+        check(ok and len(calls) == 1, "a folder that is not there is an answer, not a blip", len(calls))
+    finally:
+        autostart.supported, db.get_setting, desktop._STAYING, desktop._idle_over, desktop.time, db.sqlite3, db.time, config.DB_PATH = saved
+        desktop._STAYING.update(saved[2])
+
+
 def tray_checks():
     """2026-11-29: Sourcerer in the background has an icon in Windows' notification area (tray.py): a click opens it, the menu opens or quits it, it comes back when Explorer
     restarts and goes with the process. The Win32 libraries are made-up here (they record what they were asked); the window messages are fed to the window procedure by hand."""
@@ -3714,7 +3783,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
