@@ -93,9 +93,9 @@ in-app update for the Python version and the installed Windows copy; *Actions �
 1. **One feed per login site instead of one read per account** — X's following timeline, pixiv's `follow_latest`, Patreon's stream,
    the Mastodon / Misskey home timeline, a forum's news feed — filling a metadata-only timeline so *All artists* opens without
    asking every site. First measure with a real login whether a feed shows every post of every followed account.
-2. **pixivFanbox: an own lister instead of gallery-dl** — no `post.info` for posts already saved (a full walk asks it for every post today), the site's real answers
-   instead of warnings read from a log, the pinned post by its flag, and perhaps one feed request that says which creators have anything new. Everything known about the
-   API, its shapes and the risks is in `.claude/CLAUDE.md` ("TODO: an own lister for pixivFanbox"); it cannot be tried with a login here, so read every shape tolerantly.
+2. **pixivFanbox: Sourcerer's own listing as the main path** — it exists as the fallback when gallery-dl's requests for posts are refused (it lists the creator itself and asks `post.info`
+   only for posts the library lacks); still to do: use it first, an edited post (`updatedDatetime`), and perhaps one feed request that says which creators have anything new. Everything known about the
+   API, its shapes and the risks is in `.claude/CLAUDE.md` ("gallery-dl's requests for posts are refused..."); it cannot be tried with a login here, so read every shape tolerantly.
 3. **Recommended view** — suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss.
 4. **Limits, tuned by the request tally** — a daily backfill quota, Refresh all in the order of the oldest read, follow lists weekly.
 5. **Standalone builds** — in-app update for macOS, the AppImage and portable copies; first runs on real desktops; signing and notarising.
