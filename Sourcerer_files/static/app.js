@@ -2806,7 +2806,7 @@ function accBox(a, win) {
     }
     if (a.logged_in) {
       btns += '<button type="button" data-acc="check" title="Ask the site whether the login still works"' +
-        (S.accChecking[a.key] ? " disabled" : "") + ">Check</button>" + '<button type="button" data-acc="logout">Log out</button>';
+        (S.accChecking[a.key] ? " disabled" : "") + ">Check</button>" + '<button type="button" class="logout" data-acc="logout">Log out</button>';
     } else {
       btns += '<button type="button" data-acc="drop" title="Forget this attempt">Remove</button>';   // a login that failed or was closed
     }
