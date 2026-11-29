@@ -306,6 +306,24 @@ def restart_works(data, old_pid):
     return None
 
 
+def handover_works(data, old_pid):
+    """A normal start finds a Sourcerer that runs in the background (no window): it asks it to come forward (/api/focus), and it hands over -- the old one goes,
+    a new one that is not in the background answers on its own, like Restart."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    info = json.loads((data / "running.json").read_text(encoding="utf-8"))
+    opener.open(urllib.request.Request("http://127.0.0.1:%d/api/focus" % info["port"], data=b""), timeout=30).close()
+    end = time.time() + 90
+    while time.time() < end:
+        try:
+            info = json.loads((data / "running.json").read_text(encoding="utf-8"))
+            if info["pid"] != old_pid and wait_for(info["port"], 2):
+                return info
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(1)
+    return None
+
+
 def kill(pid):
     if os.name == "nt":
         subprocess.call(["taskkill", "/F", "/T", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -374,6 +392,24 @@ def main():
                 kill(again["pid"])
     finally:
         stop(app)
+
+    # --background, the start with Windows: it serves with no window and says so in running.json, a second one leaves at once, and a normal start asks it to hand over.
+    quiet = start("--background", "--port", str(PORT + 2))
+    try:
+        ping = wait_for(PORT + 2)
+        check(bool(ping), "--background starts and answers")
+        if ping:
+            info = json.loads((data / "running.json").read_text(encoding="utf-8"))
+            check(info.get("background") is True and info.get("port") == PORT + 2, "... and running.json says it runs in the background", info)
+            second = subprocess.run([str(exe), "--background"], cwd=str(work), env=env, timeout=60)
+            check(second.returncode == 0 and bool(wait_for(PORT + 2, 5)), "a second --background start leaves at once, the first goes on")
+            began = time.time()
+            again = handover_works(data, ping["pid"])
+            check(bool(again) and again.get("background") is False, "a normal start finds it and it hands over: it restarts into a window", "in %.1f s" % (time.time() - began))
+            if again:
+                kill(again["pid"])
+    finally:
+        stop(quiet)
 
     if asset.name.endswith(".exe"):
         installer_update(asset, exe, data, start)

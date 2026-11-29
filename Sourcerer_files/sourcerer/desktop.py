@@ -8,6 +8,10 @@ launch.py starts this detached from its console (SOURCERER_DETACHED) and waits
 for Userdata/running.json, which says that Sourcerer serves and on which port.
 In the browser there is then no console to close: the page's Quit button ends
 Sourcerer, and so does a page that has not been open for IDLE_MINUTES.
+
+--background is the same without any window or page: the start with Windows (autostart.py) -- the server and the schedulers run, nothing is
+shown, and it never stops by itself while "Run in the background when Windows starts" is on. A window that is closed while that setting is
+on leaves Sourcerer running the same way.
 """
 import argparse
 import importlib.util
@@ -28,7 +32,7 @@ import webbrowser
 
 from werkzeug.serving import make_server
 
-from . import avatars, config, db, follows, net, server, sync
+from . import autostart, avatars, config, db, follows, net, server, sync
 
 log = logging.getLogger("sourcerer")
 RUNNING = config.USERDATA / "running.json"
@@ -104,8 +108,8 @@ def _after_update():
         sync.event("error", "The update did not go through: %s -- details in Settings > Updates" % why)
 
 
-def _announce(port):
-    RUNNING.write_text(json.dumps({"app": "sourcerer", "pid": os.getpid(), "port": port,
+def _announce(port, background=False):
+    RUNNING.write_text(json.dumps({"app": "sourcerer", "pid": os.getpid(), "port": port, "background": background,
                                    "version": config.VERSION, "started": time.time()}),
                        encoding="utf-8")
 
@@ -275,12 +279,22 @@ def _window_problem():
     return None
 
 
+def _staying():
+    """"Run in the background when Windows starts" is on: Sourcerer is not closed for want of a page or a window."""
+    return autostart.supported() and db.get_setting("autostart") == "1"
+
+
+def _idle_over():
+    """Whether a Sourcerer with no console has nothing left to wait for: no page for IDLE_MINUTES, no sync -- and it is not to stay in the background."""
+    return bool(os.environ.get("SOURCERER_DETACHED")) and not sync.status()["running"] and not _staying() and \
+        time.monotonic() - server.LAST_SEEN[0] > IDLE_MINUTES * 60
+
+
 def _serve_until_idle():
-    """Browser mode without a console: run while a page is open, or a sync is."""
+    """Browser mode without a console: run while a page is open, or a sync is -- and always while Sourcerer is to stay in the background."""
     while True:
         time.sleep(30)
-        if os.environ.get("SOURCERER_DETACHED") and not sync.status()["running"] and \
-                time.monotonic() - server.LAST_SEEN[0] > IDLE_MINUTES * 60:
+        if _idle_over():
             log.info("No page open for %d minutes -- Sourcerer stops.", IDLE_MINUTES)
             return 0
 
@@ -291,6 +305,7 @@ def main(argv=None):
     parser.add_argument("--no-open", action="store_true", help="open nothing; just serve")
     parser.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free)")
     parser.add_argument("--restart", action="store_true", help="exe: wait until the running Sourcerer is gone")
+    parser.add_argument("--background", action="store_true", help="no window: serve and refresh in the background (what starting with Windows does)")
     args = parser.parse_args(argv)
 
     if config.FROZEN:                       # launch.py does both for the launchers
@@ -298,8 +313,12 @@ def main(argv=None):
             if not _running():
                 break
             time.sleep(0.3)
-        if _running(focus=True):
+        if _running(focus=not args.background):      # (a start with Windows must not bring a running Sourcerer's window forward)
             return 0
+    elif args.background and _running():             # (the entry of autostart.py runs app.py itself, not launch.py, which looks for a running one)
+        return 0
+    if args.background:
+        os.environ.setdefault("SOURCERER_DETACHED", "1")     # nobody to close a console: the idle rule decides (not while _staying)
     _logging()
     db.init()
     avatars.prune()                         # (kept profile pictures of cards that are gone)
@@ -309,6 +328,7 @@ def main(argv=None):
     shutil.rmtree(config.USERDATA / "Thumbs", ignore_errors=True)
     _after_update()
     net.apply_settings()
+    autostart.refresh(db.get_setting("autostart") == "1")       # (the entry follows the setting: a moved program is found, a leftover one goes)
     sync.scheduler()
     follows.start()
     httpd = make_server("127.0.0.1", args.port, server.app, threaded=True)
@@ -316,9 +336,11 @@ def main(argv=None):
     threading.Thread(target=httpd.serve_forever, daemon=True, name="server").start()
     log.info("Sourcerer v%s at %s", config.VERSION, url)
     server.URL = url
-    _announce(httpd.server_port)
+    server.HEADLESS = args.background
+    _announce(httpd.server_port, args.background)
+    no_open = args.no_open or args.background
     try:
-        if not (args.browser or args.no_open):
+        if not (args.browser or no_open):
             try:
                 problem = _window_problem()
                 if problem:
@@ -348,11 +370,19 @@ def main(argv=None):
                     if "gui" in parameters and not importlib.util.find_spec("gi"):
                         options["gui"] = "qt"       # without it pywebview tries GTK first and every start logs "GTK cannot be loaded" with a traceback
                 webview.start(**options)
-                return 0                                      # the window was closed
+                if not _staying():
+                    return 0                                  # the window was closed
+                # "Run in the background when Windows starts" is on: the window goes, Sourcerer stays (the power button in a window quits it;
+                # opening Sourcerer again hands over to a new window, server.focus).
+                log.info("The window was closed; Sourcerer goes on in the background.")
+                server.WINDOW = None
+                server.HEADLESS = True
+                _announce(httpd.server_port, True)
+                return _serve_until_idle()
             except Exception as e:
                 server.WINDOW = None
                 log.info("No app window (%s) -- opening the browser instead.", e)
-        if not args.no_open:
+        if not no_open:
             webbrowser.open(url)
         if not os.environ.get("SOURCERER_DETACHED"):
             print("\n  Sourcerer runs at %s -- close this window to stop it.\n" % url, flush=True)

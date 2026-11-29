@@ -24,6 +24,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
   alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
 * there is no Refresh all: /api/sync wants an artist, the accounts every login follows are asked from Manage Accounts (server.py: refresh_follows -> follows.look_async);
+* starting with Windows in the background (autostart.py, server.focus, desktop._staying, _announce);
 * gallery.picture for a site with no resolver (the booru-like case the forum fix must not change).
 * a forum's videos, animated WebPs and crops (xenforo._media, net.fetch_picture / sniff, gallery.picture, server.py): the type comes from the extension and
   from the file's first bytes when the server says only octet-stream, a clip is held to a larger limit than a picture and kept apart in memory, a video with
@@ -2871,10 +2872,175 @@ def settings_move_checks():
 
 # ---- starting with Windows, in the background -------------------------------------------------------------------------------------------------------
 
+def autostart_checks():
+    """2026-11-29: "Run in the background when Windows starts": one per-user entry in the startup list that starts Sourcerer with --background (no window; the server and the
+    schedulers run). The entry follows the switch, a start with the setting on writes it again, a Reset takes it out; a Sourcerer without a window hands over to a new one
+    that opens its window when it is started again, and goes on in the background when its window is closed."""
+    import os
+    from sourcerer import autostart, config, desktop, security, updater
+    store = {}
+
+    class Key:
+        def __init__(self, path):
+            self.path = path
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    reg = types.ModuleType("winreg")
+    reg.HKEY_CURRENT_USER, reg.KEY_READ, reg.KEY_SET_VALUE, reg.REG_SZ = 1, 1, 2, 1
+
+    def open_key(root, path, reserved, access):
+        if path not in store:
+            raise FileNotFoundError(path)
+        return Key(path)
+    reg.OpenKey = open_key
+
+    def create(root, path, reserved, access):
+        store.setdefault(path, {})
+        return Key(path)
+    reg.CreateKeyEx = create
+    reg.SetValueEx = lambda key, name, reserved, kind, data: store[key.path].__setitem__(name, data)
+
+    def query(key, name):
+        if name not in store[key.path]:
+            raise FileNotFoundError(name)
+        return store[key.path][name], 1
+    reg.QueryValueEx = query
+
+    def delete(key, name):
+        if name not in store[key.path]:
+            raise FileNotFoundError(name)
+        del store[key.path][name]
+    reg.DeleteValue = delete
+    real = {"winreg": sys.modules.get("winreg"), "supported": autostart.supported, "exe": sys.executable, "frozen": config.FROZEN}
+    was = db.get_setting("autostart")
+    sys.modules["winreg"] = reg
+    try:
+        check(autostart.supported() is (sys.platform == "win32"), "starting with the computer is set up for Windows only")
+        # not Windows: nothing is touched, and the switch is refused
+        autostart.supported = lambda: False
+        client = server.app.test_client()
+        check(autostart.apply(True) and autostart.refresh(True) is None and not store and not autostart.enabled(), "elsewhere nothing is written", store)
+        check(client.put("/api/settings", json={"autostart": "1"}).status_code == 400 and db.get_setting("autostart") == "0" and client.put("/api/settings", json={"autostart": "0"}).status_code == 200,
+              "... the switch cannot be turned on, and off is harmless")
+        check(client.get("/api/state").get_json()["autostart"] is False, "... and the page learns that it is not there")
+
+        autostart.supported = lambda: True
+        check(client.get("/api/state").get_json()["autostart"] is True, "on Windows the page shows the switch")
+        # what the entry runs
+        folder = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-autostart-"))
+        (folder / "python.exe").write_bytes(b"")
+        (folder / "pythonw.exe").write_bytes(b"")
+        sys.executable = str(folder / "python.exe")
+        config.FROZEN = False
+        cmd = autostart.command()
+        check(cmd == '"%s" "%s" --background' % (folder / "pythonw.exe", config.ROOT / "app.py"), "from source: the venv's pythonw.exe runs app.py with --background (no console at login)", cmd)
+        (folder / "pythonw.exe").unlink()
+        check(autostart.command().startswith('"%s" ' % (folder / "python.exe")), "... python.exe where there is no pythonw.exe")
+        config.FROZEN = True
+        sys.executable = str(folder / "Sourcerer.exe")
+        check(autostart.command() == '"%s" --background' % (folder / "Sourcerer.exe"), "the standalone program runs itself with --background", autostart.command())
+        # the switch makes and removes the entry
+        check(client.put("/api/settings", json={"autostart": "1"}).status_code == 200 and store[autostart.RUN_KEY][autostart.VALUE] == autostart.command() and autostart.enabled()
+              and db.get_setting("autostart") == "1", "turning the switch on makes the entry in the startup list", store)
+        sys.executable = str(folder / "Sourcerer2.exe")                 # (the program moved)
+        autostart.refresh(True)
+        check(store[autostart.RUN_KEY][autostart.VALUE] == '"%s" --background' % (folder / "Sourcerer2.exe"), "a start with the setting on writes it again, so a moved program is found", store)
+        check(client.put("/api/settings", json={"autostart": "0"}).status_code == 200 and not autostart.enabled() and db.get_setting("autostart") == "0", "turning it off takes the entry out")
+        check(autostart.apply(False) is None, "... and taking out what is not there is no error")
+        autostart.refresh(False)
+        check(autostart.RUN_KEY not in store or autostart.VALUE not in store[autostart.RUN_KEY], "a start with the setting off leaves nothing behind")
+        autostart.apply(True)
+        db.set_setting("autostart", "0")
+        autostart.refresh(db.get_setting("autostart") == "1")
+        check(not autostart.enabled(), "a leftover entry (the settings were reset) is taken out at the start")
+        # an entry that cannot be made: the switch stays where it was
+        reg.CreateKeyEx = lambda *a: (_ for _ in ()).throw(PermissionError("denied"))
+        answer = client.put("/api/settings", json={"autostart": "1"})
+        check(answer.status_code == 400 and "startup list" in answer.get_json()["error"] and db.get_setting("autostart") == "0", "Windows refusing the entry: the switch stays off and the page is told", answer.get_json())
+        reg.CreateKeyEx = create
+
+        # Reset takes the entry out with the settings
+        autostart.apply(True)
+        autostart.refresh(False)
+        check(not autostart.enabled(), "a Reset (security.wipe: autostart.refresh(False)) takes the entry out")
+        check("autostart" in open(pathlib.Path(security.__file__), encoding="utf-8").read(), "... and security.wipe does call it")
+
+        # the background start: what running.json says, when Sourcerer stays, and what a second start does
+        info = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-running-")) / "running.json"
+        running = desktop.RUNNING
+        desktop.RUNNING = info
+        try:
+            desktop._announce(4321, True)
+            a = json.loads(info.read_text(encoding="utf-8"))
+            desktop._announce(4321)
+            b = json.loads(info.read_text(encoding="utf-8"))
+        finally:
+            desktop.RUNNING = running
+        check(a["background"] is True and a["port"] == 4321 and b["background"] is False, "running.json says whether Sourcerer runs in the background", (a, b))
+        saved_env, saved_seen = os.environ.get("SOURCERER_DETACHED"), server.LAST_SEEN[0]
+        try:
+            os.environ["SOURCERER_DETACHED"] = "1"
+            server.LAST_SEEN[0] = time.monotonic() - 3600
+            db.set_setting("autostart", "0")
+            check(desktop._idle_over() is True and desktop._staying() is False, "a Sourcerer without console and page stops after the idle time ...")
+            db.set_setting("autostart", "1")
+            check(desktop._staying() is True and desktop._idle_over() is False, "... not while it is to run in the background")
+            autostart.supported = lambda: False
+            check(desktop._staying() is False, "... and that never holds where the switch does not exist")
+            autostart.supported = lambda: True
+            db.set_setting("autostart", "0")
+            del os.environ["SOURCERER_DETACHED"]
+            check(desktop._idle_over() is False, "a Sourcerer with a console never stops for want of a page")
+        finally:
+            server.LAST_SEEN[0] = saved_seen
+            if saved_env is None:
+                os.environ.pop("SOURCERER_DETACHED", None)
+            else:
+                os.environ["SOURCERER_DETACHED"] = saved_env
+
+        # a second start of a Sourcerer that has no window: it hands over (the Restart button's way) instead of opening a browser tab
+        import webbrowser
+        calls = []
+        real_calls = updater.restart, server._shutdown, webbrowser.open, server.WINDOW, server.HEADLESS
+        updater.restart = lambda: calls.append("restart")
+        server._shutdown = lambda: calls.append("shutdown")
+        webbrowser.open = lambda url: calls.append("browser")
+        try:
+            server.WINDOW = None
+            server.HEADLESS = True
+            answer = client.post("/api/focus").get_json()
+            check(calls == ["restart", "shutdown"] and answer.get("restarting"), "a second start of a Sourcerer in the background: it restarts into a window", (calls, answer))
+            calls.clear()
+            updater.restart = lambda: (_ for _ in ()).throw(RuntimeError("no helper"))
+            answer = client.post("/api/focus").get_json()
+            check(calls == ["browser"] and answer.get("ok"), "... and where it cannot, the page opens in the browser instead", (calls, answer))
+            calls.clear()
+            updater.restart = lambda: calls.append("restart")
+            server.HEADLESS = False
+            client.post("/api/focus")
+            check(calls == ["browser"], "a Sourcerer that is browser-only (no window, not in the background) still opens its page and does not restart", calls)
+        finally:
+            updater.restart, server._shutdown, webbrowser.open, server.WINDOW, server.HEADLESS = real_calls
+        # the page: the switch is hidden unless the server says so, the power button shows while the window's close leaves Sourcerer running
+        html = (REPO / "Sourcerer_files" / "static" / "index.html").read_text(encoding="utf-8")
+        js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+        check('id="row-autostart"' in html and 'class="row hidden" id="row-autostart"' in html and 'S.autostart' in js, "the page hides the switch until the server says it exists")
+        check('btn-quit").classList.toggle("hidden", !!(S.window && !(S.autostart && S.settings.autostart === "1")))' in js, "the power button shows in a window while Sourcerer is to run in the background")
+        shutil.rmtree(folder, ignore_errors=True)
+    finally:
+        sys.modules.pop("winreg", None)
+        if real["winreg"] is not None:
+            sys.modules["winreg"] = real["winreg"]
+        autostart.supported, sys.executable, config.FROZEN = real["supported"], real["exe"], real["frozen"]
+        db.set_setting("autostart", was)
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, settings_move_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, settings_move_checks, autostart_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

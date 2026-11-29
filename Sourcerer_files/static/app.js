@@ -153,6 +153,8 @@ function applySettings() {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   document.documentElement.classList.toggle("no-tile-logo", S.settings.tile_logo === "0");
+  // The power button: in the browser there is no window to close; with "run in the background" the window's close leaves Sourcerer running, so it is the way out.
+  $("btn-quit").classList.toggle("hidden", !!(S.window && !(S.autostart && S.settings.autostart === "1")));
   var days = S.settings.show_days === "1";
   if (days !== S.days) { S.days = days; if (G) { galDays(); galLayout(); } }        // (a gallery that is open is divided, or not, at once)
 }
@@ -334,11 +336,10 @@ var lastLoad = 0, loadTimer = 0, LOAD_GAP = 4000;
 function load() {
   lastLoad = Date.now();
   return api("GET", "/api/state").then(function (d) {
-    S.artists = d.artists; S.apart = apartSet(d.apart); S.sync = d.sync; S.library = d.library; S.window = d.window;
+    S.artists = d.artists; S.apart = apartSet(d.apart); S.sync = d.sync; S.library = d.library; S.window = d.window; S.autostart = !!d.autostart;
     S.frame = d.frame; applyFrame();
     S.sep = d.sep; S.sites = d.sites; S.fields = d.fields; S.settings = d.settings; S.speed = d.speed || {}; S.logins = d.logins || []; S.pauses = d.pauses || [];
     $("version").textContent = "v" + d.version;
-    $("btn-quit").classList.toggle("hidden", S.window);
     applySettings();
     Object.keys(GS).forEach(function (k) { if (+k && !artistById(+k)) galDrop(k); });      // a deleted card's gallery
     if (S.brArtist && !artistById(S.brArtist)) {          // deleted: All artists instead
@@ -2590,6 +2591,8 @@ function fillSettings() {
   fillSecurity();
   fillFollows();
   $("set-scanstart").checked = st.scan_on_start !== "0";
+  $("row-autostart").classList.toggle("hidden", !S.autostart);
+  $("set-autostart").checked = st.autostart === "1";
   $("set-tilelogo").checked = st.tile_logo !== "0";
   $("set-showdays").checked = st.show_days === "1";
   $("set-browselib").checked = st.browse_library !== "0";
@@ -2671,6 +2674,7 @@ $("set-hours").addEventListener("change", function () { saveSetting({ refresh_ho
 $("btn-follows").addEventListener("click", function () {
   api("POST", "/api/follows/refresh").then(function () { toast("Looking for new followed accounts…"); lastKey = ""; }).catch(fail);
 });
+$("set-autostart").addEventListener("change", function () { saveSetting({ autostart: this.checked ? "1" : "0" }); });
 $("btn-settings").addEventListener("click", function () { openSettings(S.update && S.update.available ? "updates" : null); });
 // ---- log files ----------------------------------------------------------------
 var LG = { files: [], name: "", problems: false, timer: 0 };
@@ -3251,7 +3255,7 @@ $("btn-acc-check").addEventListener("click", function () {
 $("btn-quit").addEventListener("click", function () {
   api("POST", "/api/quit").then(function () {
     $("overlay-title").textContent = "Sourcerer has stopped";
-    $("overlay-text").textContent = "You can close this tab. The start file starts it again.";
+    $("overlay-text").textContent = S.window ? "Start it again from its icon or the start file." : "You can close this tab. The start file starts it again.";
     $("overlay").classList.remove("hidden");
   }).catch(fail);
 });

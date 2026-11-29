@@ -24,7 +24,7 @@ import sqlite3
 import threading
 import time
 
-from . import accounts, config, db
+from . import accounts, autostart, config, db
 
 log = logging.getLogger(__name__)
 KEY = "master_hash"            # in the settings table, which /api/settings does not show (not in DEFAULTS)
@@ -179,6 +179,7 @@ def wipe():
     finally:
         con.close()
     db.init()
+    autostart.refresh(False)                     # the entry in Windows' startup list is the one thing kept outside Userdata: it goes with the settings
     _hash[0] = None
     with _lock:
         _tokens.clear()
