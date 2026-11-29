@@ -153,8 +153,9 @@ function applySettings() {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   document.documentElement.classList.toggle("no-tile-logo", S.settings.tile_logo === "0");
-  // The power button: in the browser there is no window to close; with "run in the background" the window's close leaves Sourcerer running, so it is the way out.
-  $("btn-quit").classList.toggle("hidden", !!(S.window && !(S.autostart && S.settings.autostart === "1")));
+  // The power button is for a browser tab only, which has no X that ends Sourcerer. A window has one, like every program that starts with Windows: with "run in the
+  // background" its close leaves Sourcerer running (the icon beside the clock quits it), without it the close ends Sourcerer (the user, 2026-11-29).
+  $("btn-quit").classList.toggle("hidden", !!S.window);
   var days = S.settings.show_days === "1";
   if (days !== S.days) { S.days = days; if (G) { galDays(); galLayout(); } }        // (a gallery that is open is divided, or not, at once)
 }
@@ -3266,7 +3267,7 @@ $("btn-acc-check").addEventListener("click", function () {
 $("btn-quit").addEventListener("click", function () {
   api("POST", "/api/quit").then(function () {
     $("overlay-title").textContent = "Sourcerer has stopped";
-    $("overlay-text").textContent = S.window ? "Start it again from its icon or the start file." : "You can close this tab. The start file starts it again.";
+    $("overlay-text").textContent = "You can close this tab. The start file starts it again.";
     $("overlay").classList.remove("hidden");
   }).catch(fail);
 });

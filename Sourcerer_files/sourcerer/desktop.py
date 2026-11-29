@@ -373,7 +373,7 @@ def main(argv=None):
                 webview.start(**options)
                 if not _staying():
                     return 0                                  # the window was closed
-                # "Run in the background when Windows starts" is on: the window goes, Sourcerer stays (the power button in a window quits it;
+                # "Run in the background when Windows starts" is on: the window goes, Sourcerer stays (the icon beside the clock quits it, tray.py;
                 # opening Sourcerer again hands over to a new window, server.focus).
                 log.info("The window was closed; Sourcerer goes on in the background.")
                 server.WINDOW = None

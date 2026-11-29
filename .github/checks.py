@@ -3426,11 +3426,11 @@ def autostart_checks():
             check(calls == ["browser"], "a Sourcerer that is browser-only (no window, not in the background) still opens its page and does not restart", calls)
         finally:
             updater.restart, server._shutdown, webbrowser.open, server.WINDOW, server.HEADLESS = real_calls
-        # the page: the switch is hidden unless the server says so, the power button shows while the window's close leaves Sourcerer running
+        # the page: the switch is hidden unless the server says so; the power button is for a browser tab only (a window's X leaves Sourcerer running or ends it, as the switch says)
         html = (REPO / "Sourcerer_files" / "static" / "index.html").read_text(encoding="utf-8")
         js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
         check('id="row-autostart"' in html and 'class="row hidden" id="row-autostart"' in html and 'S.autostart' in js, "the page hides the switch until the server says it exists")
-        check('btn-quit").classList.toggle("hidden", !!(S.window && !(S.autostart && S.settings.autostart === "1")))' in js, "the power button shows in a window while Sourcerer is to run in the background")
+        check('btn-quit").classList.toggle("hidden", !!S.window)' in js, "the power button shows in a browser tab only, never in a window -- also while Sourcerer is to run in the background")
         shutil.rmtree(folder, ignore_errors=True)
     finally:
         sys.modules.pop("winreg", None)
