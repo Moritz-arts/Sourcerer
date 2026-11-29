@@ -504,22 +504,6 @@ def spend(url, n=1):
         pause(url, tomorrow - time.time() + _hours(0.5, 3), "today's %d %s" % (day_limit(site), BUDGET_REST))
 
 
-SCAN_SHARE = 0.5            # a sweep's look at cards that do not download (the one scan of a card never read) may use this much of a day's budget
-
-
-def scan_room(url):
-    """Whether a look at a card that does not download may still be made on this site today: a sweep over hundreds of
-    follows must leave the rest of the day's requests to the artists that download, to Browse and to single pictures."""
-    site = site_of(url)
-    limit = day_limit(site) if site in BUDGETS else None
-    if not limit:
-        return True
-    with _lock:
-        entry = _stored("spent").get(site)
-    used = entry[1] if entry and entry[0] == time.strftime("%Y-%m-%d") else 0
-    return used < limit * SCAN_SHARE
-
-
 # ---- what was really asked, and what the sites say about their limits -------------------------------------
 
 MAX_WINDOW = 3600           # seconds: the longest rate-limit window believed (X's are 15 minutes)

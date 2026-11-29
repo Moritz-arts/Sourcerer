@@ -75,7 +75,7 @@ _auto = set()                # of those, queued by a sweep (the automatic refres
 _cooled = collections.Counter()   # site -> sources a sweep left alone because they were read lately; said once when the sweep is done
 _starting = set()            # popped by a worker, not in _running yet: busy all the same (merge asks, _pick avoids its sites)
 _only = {}                   # artist id -> ids of the only sources a queued sync asks (Browse: download these)
-_modes = {}                  # artist id -> "refresh", "download" or "scan" for a queued job (none: the card's auto-download decides)
+_modes = {}                  # artist id -> "refresh", "download" or "order" for a queued job (none: the card's auto-download decides)
 _followup = {}               # artist id -> sources (None: all) of a download asked for while the card's own job could not take it
 PENDING_KEYS = 400           # posts per source whose keys are kept as "waiting for a download"
 REFRESH_ITEMS = 120          # a sync (refresh) reads a source's newest pages until it has this many posts
@@ -222,39 +222,36 @@ def next_card():
 def enqueue(artist_ids=None, auto=False, only=None, mode=None):
     """Queue artists. None: a sweep -- the cards with auto-download (the automatic refresh and the refresh at start: comparing
     what a card finds with its library is what costs the time, so only those do), each held for Automatic refresh's hours after
-    its last read (_cooling); no other card is in a sweep -- an artist is read when it is opened and by its own Refresh. A listed
-    card never read at all is scanned once (mode "scan": its newest page, no comparison with the
-    library). Returns how many were added. only: the ids of the
+    its last read (_cooling); no other card is in a sweep -- an artist is read when it is opened and by its own Refresh, never
+    in the background (a card made from a login's follows is read the first time somebody opens it). Returns how many were
+    added. only: the ids of the
     sources to ask -- the rest of the card is left alone this time (Browse: download what
     the filter shows). mode: "download" to download, "refresh" to only look; none lets the
-    card's auto-download decide (a sync that downloads what it finds, or not). A card made from a
-    login's follows that has never been read at all is in a sweep too, once.
+    card's auto-download decide (a sync that downloads what it finds, or not).
 
     The longest unsynced first, in a random order among equals: not the same
     cards in the same order every day."""
     global _swept
     with db.connect() as con:
         # Cards only listed (made from a login's follows) are in nobody's sweep: a follow list can be a
-        # thousand accounts, and reading every one of them every day is not what a follow list asks for.
-        # Asking for one -- by name -- takes it into the routine. A card that has never been read is the
-        # exception: an empty card is not what somebody followed an account for, and it is scanned once (the newest
-        # page of each source, within the site's share of the day) -- afterwards the old rule holds over it again.
+        # thousand accounts, and reading every one of them is what spent a day's requests on a site before anybody
+        # looked at an artist. Asking for one -- by name -- takes it into the routine. (Until v0.85 a listed card never
+        # read at all was scanned once; 150 new follows were 150 background requests on a login: the user's rule,
+        # 2026-11-29, is that only the follow lists and the cards with auto-download are read by themselves.)
         rows = con.execute(
-            "SELECT id, auto_download, listed FROM artists" +
-            ("" if artist_ids is not None else
-             " WHERE (listed = 0 AND auto_download = 1) OR (listed = 1 AND last_sync IS NULL)") +
+            "SELECT id FROM artists" +
+            ("" if artist_ids is not None else " WHERE listed = 0 AND auto_download = 1") +
             " ORDER BY COALESCE(last_sync, ''), RANDOM()").fetchall()
         ids = [r[0] for r in rows]
-        unread = {r[0] for r in rows if r[2]} if artist_ids is None else set()   # (listed and never read: a sweep only scans it)
         if artist_ids is not None and not auto:
             con.executemany("UPDATE artists SET listed = 0 WHERE id = ?", [(i,) for i in artist_ids])
     if artist_ids is not None:
         wanted = set(artist_ids)
         ids = [i for i in ids if i in wanted]
-    followed = upgraded = 0
+    followed = 0
     with _lock:
         # A download asked for while the same card is only being looked at follows it.
-        follows = {i for i, c in _running.items() if mode == "download" and c.get("mode") in ("refresh", "scan")}
+        follows = {i for i, c in _running.items() if mode == "download" and c.get("mode") == "refresh"}
         waiting, busy = set(_queue), set(_running) | _starting          # (sets: a sweep passes every card, and the lock is held)
         added = [i for i in ids if i not in waiting and (i not in busy or i in follows)]
         new = set(added)
@@ -266,8 +263,6 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None):
                 _only.pop(i, None)
             if mode:
                 _modes[i] = mode
-            elif i in unread:
-                _modes[i] = "scan"                 # a card that does not download is only looked at
             else:
                 _modes.pop(i, None)
         # Asked for again while it waits. A download for the whole card covers whatever waits; a
@@ -278,9 +273,6 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None):
             if i in new:
                 continue
             if i in waiting:
-                if _modes.get(i) == "scan" and not mode and artist_ids is not None:
-                    _modes.pop(i, None)                # asked for by name while it waits for a mere scan: a look of its own
-                    upgraded += 1
                 if not only and mode == "download":
                     _only.pop(i, None)
                     _modes[i] = "download"
@@ -307,7 +299,7 @@ def enqueue(artist_ids=None, auto=False, only=None, mode=None):
         # Under the same lock a worker leaves in when it runs dry, so an artist queued in that
         # moment never waits for a worker that is gone.
         _spawn()
-    return len(added) + followed + upgraded
+    return len(added) + followed
 
 
 def _unqueue(artist_id):
@@ -928,13 +920,11 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             return
         # No mode asked for: a card with auto-download downloads what it finds, any other only looks.
         download = (mode or ("download" if artist["auto_download"] else "refresh")) == "download"
-        scanning = mode == "scan"
         ordering = mode == "order"          # (walk every page and put the saved files in the listing's order: no download)
         rows = con.execute("SELECT * FROM sources WHERE artist_id = ? ORDER BY id",
                            (artist_id,)).fetchall()
-        # (a scan compares with the last look, not the library: a big card's keys are not read for nothing)
-        known = set() if scanning or ordering else _saved_keys(con, artist, restore=not auto)
-        held = [] if scanning or ordering else con.execute("SELECT remote_key, count FROM failures WHERE artist_id = ?",
+        known = set() if ordering else _saved_keys(con, artist, restore=not auto)
+        held = [] if ordering else con.execute("SELECT remote_key, count FROM failures WHERE artist_id = ?",
                                                (artist_id,)).fetchall()
     # A site that skips what is saved by a work's first page (pixiv) must still list a work
     # whose other pages are unfinished -- and not one given up on, which would be listed on
@@ -957,18 +947,17 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     cur = {"artist_id": artist_id, "name": artist["name"], "phase": "scan", "done": 0, "total": 0,
            "first": any(not s["complete"] for s in srcs), "new": 0, "duplicates": 0,
            "failed": 0, "existing": 0, "file": "", "size": 0, "found": 0, "scanning": len(srcs) if stream else 0,
-           "mode": "download" if download else "scan" if scanning else "order" if ordering else "refresh"}
+           "mode": "download" if download else "order" if ordering else "refresh"}
     with _lock:
         _running[artist_id] = cur
         if len(_running) == 1:
             _speed.clear()
-    if not scanning:             # (a scan of hundreds of cards would fill the log with "Checking" and ask every profile again)
-        event("start", "Checking %d %s" % (len(srcs), "source" if len(srcs) == 1 else "sources"), artist)
-        if auto:
-            refresh_avatar(artist_id)
-        else:                        # a card asked for by name (Refresh, Download): its profile picture is looked for again now, and its kept file at the next view
-            refresh_avatar(artist_id, force=True)
-            avatars.stale(artist_id)
+    event("start", "Checking %d %s" % (len(srcs), "source" if len(srcs) == 1 else "sources"), artist)
+    if auto:
+        refresh_avatar(artist_id)
+    else:                        # a card asked for by name (Refresh, Download): its profile picture is looked for again now, and its kept file at the next view
+        refresh_avatar(artist_id, force=True)
+        avatars.stale(artist_id)
 
     todo, walked, logins, looked = [], {}, set(), set()
     gave_up = {r[0] for r in held if r[1] >= GIVE_UP}      # a look does not count what was given up on
@@ -1050,9 +1039,6 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             with _lock:
                 _cooled[where] += 1
             return None
-        elif scanning and not net.scan_room(src["url"]):
-            _scan_told(where, site.LABEL)             # a sweep has had its share of the day's requests here: the rest is for downloads
-            return None
         else:
             if careful:
                 _space_out(where, artist_id, focused)
@@ -1067,8 +1053,6 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                                                                        emit=(lambda items: hand_over(src, site, items)) if stream else None)
                     if stream:
                         fresh = []                                    # (all of it is on its way: nothing is left for the classic path)
-                elif scanning:
-                    fresh, capped = _peek(src, site, cur), False
                 else:
                     fresh, capped = _glance(src, site, known | gave_up, cur), False
                 out.update(looked=True, fresh=fresh)
@@ -1127,8 +1111,6 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                 looked.add(src["id"])
             todo += [(src, out["site"], m) for m in out["fresh"]]
 
-    if scanning:
-        return _peeked(artist, todo, cur, logins, looked)
     if ordering:
         return _ordered(artist, {sid: out for sid, out in results.items() if out}, cur, logins)
     if not download:
@@ -1242,59 +1224,6 @@ def _numbers(artist_id, todo):
         row = con.execute("SELECT name_counter FROM artists WHERE id = ?", (artist_id,)).fetchone()
     start = row[0] if row else 0
     return {(src["id"], m.remote_key): start + i for i, (src, _site, m) in enumerate(todo, 1)}
-
-
-_scan_said = {}              # site -> the day it was said that scans wait for tomorrow
-
-
-def _scan_told(where, label):
-    day = time.strftime("%Y-%m-%d")
-    with _lock:
-        if _scan_said.get(where) == day:
-            return
-        _scan_said[where] = day
-    if db.get_setting("scan_told:" + where) == day:       # (said before the last restart: not at every start again)
-        return
-    db.set_setting("scan_told:" + where, day)
-    event("info", "%s: the looks at artists that do not download have used half of today's requests; the rest waits for "
-          "tomorrow, so downloads and Browse keep theirs" % label)
-
-
-def _peek(src, site, cur):
-    """A scan: the newest page of a source, kept as its snapshot (Browse opens from it and "Latest activity" reads the
-    newest post's date from it), and which of its posts the last look did not have -- not which the library lacks. One
-    request. With no earlier snapshot there is nothing to compare: nothing is claimed new."""
-    before = snapshots.load(src["id"])
-    old = {m.remote_key for m in before.items} if before else None
-    listing = site.pages(src["url"])
-    try:
-        items = next(listing, [])
-    finally:
-        close = getattr(listing, "close", None)
-        if close:
-            close()
-    snapshots.save(src["id"], items)
-    fresh = [m for m in items if old is not None and m.remote_key not in old]
-    with _lock:
-        cur["found"] += len(fresh)
-    return fresh
-
-
-def _peeked(artist, todo, cur, logins, looked):
-    """The end of a scan: said only when something is new (a sweep over hundreds of cards must not bury the log; a site
-    that rests says so once, in net). Nothing is counted against the library."""
-    artist_id = artist["id"]
-    for where in logins:
-        _used[where] = (artist_id, time.monotonic())
-    cancelled = _cancelled(cur)
-    if looked:                 # (a card nothing was asked of -- a site rests -- says nothing and is not "looked at")
-        with db.connect() as con:
-            con.execute("UPDATE artists SET last_sync = ? WHERE id = ?", (_now(), artist_id))
-    if cancelled:
-        event("cancelled", "Cancelled", artist)
-    elif todo:
-        event("info", "%d new post%s online since the last look" % (len(todo), "" if len(todo) == 1 else "s"), artist,
-              new=len(todo))
 
 
 def _ordered(artist, results, cur, logins):

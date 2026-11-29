@@ -889,7 +889,6 @@ def tune_checks():
     net.spend("https://x.com/home")
     got = net.paused("https://x.com/")
     check(got is not None and "today's 100 requests" in got[1], "the 100th ends the day, with the user's figure", got)
-    check(not net.scan_room("https://x.com/home"), "and a sweep leaves the site alone from half of it on")
     client.put("/api/speed", json={"reset": "limits"})
     check(net.day_limit("x") == 600 and not net.tuning(), "the limits can be reset too")
     net._state["spent"], net._state["paused"] = {}, {}
@@ -1590,7 +1589,7 @@ def resume_checks():
         check(21 in queued and 31 in queued, "automatic sync queues the cards with auto-download", sorted(queued))
         check(time.monotonic() - sync._swept < 5, "a sweep that queued cards is remembered: the automatic sync due minutes later is skipped")
         check(32 not in queued and 33 not in queued, "... and not the ones without it, nor a card that is only listed")
-        check(34 in queued and modes.get(34) == "scan" and modes.get(31) is None, "... a listed card never read is only scanned, the others download", modes)
+        check(34 not in queued and modes.get(31) is None, "... and not a listed card that was never read either: nothing reads a follow in the background (v0.86), the cards with auto-download download", (sorted(queued), modes))
         sync._queue.clear()
         client = server.app.test_client()
         client.post("/api/artists/33/auto-download", json={"on": True})
@@ -1826,19 +1825,6 @@ def review_checks():
     finally:
         xsrc._ids, xsrc._gdl.available, xsrc._gdl.items, accounts.logged_in = saved
         db.set_setting("x_ids", "{}")
-
-    # 7. the day's "half of today's requests" line is said once a day, not at every start
-    try:
-        db.set_setting("scan_told:w.example", "")
-        sync._scan_said.clear()
-        sync._log.clear()
-        sync._scan_told("w.example", "Wsite")
-        sync._scan_said.clear()                                           # (a restart)
-        sync._scan_told("w.example", "Wsite")
-        check(len([e for e in sync._log if "half of today's requests" in e["text"]]) == 1, "the notice that a site's scans wait for tomorrow is said once a day, also across a restart")
-    finally:
-        db.set_setting("scan_told:w.example", "")
-        sync._scan_said.clear()
 
 
 def fanbox_checks():
