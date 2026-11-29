@@ -278,6 +278,13 @@ def init():
                 con.execute("DELETE FROM settings WHERE key = 'name_prefix'")
             con.execute("DELETE FROM settings WHERE key LIKE 'scan_told:%'")
             con.execute("INSERT INTO settings (key, value) VALUES ('names_v2', '1')")
+        # v0.86: a forum's attachment browser that does not page the way Sourcerer asked answers its second page with the first again, which read as the end of the list -- and the source
+        # was then complete with one page ("20 files, the browser has 200"). The sources whose files came from an attachment browser (keys xenforo:<host>:a<id>) are walked to their
+        # end again, once: a complete source stops at the first page it knows.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'forum_pages_v1'").fetchone():
+            con.execute("UPDATE sources SET complete = 0 WHERE complete = 1 AND kind = 'xenforo' AND id IN "
+                        "(SELECT source_id FROM files WHERE source_id IS NOT NULL AND remote_key LIKE 'xenforo:%:a%')")
+            con.execute("INSERT INTO settings (key, value) VALUES ('forum_pages_v1', '1')")
         # v0.85: Automatic sync (on / off and its hours) became one choice, Automatic refresh (refresh_hours: 0 is off). A choice made on purpose is kept, the
         # hours as the nearest of the new ones; nothing chosen gets the new default, twelve hours.
         if not con.execute("SELECT 1 FROM settings WHERE key = 'refresh_v1'").fetchone():
