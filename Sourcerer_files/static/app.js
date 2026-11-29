@@ -1962,7 +1962,9 @@ function renderSelBar() {
 }
 function selAll() {
   if (!G) return;
-  G.items.forEach(function (it, i) { if (it && !it.saved && !G.hidden[it.source]) G.sel.add(i); });
+  // Every loaded picture the site filter shows, one already in the library too (Download skips it, as it does a picked one): left out, the
+  // ticks of pictures somebody picked by hand were all "Select all" had to add, and the button seemed to do nothing.
+  G.items.forEach(function (it, i) { if (it && !G.hidden[it.source]) G.sel.add(i); });
   selPaint();
 }
 $("br-select").addEventListener("click", function () {
