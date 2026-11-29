@@ -20,7 +20,7 @@ import urllib.parse
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, updater
+from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, tray, updater
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
@@ -218,8 +218,23 @@ def _shutdown():
                 time.sleep(3)             # main() returns once the window is gone
             except Exception:
                 pass
+        tray.stop()                             # (os._exit leaves Windows no time to drop the icon: it would stay as a ghost until the pointer passes over it)
         os._exit(0)
     _background(run)
+
+
+def tray_follow():
+    """The icon in Windows' notification area (tray.py) is there while Sourcerer is in the background: it runs without a window (--background), or "Run in the
+    background when Windows starts" is on, so the window's close leaves it running. Asked at the start and whenever that switch changes."""
+    if not tray.supported():
+        return
+    try:
+        if HEADLESS or (autostart.supported() and db.get_setting("autostart") == "1"):
+            tray.start(come_forward, _shutdown, "Sourcerer v%s" % config.VERSION)
+        else:
+            tray.stop()
+    except Exception:
+        log.exception("tray icon")
 
 
 # ---- page --------------------------------------------------------------------
@@ -396,6 +411,11 @@ def ping():
 @app.post("/api/focus")
 def focus():
     """A second start of Sourcerer asks this one to come forward instead."""
+    return jsonify(come_forward())
+
+
+def come_forward():
+    """Show Sourcerer: what a second start asks for (/api/focus) and what a click on the tray icon does. Returns the answer for the page."""
     if WINDOW is not None:
         try:
             _forward(WINDOW)
@@ -408,7 +428,7 @@ def focus():
         try:
             updater.restart()
             _shutdown()
-            return jsonify(ok=True, restarting=True)
+            return {"ok": True, "restarting": True}
         except Exception:
             log.exception("could not hand over to a window")
             import webbrowser
@@ -416,7 +436,7 @@ def focus():
     else:
         import webbrowser
         webbrowser.open(URL)
-    return jsonify(ok=True)
+    return {"ok": True}
 
 
 def _forward(window):
@@ -1414,6 +1434,8 @@ def save_settings():
             keep = {k: v for k, v in net.tuning().items() if k.startswith("limit_")}
             db.set_setting("speed_tune", json.dumps(net.clean_tune(keep, value)))
         db.set_setting(key, value)
+    if "autostart" in clean:
+        tray_follow()                              # the icon in the notification area comes and goes with the switch
     if clean.get("import_follows") == "1":
         # Switched on just now: every list is read, not held back by the time of an earlier look.
         follows.look_async(follows.keys() if follows_was != "1" else None)

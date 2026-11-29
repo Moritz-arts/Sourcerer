@@ -1191,8 +1191,14 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   read again): pywebview's GUI loop can be started once per process, so a window cannot be made later; where the restart fails the page opens in the browser. The entry follows the setting: made / removed by the switch (`autostart.apply`;
   if Windows refuses, the switch stays where it was and the page is told), written again at every start while it is on (`autostart.refresh`: the program may have moved), taken out when the setting is off, on a **Reset**
   (`security.wipe`) and by the installer's uninstall (`Sourcerer.iss`, `CurUninstallStepChanged`). Checked by `.github/checks.py` (`autostart_checks`, a fake `winreg`) and `.github/exe/smoke.py` (the standalone programs: `--background`
-  serves and says so, a second one leaves, a normal start hands over) -- **never run on a real Windows login**. Not done: macOS and Linux (a login item, an autostart file) and a tray icon (it would show that the background Sourcerer
-  runs and open its window without a restart).
+  serves and says so, a second one leaves, a normal start hands over) -- **never run on a real Windows login**. Not done: macOS and Linux (a login item, an autostart file).
+  **The icon beside the clock** (v0.86, `tray.py`; the user: "Sourcerer should have a miniature icon in the taskbar like every other autostart program"): while Sourcerer runs without a window (`--background`) or the switch is on, so the window's
+  close leaves it running (`server.tray_follow`, asked at the start in `desktop.main` and whenever the switch changes in `save_settings`), the notification area has Sourcerer's mark (`static/favicon.ico`, loaded at 32 px at least: the area scales it
+  down). A click -- or *Open Sourcerer* in the right-click menu -- is `server.come_forward` (the code of `/api/focus`: a window comes forward, a process with no window hands over to a new one with a window); *Quit Sourcerer* is `_shutdown`, the power
+  button's. Plain ctypes on libraries of their own (`WinDLL`, never `windll.user32`: see *Never set `argtypes`*), the message loop in a thread of its own with a hidden top-level window (a message-only window would not get the broadcast
+  `TaskbarCreated`, which puts the icon back when Explorer restarts or was not ready at the login). **The icon must be deleted before the process ends** (`tray.stop()` in `_shutdown` and in `desktop.main`'s `finally`: `os._exit` leaves
+  Windows a ghost in the area until the pointer passes over it). Best effort: no icon is a log line ("tray icon: ..."), never a failed start. Checked by `.github/checks.py` (`tray_checks`: made-up libraries that record the calls, the window
+  procedure fed by hand) -- **never seen on a real Windows desktop** (no Windows here): if there is no icon, `sourcerer.log` says why; the Win32 prototypes are the first suspect (a struct size, a handle as an int).
 - **A failed file in the activity log is a link**: `sync._fetch` and the give-up line pass `post` and `key` (the remote key)
   with the event; the page (`#log` click) opens the artist's gallery, asks for more pages until an item with that `key`
   is among them (`item.key`, the newest come first; at most 120 tries) and scrolls to it, where it flashes (`galReveal`); the arrow

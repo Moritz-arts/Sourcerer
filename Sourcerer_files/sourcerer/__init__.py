@@ -14,6 +14,8 @@ Layers, each importing only the ones above it:
     follows    the accounts a login follows, made into listed cards (nothing read for them)
     security   the master password (the server answers 401 until it is given) and the reset
     updater    updates and repair: Sourcerer.zip, swapped in by a helper
+    autostart  Windows: the entry in the startup list that starts Sourcerer in the background
+    tray       Windows: the icon in the notification area while Sourcerer is in the background
     server     the Flask app the window talks to (API + static files)
     desktop    main(): starts the server, opens the window or the browser
 """

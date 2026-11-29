@@ -53,6 +53,7 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │   ├─ updater.py             updates and repair: Sourcerer.zip, the helper
     │   ├─ server.py              Flask: /api/* and the page
     │   ├─ autostart.py           Windows: the startup-list entry that starts Sourcerer with --background (no window)
+    │   ├─ tray.py                Windows: the icon in the notification area while Sourcerer is in the background (click: open, menu: open / quit)
     │   ├─ desktop.py             main(): server thread, window or browser or --background; the Windows window's frame, WebView2 and Linux checks
     │   └─ window_probe.py        the child that asks whether Qt can open a window (Linux); imports Qt only
     ├─ static/                    the page: index.html, app.css, app.js,

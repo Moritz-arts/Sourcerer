@@ -10,8 +10,8 @@ In the browser there is then no console to close: the page's Quit button ends
 Sourcerer, and so does a page that has not been open for IDLE_MINUTES.
 
 --background is the same without any window or page: the start with Windows (autostart.py) -- the server and the schedulers run, nothing is
-shown, and it never stops by itself while "Run in the background when Windows starts" is on. A window that is closed while that setting is
-on leaves Sourcerer running the same way.
+shown but an icon in the notification area (tray.py), and it never stops by itself while "Run in the background when Windows starts" is on. A
+window that is closed while that setting is on leaves Sourcerer running the same way.
 """
 import argparse
 import importlib.util
@@ -32,7 +32,7 @@ import webbrowser
 
 from werkzeug.serving import make_server
 
-from . import autostart, avatars, config, db, follows, net, server, sync
+from . import autostart, avatars, config, db, follows, net, server, sync, tray
 
 log = logging.getLogger("sourcerer")
 RUNNING = config.USERDATA / "running.json"
@@ -338,6 +338,7 @@ def main(argv=None):
     server.URL = url
     server.HEADLESS = args.background
     _announce(httpd.server_port, args.background)
+    server.tray_follow()                    # (Windows: the icon beside the clock while Sourcerer is in the background; a window open and the switch on, too)
     no_open = args.no_open or args.background
     try:
         if not (args.browser or no_open):
@@ -390,4 +391,5 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 0
     finally:
+        tray.stop()                         # (a process that just ends leaves a ghost of the icon behind)
         _forget()

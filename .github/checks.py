@@ -26,7 +26,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
   alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
 * there is no Refresh all: /api/sync wants an artist, the accounts every login follows are asked from Manage Accounts (server.py: refresh_follows -> follows.look_async);
-* starting with Windows in the background (autostart.py, server.focus, desktop._staying, _announce);
+* starting with Windows in the background (autostart.py, server.focus, desktop._staying, _announce), and its icon in the notification area (tray.py, server.tray_follow);
+* nothing reads a card made from a login's follows in the background: a sweep takes the cards with auto-download only (sync.enqueue), and the first look of a new card waits for somebody to open it;
 * gallery.picture for a site with no resolver (the booru-like case the forum fix must not change).
 * a forum's videos, animated WebPs and crops (xenforo._media, net.fetch_picture / sniff, gallery.picture, server.py): the type comes from the extension and
   from the file's first bytes when the server says only octet-stream, a clip is held to a larger limit than a picture and kept apart in memory, a video with
@@ -2825,7 +2826,6 @@ def settings_move_checks():
     db.init()
     check(again == "artist" and db.get_setting("name_prefix") == "date", "a second start keeps what was chosen")
 
-    def hours(old):
     # v0.86: the "none" names_v1 left (an old 'original' that was only the default of its day) is the default again, once -- the artist in front; anything else chosen stays
     def second(stored):
         with db.connect() as con:
@@ -2845,6 +2845,7 @@ def settings_move_checks():
     db.init()
     check(db.get_setting("name_prefix") == "none", "... and once it ran, a prefix of Nothing that somebody chose stays")
 
+    def hours(old):
         with db.connect() as con:
             con.execute("DELETE FROM settings WHERE key IN ('refresh_v1', 'refresh_hours', 'auto_sync', 'auto_hours', 'next_auto', 'last_auto')")
             for k, v in old.items():
@@ -3046,6 +3047,151 @@ def autostart_checks():
         db.set_setting("autostart", was)
 
 
+def tray_checks():
+    """2026-11-29: Sourcerer in the background has an icon in Windows' notification area (tray.py): a click opens it, the menu opens or quits it, it comes back when Explorer
+    restarts and goes with the process. The Win32 libraries are made-up here (they record what they were asked); the window messages are fed to the window procedure by hand."""
+    import ctypes
+    import threading
+    from sourcerer import autostart, tray
+    check(tray.supported() is (sys.platform == "win32"), "the icon is Windows' only")
+    if sys.platform != "win32":
+        check(tray.start(lambda: None, lambda: None) is False and tray.stop() is None, "elsewhere there is no icon, and taking it away is harmless")
+
+    # when the icon is there: while Sourcerer runs without a window, or while the switch says it stays; the switch brings it and takes it
+    calls = []
+    real = (tray.supported, tray.start, tray.stop, autostart.supported, autostart.apply, server.HEADLESS, db.get_setting("autostart"))
+    tray.supported = lambda: True
+    tray.start = lambda on_open, on_quit, tip="": calls.append(("start", on_open, on_quit, tip)) or True
+    tray.stop = lambda: calls.append(("stop",))
+    autostart.supported, autostart.apply = (lambda: True), (lambda on: None)
+    client = server.app.test_client()
+    try:
+        server.HEADLESS = True
+        db.set_setting("autostart", "0")
+        server.tray_follow()
+        check([c[0] for c in calls] == ["start"] and calls[0][1] is server.come_forward and calls[0][2] is server._shutdown and "Sourcerer v" in calls[0][3],
+              "a Sourcerer without a window has the icon: a click shows it, Quit ends it", calls)
+        calls.clear()
+        server.HEADLESS = False
+        server.tray_follow()
+        check(calls == [("stop",)], "a Sourcerer with a window and the switch off has none", calls)
+        calls.clear()
+        check(client.put("/api/settings", json={"autostart": "1"}).status_code == 200 and [c[0] for c in calls] == ["start"],
+              "turning the switch on puts the icon there at once, also while a window is open", calls)
+        calls.clear()
+        check(client.put("/api/settings", json={"autostart": "0"}).status_code == 200 and calls == [("stop",)], "... turning it off takes it away", calls)
+        calls.clear()
+        client.put("/api/settings", json={"theme": "dark"})
+        client.put("/api/settings", json={"theme": "system"})
+        check(not calls, "any other setting leaves the icon alone", calls)
+        tray.supported = lambda: False
+        server.HEADLESS = True
+        server.tray_follow()
+        check(not calls, "where there is no icon nothing is asked for it", calls)
+    finally:
+        tray.supported, tray.start, tray.stop, autostart.supported, autostart.apply, server.HEADLESS, was = real
+        db.set_setting("autostart", was)
+    import inspect
+    check("tray.stop()" in inspect.getsource(server._shutdown) and "tray.stop()" in inspect.getsource(__import__("sourcerer.desktop", fromlist=["main"]).main),
+          "the icon is taken away before the process ends (Windows would keep a ghost of it), on a quit and on the main program's way out")
+
+    # the window procedure and the thread, against libraries that only record
+    seen, answers = [], {}
+
+    class Lib:
+        def __init__(self):
+            self.fns = {}
+
+        def __getattr__(self, name):
+            if name not in self.fns:
+                def fn(*args, _name=name):
+                    seen.append((_name, args))
+                    got = answers.get(_name, 1)
+                    return got.pop(0) if isinstance(got, list) else got
+                self.fns[name] = fn
+            return self.fns[name]
+    real_ctypes = (getattr(ctypes, "WinDLL", None), getattr(ctypes, "WINFUNCTYPE", None), getattr(ctypes, "get_last_error", None))
+    ctypes.WinDLL, ctypes.WINFUNCTYPE = (lambda name, **kw: Lib()), getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+    ctypes.get_last_error = getattr(ctypes, "get_last_error", lambda: 0)
+    tray._apis.clear()
+    real_gap, tray.ACTION_GAP = tray.ACTION_GAP, 0                               # (the double-click guard has its own check below)
+    try:
+        api = tray._api()
+        check(callable(api.NotifyIcon) and api.NotifyIcon.argtypes and api.CreateWindow.restype is not None and api.DefWindowProc.restype is ctypes.c_ssize_t,
+              "the calls are declared with their prototypes (a handle is not an int on 64 bits)")
+        shown, quit_asked = threading.Event(), threading.Event()
+        icon = tray._Tray(shown.set, quit_asked.set, "Sourcerer v0")
+        icon.hwnd, icon.icon, icon.created = 77, 5, 0xC001
+        check(icon._wndproc(77, tray.WM_APP + 1, 0, tray.WM_LBUTTONUP) == 0 and shown.wait(2), "a click on the icon shows Sourcerer")
+        shown.clear()
+        answers["TrackPopupMenu"] = tray.QUIT
+        icon._wndproc(77, tray.WM_APP + 1, 0, tray.WM_RBUTTONUP)
+        names = [n for n, _ in seen]
+        check(quit_asked.wait(2) and not shown.is_set() and "AppendMenuW" in names and names.count("DestroyMenu") == 1 and "SetForegroundWindow" in names,
+              "a right click opens a menu; Quit asks Sourcerer to end, and the menu is let go of", names)
+        answers["TrackPopupMenu"] = tray.OPEN
+        icon._wndproc(77, tray.WM_APP + 1, 0, tray.WM_RBUTTONUP)
+        check(shown.wait(2), "the menu's Open shows Sourcerer")
+        answers["TrackPopupMenu"] = 0                                          # (a click elsewhere closes the menu: no command)
+        shown.clear()
+        quit_asked.clear()
+        icon._wndproc(77, tray.WM_APP + 1, 0, tray.WM_RBUTTONUP)
+        time.sleep(0.2)
+        check(not shown.is_set() and not quit_asked.is_set(), "a menu closed with no choice does nothing")
+        seen.clear()
+        icon._wndproc(77, 0xC001, 0, 0)
+        adds = [a for n, a in seen if n == "Shell_NotifyIconW"]
+        check(len(adds) == 1 and adds[0][0] == tray.NIM_ADD and icon.added, "when Explorer comes back (TaskbarCreated) the icon is put there again", seen)
+        seen.clear()
+        check(icon._wndproc(77, tray.WM_DESTROY, 0, 0) == 0, "the window's end ...")
+        check([a[0] for n, a in seen if n == "Shell_NotifyIconW"] == [tray.NIM_DELETE] and ("PostQuitMessage", (0,)) in seen, "... deletes the icon and leaves the message loop", seen)
+        answers["DefWindowProcW"] = 42
+        check(icon._wndproc(77, 0x0001, 3, 4) == 42, "every other message is the system's own")
+        # a double-click is two clicks: Open must run once (a second hand-over would start a second Sourcerer), and a click later is a click again
+        tray.ACTION_GAP = 5
+        clicks = []
+        twice = tray._Tray(lambda: clicks.append(1), lambda: None, "x")
+        twice.hwnd = 77
+        twice._wndproc(77, tray.WM_APP + 1, 0, tray.WM_LBUTTONUP)
+        twice._wndproc(77, tray.WM_APP + 1, 0, tray.WM_LBUTTONUP)
+        time.sleep(0.3)
+        check(clicks == [1], "a double-click opens Sourcerer once", clicks)
+        twice._last -= 10
+        twice._wndproc(77, tray.WM_APP + 1, 0, tray.WM_LBUTTONUP)
+        time.sleep(0.3)
+        check(clicks == [1, 1], "... and a click a while later opens it again", clicks)
+        tray.ACTION_GAP = 0
+        # the thread: class, window, icon, loop, and everything let go of at the end
+        seen.clear()
+        answers.update({"GetMessageW": [1, 0], "CreateWindowExW": 99, "LoadImageW": 5, "Shell_NotifyIconW": 1})
+        thread_icon = tray._Tray(lambda: None, lambda: None, "x")
+        check(thread_icon.start() is True, "the thread makes the class, the hidden window and the icon, and says it is there")
+        thread_icon.thread.join(3)
+        names = [n for n, _ in seen]
+        check(not thread_icon.alive() and names[:3] == ["GetModuleHandleW", "RegisterWindowMessageW", "RegisterClassW"] and "LoadImageW" in names
+              and "DispatchMessageW" in names and names[-2:] == ["DestroyIcon", "UnregisterClassW"], "... runs the message loop, and lets the icon and the class go when it ends", names)
+        answers["Shell_NotifyIconW"] = 0
+        refused = tray._Tray(lambda: None, lambda: None, "x")
+        answers["GetMessageW"] = [0]
+        check(refused.start() is False, "Windows refusing the icon (no taskbar yet) is a False and a log line, not an error")
+        refused.thread.join(3)
+    finally:
+        tray._apis.clear()
+        tray.ACTION_GAP = real_gap
+        if real_ctypes[0] is None:
+            del ctypes.WinDLL
+        else:
+            ctypes.WinDLL = real_ctypes[0]
+        if real_ctypes[1] is None:
+            del ctypes.WINFUNCTYPE
+        else:
+            ctypes.WINFUNCTYPE = real_ctypes[1]
+        if real_ctypes[2] is None:
+            del ctypes.get_last_error
+        else:
+            ctypes.get_last_error = real_ctypes[2]
+
+
 # ---- numbered names count from the oldest file up -----------------------------------------------------------------------------------------------
 
 def numbering_checks():
@@ -3175,7 +3321,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks):
+    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

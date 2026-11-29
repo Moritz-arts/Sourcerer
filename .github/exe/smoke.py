@@ -401,6 +401,19 @@ def main():
         if ping:
             info = json.loads((data / "running.json").read_text(encoding="utf-8"))
             check(info.get("background") is True and info.get("port") == PORT + 2, "... and running.json says it runs in the background", info)
+            if os.name == "nt":
+                # The icon beside the clock (tray.py) says in the log what became of it. Reported, never a verdict: a runner's taskbar may not take an icon, and nobody can see the area here.
+                said = ""
+                for _ in range(10):
+                    try:
+                        text = (logs / "sourcerer.log").read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        text = ""
+                    said = next((line.split("| ", 1)[-1] for line in reversed(text.splitlines()) if "tray icon" in line), "")
+                    if said:
+                        break
+                    time.sleep(0.5)
+                print("TRAY: %s" % (said or "no line in the log"), flush=True)
             second = subprocess.run([str(exe), "--background"], cwd=str(work), env=env, timeout=60)
             check(second.returncode == 0 and bool(wait_for(PORT + 2, 5)), "a second --background start leaves at once, the first goes on")
             began = time.time()
