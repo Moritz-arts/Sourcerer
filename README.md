@@ -54,16 +54,18 @@ On macOS the script is blocked once: Control-click › *Open*.
 3. **Browse.** The artist list is on the left, their posts on the right, newest first, straight from the sites;
    **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (coming).
 4. **Refresh** looks for new posts and says how many are missing. **Download** fetches them. Turn on
-   **Auto-download** for an artist (a green cloud in the list) and a refresh downloads by itself.
+   **Auto-download** for an artist (a green cloud in the list) and a refresh downloads by itself; those artists are
+   refreshed on their own (*Settings › Auto-download*: every 3, 6, 12 hours, a day or a week; off if you like), at every
+   start, and on Windows Sourcerer can even start with the computer, in the background.
 
-Files keep the name the site gives them. A file you deleted is not downloaded again; one already in the folder
+Files keep the name the site gives them, with the artist in front (*Settings › Library*: a number instead, the date, a suffix …). A file you deleted is not downloaded again; one already in the folder
 is taken over, not copied twice. Two cards of the same artist can be merged (*Merge into…*, *Merge sources*).
 
 <details>
 <summary>Keys</summary>
 
 `↑` `↓` pick an artist · `Enter` edit · `A` auto-download · `U` refresh · `D` download · `O` open folder ·
-`M` merge · `F` favorite · `Del` delete · `F5` refresh all · `Ctrl+F` search · `Ctrl+,` settings ·
+`M` merge · `F` favorite · `Del` delete · `F5` refresh · `Ctrl+F` search · `Ctrl+,` settings ·
 in a picture: `←` `→` step, `D` download, `O` open post, `Esc` close · `Ctrl` + wheel sizes the pictures.
 Full list: *Settings › Keyboard & mouse*.
 </details>
