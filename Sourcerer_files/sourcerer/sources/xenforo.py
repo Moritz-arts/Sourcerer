@@ -766,9 +766,49 @@ def _root(base, indexphp):
     return base + ("/index.php?" if indexphp else "/")
 
 
-def _att_url(root, member, page, indexphp):
-    """A page of a member's attachment browser: `page-N` behind the friendly route, `&page=N` in the query behind `index.php?`."""
-    return "%smembers/%s/attachment-browser/%s" % (root, member, (("&page=%d" if indexphp else "page-%d") % page) if page > 1 else "")
+_page_style = {}               # host -> how its attachment browser is paged ("path" or "query", see _att_url), once a page after the first brought new files that way
+
+
+def _att_url(root, member, page, indexphp, style=None):
+    """A page of a member's attachment browser. style is how the forum asks for a page: "path", `page-N` after the route (what XenForo's own links do), or "query",
+    `?page=N` (`&page=N` behind `index.php?`). None: the usual one of the route, `page-N` behind the friendly route and `&page=N` in the query behind `index.php?`."""
+    style = style or ("query" if indexphp else "path")
+    if page <= 1:
+        tail = ""
+    elif style == "path":
+        tail = "page-%d" % page
+    else:
+        tail = ("&page=%d" if indexphp else "?page=%d") % page
+    return "%smembers/%s/attachment-browser/%s" % (root, member, tail)
+
+
+def _own_links(text, member):
+    """The addresses on a page that name this member's attachment browser (`.../members/<name>.<id>/attachment-browser/...`)."""
+    ident = re.search(r"(\d+)$", urllib.parse.unquote(member))
+    if not ident:
+        return []
+    mine = re.compile(r"[./]%s/attachment-browser" % ident.group(1))
+    return [href for href in (html.unescape(h) for h in re.findall(r'href="([^"]*)"', text, re.I)) if mine.search(href)]
+
+
+def _shapes(links):
+    """What a page's links to its own attachment browser look like with the host and the numbers taken out (`/members/N/attachment-browser/?page=N`): for the log, where
+    a forum that pages in a way nobody has seen shows how. Anything with a long token in it is left out."""
+    out = {re.sub(r"\d+", "N", re.sub(r"^https?://[^/]+", "", link))[:90] for link in links if not re.search(r"[0-9a-f]{16,}", link, re.I)}
+    return sorted(out)[:4]
+
+
+def _pager(text, member):
+    """{page number: "path" | "query"}: the pages after the first that the links of this member's attachment browser name on a page, and how they write them. Only the
+    numbers and the form are read -- a link a page gives is never followed, the walk builds its own addresses."""
+    found = {}
+    for href in _own_links(text, member):
+        number, form = re.search(r"/page-(\d+)(?!\d)", href), "path"
+        if not number:
+            number, form = re.search(r"[?&]page=(\d+)(?!\d)", href), "query"
+        if number and int(number.group(1)) > 1:
+            found.setdefault(int(number.group(1)), form)
+    return found
 
 
 def _uses_media_gallery(url):
@@ -823,15 +863,23 @@ def _attachment_pages(url):
     with a folder in front of the member (`example.com/watched/members/...`, which a follow list read from a wrong base wrote) -- both
     again from the host's root. There is no end-of-list
     marker: the walk ends on a 404 or a page with nothing new (past the end the forum answers with the last page), never on a short one --
-    a tile that is no picture has other markup. Sync's own page cap bounds a forum that never ends."""
+    a tile that is no picture has other markup. Sync's own page cap bounds a forum that never ends.
+
+    **How a forum is paged is not known beforehand** (v0.86: "it fetched 20 files, the attachment browser has 200" -- the second page, asked for as `page-2`, came
+    back as the first again, which reads as the end, and the source was then complete with one page): the form the forum's own links use for the pages after the
+    first is taken (_pager), what an earlier walk of the forum found to work is used first (_page_style), and when page 2 brings nothing new before any form
+    was proved, the other form is asked once. A walk that ends before a page its own links name is an error, never "complete"."""
     p, m = _parts(url)
     base, host, member, indexphp = _base(url), _host(url), m.group(4), bool(m.group(2))
     top = "%s://%s" % (p.scheme, p.netloc.lower())
     page, seen, last, swapped, rooted = 1, set(), None, False, base == top
+    style = _page_style.get(host)            # None: the route's usual form, until the forum's own links say another
+    verified, tried = host in _page_style, False
+    named, files, ended, shapes = {}, 0, "", []          # {page: form} the pages' links named; files listed; why the walk ended; what the first page's links look like
     while True:
         root = _root(base, indexphp)
         try:
-            text = _get(_att_url(root, member, page, indexphp))[0]
+            text = _get(_att_url(root, member, page, indexphp, style))[0]
         except requests.HTTPError as e:
             if page == 1 and not swapped and _status(e) in (403, 404):
                 indexphp, swapped = not indexphp, True      # the guard answers the friendly route with a bare 403/404: its other way
@@ -839,19 +887,46 @@ def _attachment_pages(url):
             if page == 1 and not rooted and _status(e) in (403, 404):
                 base, rooted, indexphp, swapped = top, True, bool(m.group(2)), False
                 continue
-            if _status(e) == 404:
-                return                                      # no such page: the end (or a member with no attachments)
-            _members_only(e, base)
-            raise
-        new = [tile for tile in _tiles(text) if tile[2] not in seen]
-        if not new:
-            try:
-                _wall(text, host)                           # a guard's page has no tiles either: that is no end of the list
-            except net.SlowDown:
-                net.pause(base, 6 * 3600, "it let only a browser through")
+            if _status(e) != 404:
+                _members_only(e, base)
                 raise
-            return
-        del text                                            # (a suspended generator keeps its frame: not a page of HTML it is done with)
+            text = None                                     # no such page: the end (or a member with no attachments) -- unless it is only the form asked for
+        new = [tile for tile in _tiles(text) if tile[2] not in seen] if text else []
+        if not new and page > 1 and not verified and not tried:
+            # Nothing new on page 2 before any form of asking was proved: the end -- or a forum that does not page the way this asked (it answers the first page
+            # again, or with a 404). The other form, once.
+            tried = True
+            other = "query" if (style or ("query" if indexphp else "path")) == "path" else "path"
+            try:
+                again = _get(_att_url(root, member, page, indexphp, other))[0]
+            except requests.HTTPError:
+                again = ""
+            more = [tile for tile in _tiles(again) if tile[2] not in seen]
+            if more:
+                log.info("%s: its attachment browser is paged by %s", host, "?page=N" if other == "query" else "page-N")
+                style, text, new = other, again, more
+            again = more = None
+        if not new:
+            if text:
+                try:
+                    _wall(text, host)                       # a guard's page has no tiles either: that is no end of the list
+                except net.SlowDown:
+                    net.pause(base, 6 * 3600, "it let only a browser through")
+                    raise
+            ended = "no page %d" % page if text is None else "nothing new on page %d" % page
+            break
+        found = _pager(text, member)
+        if page == 1:
+            shapes = _shapes(_own_links(text, member))
+        for number, form in found.items():
+            named.setdefault(number, form)
+        if style is None and found:
+            style = found.get(page + 1) or next(iter(found.values()))      # the forum's own links say how it pages
+        if page > 1 and not verified:
+            verified = True
+            _page_style[host] = style or ("query" if indexphp else "path")
+        files += len(new)
+        del text, found                                     # (a suspended generator keeps its frame: not a page of HTML it is done with)
         seen.update(tile[2] for tile in new)
         posts = {pid: {"id": pid, "url": "%sposts/%s/" % (root, pid), "date": ""} for pid, *_ in new}
         ids = [int(i) for i in posts]
@@ -861,6 +936,18 @@ def _attachment_pages(url):
         for i in range(0, len(new), _gdl.PAGE):
             yield [_attachment_media(base, root, host, tile, posts[tile[0]]) for tile in new[i:i + _gdl.PAGE]]
         page += 1
+    # The walk ended by itself: said in the log, which is the only place to answer "why only 20 of 200" (a reader that stops early -- a look, a complete source's
+    # early stop -- never gets here).
+    read = page - 1
+    if files:
+        log.info("%s: attachment browser of %s: %d file%s on %d page%s (%s)%s", host, member, files, "" if files == 1 else "s", read, "" if read == 1 else "s", ended,
+                 # one page of a good many files: a forum that pages some way not known is told by how its links look
+                 "; its links to itself: %s" % ", ".join(shapes) if read == 1 and files >= 10 and shapes else "")
+    if max(named, default=0) > read:
+        said = "%s: the forum's own links name %d pages of this attachment browser, but the walk ended after %d (%s)" % (host, max(named), read, ended)
+        if read <= 1:                                   # never past the first page: no way of asking for the others worked -- that is not the end of the list, and not "complete"
+            raise RuntimeError(said + ": that is not the end of the list")
+        log.warning("%s", said)                         # (it got past page 2, so the way of asking works: a pager that counts more than the browser shows is the forum's own)
 
 
 def pages(url):

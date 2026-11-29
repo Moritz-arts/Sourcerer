@@ -6,6 +6,9 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 
 * a XenForo forum without the Media Gallery, whose attachment numbers differ from their data ids: the viewer and a sync get the attachment the
   post's page names, a guess is checked against the file's md5, nothing wrong is shown, cached or saved (sources/xenforo.py: resolve);
+* a forum's attachment browser with more than one page: asked for page 2 in the form the forum pages by (its own links, `page-N` or `?page=N`, behind `index.php?` too), the end of the
+  walk in the log, a walk that never got past page 1 although the forum names more pages is an error, and sources complete with one page are walked again once (xenforo.py:
+  _attachment_pages, _pager; db.py: forum_pages_v1);
 * a media gallery's tiles: the small picture of each, not an avatar, not another picture's (gdl_run.py: tile_thumb);
 * the speed choice: the table, the pace of a login's files and pages, the lanes' concurrency, what an old settings table becomes, the settings API (net.py,
   db.py, server.py);
@@ -282,6 +285,167 @@ def forum_checks():
         verdict = "refused"
     check(verdict == "refused", "a download of another member's file is refused by its check")
     MODE["anchors"] = True
+
+
+# ---- a forum's attachment browser with more than one page: how it is paged is not known beforehand ------------------------------------------------
+
+PAGED = {"pages": 3, "per": 4, "form": "path", "other": "repeat", "pager": False, "hits": []}
+
+
+class PagedForum(http.server.BaseHTTPRequestHandler):
+    """A forum without the Media Gallery whose attachment browser (member tester.12) has PAGED["pages"] pages of PAGED["per"] files. It pages one way only,
+    PAGED["form"] -- "path" (`page-N`), "query" (`?page=N`, `&page=N` behind index.php?) or "none" -- and answers the other the way PAGED["other"] says: the first page
+    again ("repeat") or a 404. Past the end it answers with the last page, as a real forum does; with PAGED["pager"] its pages link to each other the way it pages."""
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, body, ctype="text/html"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def tile(self, g):
+        data = 5000 + g
+        return '<a href="/posts/%d/"><img src="/data/attachments/%d/%d-%032x.jpg" alt="p%d.jpg"></a>\n' % (9000 - g, data // 1000, data, data, g)
+
+    def do_GET(self):
+        PAGED["hits"].append(self.path)
+        if self.path.startswith("/index.php?media/"):
+            return self.reply(404, b"no gallery here")
+        m = re.match(r"^(/index\.php\?|/)members/tester\.12/attachment-browser/(.*)$", self.path)
+        if not m:
+            return self.reply(404, b"?")
+        indexphp, tail = m.group(1) != "/", m.group(2).replace("&amp;", "&")
+        number, form = 1, None
+        for pattern, kind in ((r"page-(\d+)$", "path"), (r"(?:\?|&)page=(\d+)$", "query")):
+            found = re.match(pattern, tail)
+            if found:
+                number, form = int(found.group(1)), kind
+        if tail and not form:
+            return self.reply(404, b"?")
+        if form and form != PAGED["form"]:
+            if PAGED["other"] == "404":
+                return self.reply(404, b"no such page")
+            number = 1                                              # a form it does not know: the first page again
+        number = min(number, PAGED["pages"])                         # past the end: the last page
+        per = PAGED["per"]
+        links = ""
+        if PAGED["pager"]:                                           # (a forum that pages no way still links as if it did)
+            for n in range(2, PAGED.get("claim", PAGED["pages"]) + 1):
+                if PAGED["form"] in ("path", "none"):
+                    href = "/%smembers/tester.12/attachment-browser/page-%d" % ("index.php?" if indexphp else "", n)
+                else:
+                    href = "/members/tester.12/attachment-browser/?page=%d" % n if not indexphp else "/index.php?members/tester.12/attachment-browser/&amp;page=%d" % n
+                links += '<li class="pageNav-page"><a href="%s">%d</a></li>' % (href, n)
+        body = "".join(self.tile((number - 1) * per + i) for i in range(per))
+        if PAGED.get("more"):                                        # a "load more" link of some other kind
+            body += '<a href="/members/tester.12/attachment-browser/?before=%d">More</a>' % (5000 + number * per)
+        self.reply(200, ("<html><head><link rel=\"stylesheet\" href=\"/css.php?css=public\"></head><body>%s<ul class=\"pageNav-main\">%s</ul></body></html>"
+                         % (body, links)).encode())
+
+
+def forum_paging_checks():
+    """2026-11-29: "it fetched about 20 files from a forum whose attachment browser has over 200". Sourcerer asked for page 2 as `page-2` (`&page=2` behind index.php?);
+    a forum that pages another way answered with the first page again, which read as the end of the list -- and the source was then complete with one page. The form the
+    forum's own links use is taken, the other form is asked once when page 2 brings nothing before a form was proved, and a walk that ends before a page its links name
+    is an error, never "complete"."""
+    import logging
+    base = serve(PagedForum)
+    records = []
+
+    class Catch(logging.Handler):
+        def emit(self, record):
+            records.append(record.getMessage())
+    catch = Catch()
+    xenforo.log.addHandler(catch)
+    old_level = xenforo.log.level
+    xenforo.log.setLevel(logging.INFO)
+
+    def walk(member_url, **mode):
+        PAGED.pop("claim", None)
+        PAGED.update({"pages": 3, "per": 4, "form": "path", "other": "repeat", "pager": False, "more": False}, **mode)
+        PAGED["hits"].clear()
+        records.clear()
+        xenforo._gallery_route.clear()
+        xenforo._page_style.clear()
+        got, error = [], None
+        try:
+            for page in xenforo.pages(member_url):
+                got += page
+        except RuntimeError as e:
+            error = str(e)
+        return got, error, [h for h in PAGED["hits"] if "attachment-browser" in h]
+    try:
+        friendly, indexphp = base + "/members/tester.12/", base + "/index.php?members/tester.12/"
+        got, error, hits = walk(friendly)
+        check(len(got) == 12 and len({m.remote_key for m in got}) == 12 and error is None, "a forum paged by page-N: all twelve files of three pages", (len(got), error))
+        check(xenforo._page_style.get(xenforo._host(friendly)) == "path" and not [h for h in hits if "page=" in h], "... asked the usual way only, and the way that worked is remembered", (hits, xenforo._page_style))
+        check(any("12 files on 3 pages" in r for r in records), "... and the log says how the walk ended", records)
+
+        got, error, hits = walk(friendly, form="query")                      # the forum answers page-2 with the first page again
+        check(len(got) == 12 and error is None, "a forum paged by ?page=N, asked page-2 first: the first page again is no end, the other form finds the rest (it was 4 of 12)", (len(got), error, hits))
+        check(xenforo._page_style.get(xenforo._host(friendly)) == "query" and any("paged by ?page=N" in r for r in records), "... and what worked is remembered and logged", (xenforo._page_style, records))
+        got, error, hits = walk(friendly, form="query", other="404")         # ... or with a 404
+        check(len(got) == 12 and error is None, "the same with a 404 for page-2", (len(got), error, hits))
+        got, error, hits = walk(indexphp, form="path")                       # index.php?: &page=2 is the usual form there
+        check(len(got) == 12 and error is None, "behind index.php? the other way round: a forum that pages by page-N is found too", (len(got), error, hits))
+
+        got, error, hits = walk(friendly, form="query", pager=True)          # the forum's own links say how it pages
+        check(len(got) == 12 and error is None and not [h for h in hits if "page-" in h], "a page that links to the others by ?page=N: that form is asked at once, page-2 never", (len(got), hits))
+        got, error, hits = walk(indexphp, form="query", pager=True)
+        check(len(got) == 12 and error is None and len(hits) == 4, "... also behind index.php? (&amp; in the links)", (len(got), hits))
+
+        # what an earlier walk of the forum found to work is the first thing asked
+        xenforo._page_style[xenforo._host(friendly)] = "query"
+        PAGED.update({"pages": 1, "form": "query", "other": "repeat", "pager": False})
+        PAGED["hits"].clear()
+        got = [m for page in xenforo.pages(friendly) for m in page]
+        hits = [h for h in PAGED["hits"] if "attachment-browser" in h]
+        check(len(got) == 4 and len(hits) == 2 and hits[1].endswith("?page=2"), "a member with one page, on a forum known to page by ?page=N: two requests, no second form tried", hits)
+
+        # nothing to be found: the forum names pages and pages none of them -- not the end, and not "complete"
+        got, error, hits = walk(friendly, form="none", pager=True)
+        check(len(got) == 4 and error and "name 3 pages" in error and "ended after 1" in error, "a forum whose pages answer the first page for every form, with links to three: an error, not the end", (len(got), error))
+        # a pager that counts more pages than the browser serves, once the way of asking has worked: the forum's own count -- a warning in the log, the end of the list
+        got, error, hits = walk(friendly, pages=2, form="path", pager=True, claim=5)
+        check(len(got) == 8 and error is None and any("name 5 pages" in r and "ended after 2" in r for r in records), "a pager that names five pages of a browser that has two: the end, with a line in the log", (len(got), error, records))
+        # a member with one page and no links: the end, said without alarm, at the price of the other form asked once
+        got, error, hits = walk(friendly, pages=1)
+        check(len(got) == 4 and error is None and len(hits) == 3, "a member with one page: the end, three requests (page 2 and its other form are asked once)", (len(got), error, hits))
+        got, error, hits = walk(friendly, pages=1, per=0)
+        check(got == [] and error is None and len(hits) == 1, "a member with nothing: one request", (got, hits))
+        # a forum that pages some way nobody has seen (a "load more" link): one page of a good many files says how its links look, so the next change can be made from the log
+        got, error, hits = walk(friendly, pages=1, per=12, more=True)
+        check(len(got) == 12 and error is None and any("1 page" in r and "its links to itself: /members/tester.N/attachment-browser/?before=N" in r for r in records),
+              "one page of twelve files and a link that is none of the known forms: the log shows the link's shape", records)
+        got, error, hits = walk(friendly, pages=1, per=4, more=True)
+        check(not [r for r in records if "its links to itself" in r], "... a short page says nothing of it", records)
+    finally:
+        xenforo.log.removeHandler(catch)
+        xenforo.log.setLevel(old_level)
+        xenforo._page_style.clear()
+        xenforo._gallery_route.clear()
+
+    # sources whose files came from an attachment browser were complete with one page: walked to the end again, once
+    with db.connect() as con:
+        con.execute("DELETE FROM settings WHERE key = 'forum_pages_v1'")
+        con.execute("INSERT INTO artists (id, name) VALUES (950, 'Paged A')")
+        for sid, kind, complete, key in ((951, "xenforo", 1, "xenforo:forum.test:a5001"), (952, "xenforo", 1, "xenforo:forum.test:77"),
+                                         (953, "pixiv", 1, "pixiv:1_p0"), (954, "xenforo", 0, "xenforo:forum.test:a5002")):
+            con.execute("INSERT INTO sources (id, artist_id, url, kind, complete) VALUES (?, 950, ?, ?, ?)", (sid, "https://forum.test/%d" % sid, kind, complete))
+            con.execute("INSERT INTO files (artist_id, source_id, remote_key) VALUES (950, ?, ?)", (sid, key))
+    db.init()
+    with db.connect() as con:
+        state = {r[0]: r[1] for r in con.execute("SELECT id, complete FROM sources WHERE id BETWEEN 951 AND 954")}
+        con.execute("UPDATE sources SET complete = 1 WHERE id = 951")
+    db.init()
+    with db.connect() as con:
+        again = con.execute("SELECT complete FROM sources WHERE id = 951").fetchone()[0]
+        con.execute("DELETE FROM artists WHERE id = 950")
+    check(state == {951: 0, 952: 1, 953: 1, 954: 0}, "a complete forum source with files from an attachment browser is walked again, a gallery's and another site's stay complete", state)
+    check(again == 1, "... once: a second start leaves what the new walk settled", again)
 
 
 # ---- a media gallery's tiles ------------------------------------------------------------------------------------------------------------------
@@ -3321,7 +3485,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, budget_checks, meter_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
