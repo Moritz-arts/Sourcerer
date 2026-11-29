@@ -270,6 +270,14 @@ def init():
                 con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('name_prefix', ?)", ("date" if old[0] == "dated" else "none",))
                 con.execute("DELETE FROM settings WHERE key = 'filenames'")
             con.execute("INSERT INTO settings (key, value) VALUES ('names_v1', '1')")
+        # v0.86: names_v1 turned an old 'original' into "no prefix", but that was only the default of its day, and the default is the artist in front: a prefix of 'none' with no suffix
+        # (what names_v1 left) goes back to the default once. A date, a suffix or numbering -- anything else chosen -- stays. The one-time notice of the scans of v0.85 (gone with them) goes too.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'names_v2'").fetchone():
+            row = lambda key: (con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone() or (None,))[0]
+            if row("name_prefix") == "none" and row("name_suffix") in (None, "none"):
+                con.execute("DELETE FROM settings WHERE key = 'name_prefix'")
+            con.execute("DELETE FROM settings WHERE key LIKE 'scan_told:%'")
+            con.execute("INSERT INTO settings (key, value) VALUES ('names_v2', '1')")
         # v0.85: Automatic sync (on / off and its hours) became one choice, Automatic refresh (refresh_hours: 0 is off). A choice made on purpose is kept, the
         # hours as the nearest of the new ones; nothing chosen gets the new default, twelve hours.
         if not con.execute("SELECT 1 FROM settings WHERE key = 'refresh_v1'").fetchone():

@@ -2826,6 +2826,25 @@ def settings_move_checks():
     check(again == "artist" and db.get_setting("name_prefix") == "date", "a second start keeps what was chosen")
 
     def hours(old):
+    # v0.86: the "none" names_v1 left (an old 'original' that was only the default of its day) is the default again, once -- the artist in front; anything else chosen stays
+    def second(stored):
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key IN ('names_v2', 'name_prefix', 'name_suffix')")
+            for k, v in stored.items():
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, v))
+            con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('scan_told:w.example', '2026-11-28')")      # (the notice of the scans of v0.85)
+        db.init()
+        with db.connect() as con:
+            left = con.execute("SELECT 1 FROM settings WHERE key LIKE 'scan_told:%'").fetchone()
+        return db.get_setting("name_prefix"), db.get_setting("name_suffix"), left
+    for stored, want in (({"name_prefix": "none"}, ("artist", "none")), ({}, ("artist", "none")), ({"name_prefix": "date"}, ("date", "none")),
+                         ({"name_prefix": "none", "name_suffix": "date"}, ("none", "date")), ({"name_prefix": "artist", "name_suffix": "date"}, ("artist", "date"))):
+        got = second(stored)
+        check(got[:2] == want and got[2] is None, "names_v2 over %s: prefix and suffix %s, and the old notice rows go" % (stored or "(nothing)", want), got)
+    db.set_setting("name_prefix", "none")
+    db.init()
+    check(db.get_setting("name_prefix") == "none", "... and once it ran, a prefix of Nothing that somebody chose stays")
+
         with db.connect() as con:
             con.execute("DELETE FROM settings WHERE key IN ('refresh_v1', 'refresh_hours', 'auto_sync', 'auto_hours', 'next_auto', 'last_auto')")
             for k, v in old.items():

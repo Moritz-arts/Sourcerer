@@ -1705,7 +1705,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   in parts (`MAX_NEW`: pixiv, X, Patreon, boorus) numbers each part from its oldest file** -- a first sync takes the newest chunk, the next an older one with higher numbers; lifting the cap for the walk would break what it
   protects (pixiv's and X's request limits), and the settings page says so. Checked by `.github/checks.py` (`numbering_checks`). Collisions of original names get `_2`, `_3`. **Only new files are named so**
   (as the folder layout). **Adoption** (`_local_names`, `_adopt`): a file already in the folder is taken over under the plain name, with the date in front (v0.84's names) and with today's prefix / suffix (the date as `????-??-??`) --
-  never a numbered one: a number says nothing of the file. The old choice moved over once (`names_v1`: `filenames = dated` is the date as the prefix, an `original` that was chosen on purpose is no prefix, nothing chosen is the new default).
+  never a numbered one: a number says nothing of the file. The old choice moved over once (`names_v1`: `filenames = dated` is the date as the prefix, an `original` that was chosen on purpose is no prefix, nothing chosen is the new default). **`names_v1`'s "no prefix" was wrong for the user**
+  (v0.86, 2026-11-29: Settings > Library showed *Nothing* where the default is *Artist*: an `original` stored by an older version was only the default of its day, not a choice): `names_v2` puts a prefix of `none` with no suffix back to the
+  default once, anything else chosen (a date, a suffix) stays, and after it a *Nothing* the user picks stays. A migration that reads "what somebody chose" from a stored default can never tell the two apart -- do not build the next one on that.
   Checked by `.github/checks.py` (`naming_checks`, `settings_move_checks`).
 - **A card's folder is `artists.folder`, or `<library>/<name>` when empty.**
   Always go through `sync.artist_folder(row)`, never build the path by hand.
