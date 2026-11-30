@@ -2649,11 +2649,14 @@ function paintTune() {
   var sp = S.speed, host = $("tune");
   if (!sp.knobs) { host.innerHTML = ""; host.dataset.built = ""; return; }
   if (host.dataset.built !== "1") {
-    host.innerHTML = '<p class="hint warn">The sliders below are yours: faster or more than Normal is at your own risk.</p>' + sp.groups.map(function (g) {
+    host.innerHTML = '<p class="hint warn">The guards and sliders below are yours: every guard is off until you switch it on, and faster or more than Normal is at your own risk.</p>' +
+      '<h4>Safety guards<span class="guard-all"><button type="button" class="linkish" id="guards-on">All on</button> <button type="button" class="linkish" id="guards-off">All off</button></span></h4>' +
+      '<p class="ghint">What Sourcerer does to keep a site, or your account on it, from being asked too much. Off, a guard does nothing: no rest, no limit, no wait.</p>' +
+      sp.guards.map(function (g) {
+        return '<div class="row guard" data-guard-row="' + g.key + '"><div><div class="row-title">' + esc(g.label) + '</div><p class="hint">' + esc(g.hint) + '</p></div>' +
+          '<label class="switch"><input type="checkbox" data-guard="' + g.key + '"><span></span></label></div>';
+      }).join("") + sp.groups.map(function (g) {
       return "<h4>" + esc(g.title) + (g.key === "limits" ? '<button type="button" class="linkish hidden" id="limits-reset">Reset limits</button>' : "") + '</h4><p class="ghint">' + esc(g.hint) + "</p>" +
-        (g.key === "limits" ? '<div class="row limits-switch"><div><div class="row-title">Rest a site when it reaches its daily limit</div>' +
-          '<p class="hint">Off: Sourcerer only counts the requests (Manage Accounts shows them) and never stops a site for the day. What a site says itself -- too many requests, ' +
-          'a bot check, a refused login -- is still obeyed.</p></div><label class="switch"><input type="checkbox" id="set-daylimits"><span></span></label></div>' : "") +
         sp.knobs.filter(function (k) { return k.group === g.key; }).map(function (k) {
           return '<div class="knob" data-knob="' + k.key + '"><label for="knob-' + k.key + '">' + esc(k.label) + '</label><span class="val"></span>' +
             '<input type="range" id="knob-' + k.key + '" min="' + k.low + '" max="' + k.high + '" step="' + k.step + '" value="' + sp.values[k.key] + '">' +
@@ -2662,8 +2665,8 @@ function paintTune() {
     }).join("");
     host.dataset.built = "1";
   }
-  var worst = 0, own = sp.levels[sp.level], limited = sp.day_limits !== false;
-  $("set-daylimits").checked = limited;
+  var worst = 0, own = sp.levels[sp.level], limited = sp.day_limits !== false, off = 0;
+  sp.guards.forEach(function (g) { host.querySelector('[data-guard="' + g.key + '"]').checked = g.on; if (!g.on) off++; });
   host.classList.toggle("no-limits", !limited);
   sp.knobs.forEach(function (k) {
     var row = host.querySelector('[data-knob="' + k.key + '"]'), v = sp.values[k.key], input = row.querySelector("input");
@@ -2674,7 +2677,7 @@ function paintTune() {
     row.querySelector(".val").textContent = knobText(k, v);
     row.className = "knob r" + r + (Math.abs(v - own[k.key]) > 1e-9 && k.group !== "limits" ? " moved" : "") + (v !== k.default && k.group === "limits" ? " moved" : "");
   });
-  if (!limited) worst = 2;                                   // no limit at all is more than any slider can say
+  if (off) worst = Math.max(worst, off >= 5 ? 2 : 1);        // a guard that is off is a risk no slider says (five or more: high)
   var pill = $("risk-pill");
   pill.className = "risk-pill r" + worst;
   pill.textContent = ["Risk: low", "Risk: raised", "Risk: high"][worst];
@@ -2763,12 +2766,16 @@ $("tune").addEventListener("input", function (e) {
 });
 $("tune").addEventListener("change", function (e) {
   var row = e.target.closest("[data-knob]"), tune = {};
-  if (e.target.id === "set-daylimits") { saveSetting({ day_limits: e.target.checked ? "1" : "0" }); return; }
+  if (e.target.dataset.guard) { var one = {}; one[e.target.dataset.guard] = e.target.checked; saveTune({ guards: one }); return; }
   if (!row) return;
   tune[row.dataset.knob] = +e.target.value;
   saveTune({ tune: tune });
 });
-$("tune").addEventListener("click", function (e) { if (e.target.closest("#limits-reset")) saveTune({ reset: "limits" }); });
+$("tune").addEventListener("click", function (e) {
+  if (e.target.closest("#limits-reset")) saveTune({ reset: "limits" });
+  else if (e.target.closest("#guards-on")) saveTune({ guards_all: true });
+  else if (e.target.closest("#guards-off")) saveTune({ guards_all: false });
+});
 $("speed-reset").addEventListener("click", function () { saveTune({ reset: "sliders" }); });
 $("set-library").addEventListener("change", function () { saveSetting({ library: this.value }).then(load); });
 $("btn-browse").addEventListener("click", function () {

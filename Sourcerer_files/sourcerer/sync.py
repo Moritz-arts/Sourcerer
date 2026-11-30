@@ -1181,12 +1181,17 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
            new=cur["new"], duplicates=cur["duplicates"], failed=cur["failed"], existing=cur["existing"])
 
 
+def _cap(site):
+    """How many new files one sync of this site may take (its MAX_NEW; 0: all) -- no cap with the guard off (Settings > Speed & safety)."""
+    return getattr(site, "MAX_NEW", 0) if net.guard("chunks") else 0
+
+
 def _hold_rest(artist, todo, walked):
     """(what a sweep downloads, what it holds): at most SWEEP_FILES of a card, in the order the list comes: the newest first -- the oldest first when the names are numbered
     (_by_age), so the numbers stay in the order the posts were made. The sources of what is held are not complete (their early stop would
     never reach it), its files are held (`failures`, so the next sweep walks on instead of stopping at the first known post: `pending`), they are read but not "read
     lately" (the next sweep -- the next start, the automatic refresh -- goes on at once, not after twelve hours), and the card says how many wait."""
-    if len(todo) <= SWEEP_FILES:
+    if len(todo) <= SWEEP_FILES or not net.guard("sweep"):
         return todo, []
     todo, cut = todo[:SWEEP_FILES], todo[SWEEP_FILES:]
     ids = {src["id"] for src, _site, _m in cut}
@@ -1384,7 +1389,7 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
             cur["found"] += len(new)
         # A site that limits how much one sync may take (pixiv's terms): the
         # rest comes with the next sync, which walks on from where this stopped.
-        cap = getattr(site, "MAX_NEW", 0)
+        cap = _cap(site)
         if emit and new:
             emit(new[:cap - (len(fresh) - len(new))] if cap else new)
         if cap and len(fresh) >= cap:

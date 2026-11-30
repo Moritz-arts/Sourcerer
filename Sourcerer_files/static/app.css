@@ -736,3 +736,11 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 #dlg-merge, #dlg-twins { width: min(700px, 96vw); }
 .merge-list.twins { max-height: min(58vh, 520px); gap: 10px; }
 .twin { display: flex; flex-direction: column; gap: 2px; padding: 6px; border: .5px solid var(--border); border-radius: 8px; flex: none; }
+
+/* Settings > Speed & safety: the guards, one switch each (v0.91) */
+.tune .guard { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 7px 0 6px; border-top: .5px solid var(--border); }
+.tune .guard .row-title { font-size: 13px; }
+.tune .guard .hint { margin: 2px 0 0; font-size: 11.5px; line-height: 1.4; }
+.tune .guard .switch { flex: 0 0 auto; margin-top: 2px; }
+.tune .guard-all { float: right; font-weight: 400; }
+.tune .guard-all .linkish { margin-left: 8px; }

@@ -95,7 +95,7 @@ DEFAULTS = {
     # gap between artists on a site where a login can get banned, the pace of its files, how pictures are asked for. A site that is
     # touchier -- pixiv, Patreon, X, the boorus, every login -- keeps its own lower limit (net.HOSTS) whatever is chosen.
     "speed": "normal",          # 'careful', 'normal' or 'fast'
-    "day_limits": "1",          # '0': the daily limits (Settings > Speed & safety) stop nothing -- requests are only counted; '1': a site that spends its day's budget rests (net.spend)
+    "day_limits": "0",          # '0': the daily limits (Settings > Speed & safety) stop nothing -- requests are only counted; '1': a site that spends its day's budget rests (net.spend). Every guard is off by default (net.GUARDS; the others are the setting `guards`, outside this list)
     "channel": "stable",        # updates: 'stable' (the latest release) or 'beta' (the main branch)
     "gdl_updated": "",          # when gallery-dl was last brought up to date (weekly)
     "update_seen": "",          # the update helper's last run that was already reported

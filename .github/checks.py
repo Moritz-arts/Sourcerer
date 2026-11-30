@@ -93,6 +93,10 @@ def serve(handler):
 
 
 db.init()
+# Every guard is off by default (v0.91); the checks of the guards' behaviour run with all of them on, as the program did before, and `guard_checks` looks at each one on and off.
+db.set_setting("day_limits", "1")
+db.set_setting("guards", json.dumps([k for k in net._GUARD_KEYS if k != "day_limits"]))
+net.apply_settings()
 net._store = lambda key: None            # (the day's tally and rests are kept in the database: not for these checks)
 net._flush = lambda: None
 
@@ -1260,8 +1264,9 @@ def tune_checks():
 
     client.put("/api/speed", json={"reset": "sliders"})
     check(set(net.tuning()) == {"limit_x"} and net.profile() is net.PROFILES["normal"], "reset takes the sliders back to the level and keeps the limits", net.tuning())
-    got = client.put("/api/speed", json={"tune": {"parallel": 999, "pace": 0.01, "per_host": 24, "pause": 0.1, "files": "soon"}}).get_json()["speed"]["values"]
-    check(got["parallel"] == 64 and got["pace"] == 0.5 and got["per_host"] == 24 and "pause" not in net.tuning() and "files" not in net.tuning(),
+    got = client.put("/api/speed", json={"tune": {"parallel": 999, "pace": 99, "per_host": 24, "pause": 0.1, "files": "soon"}}).get_json()["speed"]["values"]
+    client.put("/api/speed", json={"tune": {"pace": None}})
+    check(got["parallel"] == 64 and got["pace"] == 10 and got["per_host"] == 24 and "pause" not in net.tuning() and "files" not in net.tuning(),
           "a value is clamped into its range; one that equals the level's, or is no number, is no change", (got, net.tuning()))
     check(client.put("/api/speed", json={"tune": {"nonsense": 1}}).status_code == 400 and client.put("/api/speed", json={"tune": [1]}).status_code == 400,
           "an unknown slider and a wrong shape are refused")
@@ -4332,8 +4337,148 @@ def fanbox_stop_checks():
     check(value == "own" and err is None, "... and the refusal is looked into: Sourcerer's own request is answered, so it lists the creator itself", (value, err))
 
 
+def guard_checks():
+    """v0.91, the user: "remove every hidden safety guard and put them only in Settings, so I decide how far I can push Sourcerer". Every guard (net.GUARDS) is a switch, off by default, and
+    one that is off does nothing -- no rest stored, no limit read, no wait -- while a request the site refuses still fails by itself."""
+    import json as _json
+    from sourcerer import config, sync, follows
+    from sourcerer.sources import _gdl
+    client = server.app.test_client()
+    keys = [g["key"] for g in net.GUARDS]
+    check(config.DEFAULTS["day_limits"] == "0" and "guards" not in config.DEFAULTS and not net.clean_guards([]), "every guard is off by default, the daily limits included", config.DEFAULTS["day_limits"])
+    try:
+        state = client.put("/api/speed", json={"guards_all": False}).get_json()["speed"]
+        check([g["key"] for g in state["guards"]] == keys and not any(g["on"] for g in state["guards"]) and state["day_limits"] is False,
+              "Settings: all guards are listed, with their text, and all off after 'All off'", [g["key"] for g in state["guards"] if g["on"]])
+        check(all(g["label"] and g["hint"] for g in state["guards"]) and len(set(keys)) == len(keys), "every guard has a label and a hint")
+        one = client.put("/api/speed", json={"guards": {"rests": True, "day_limits": True}}).get_json()["speed"]
+        on = {g["key"] for g in one["guards"] if g["on"]}
+        check(on == {"rests", "day_limits"} and one["day_limits"] is True and db.get_setting("day_limits") == "1" and net.guard("rests") and not net.guard("down"),
+              "a guard is switched on by itself (the daily limits through their own setting), the others stay off", on)
+        check(client.put("/api/speed", json={"guards": {"nonsense": True}}).status_code == 400 and client.put("/api/speed", json={"guards": [1]}).status_code == 400,
+              "an unknown guard and a wrong shape are refused")
+        check(client.put("/api/speed", json={"guards_all": True}).get_json()["speed"]["guards"][3]["on"] and net.guard("hosts"), "'All on' switches every one")
+        client.put("/api/speed", json={"guards_all": False})
+        url = "https://forum.example/index.php"
+        # rests: the one that is off stores nothing, and the request that met it still ends
+        for why, guard_key in (("it asked Sourcerer to slow down", "rests"), ("it refused the login three times in a row", "refusals"), ("it answers 502 (Bad Gateway): it is %s" % net.DOWN_WORDS, "down"),
+                               ("its rate-limit window is nearly used up", "windows"), ("today's 100 %s" % net.BUDGET_REST, "day_limits")):
+            net._state["paused"] = {}
+            got = net.pause(url, 3600, why)
+            check(got is False and net.paused(url) is None and net._pause_guard(why) == guard_key, "a rest of '%s' is not made with its guard off" % guard_key, (got, net.paused(url)))
+            client.put("/api/speed", json={"guards": {guard_key: True}})
+            got = net.pause(url, 3600, why)
+            check(got is True and net.paused(url) is not None, "... and is made with it on", (got, net.paused(url)))
+            client.put("/api/speed", json={"guards": {guard_key: False}})
+            check(net.paused(url) is None and not net._stored("paused"), "... and one that was running ends when the guard is switched off", net._stored("paused"))
+        try:
+            net._stop(url, 3600, "it asked Sourcerer to slow down", "forum.example asked Sourcerer to slow down; it rests for a while")
+            text = ""
+        except net.SlowDown as e:
+            text = str(e)
+        check("not resting" in text and net.paused(url) is None, "the request that met it ends, and says the site is not resting", text)
+        # a site that is down: no breaker
+        raised = False
+        try:
+            for _ in range(5):
+                net.gateway(url, 502)
+        except net.SlowDown:
+            raised = True
+        check(not raised and net.paused(url) is None, "502 answers in a row rest nobody with the guard off")
+        client.put("/api/speed", json={"guards": {"down": True}})
+        net._down.clear()
+        try:
+            for _ in range(3):
+                net.gateway(url, 502)
+        except net.SlowDown:
+            raised = True
+        check(raised, "... and the second one does with it on")
+        client.put("/api/speed", json={"guards": {"down": False}})
+        net._state["paused"].clear()
+        # windows
+        net._windows[("x", "UserMedia")] = (1, 50, time.time() + 600, time.time())
+        check(net.window_wait("https://x.com/a") is None, "a nearly used window is not waited for with the guard off")
+        client.put("/api/speed", json={"guards": {"windows": True}})
+        check(net.window_wait("https://x.com/a") is not None, "... and is with it on")
+        client.put("/api/speed", json={"guards": {"windows": False}})
+        net._windows.clear()
+        net.announce("https://x.com/i/api/graphql/abc/UserMedia", {"x-rate-limit-limit": "50", "x-rate-limit-remaining": "2", "x-rate-limit-reset": str(int(time.time()) + 600)}, "UserMedia")
+        check(net.paused("https://x.com/i/api/graphql/abc/UserMedia") is None, "X is not rested before its window is empty with the guard off")
+        net._windows.clear()
+        # the careful lane
+        net._state["unfriendly"] = {}
+        net._unfriendly(url)
+        check(not net._stored("unfriendly") and net._calm(url), "a word from a site puts it on the careful lane only with the guard on")
+        client.put("/api/speed", json={"guards": {"careful": True}})
+        net._unfriendly(url)
+        check(net._stored("unfriendly") and not net._calm(url), "... and it does with it on")
+        client.put("/api/speed", json={"guards": {"careful": False}})
+        check(net._calm(url), "... and the lane is the chosen speed again when it is switched off")
+        net._state["unfriendly"] = {}
+        # touchy sites
+        check(net._own("www.pixiv.net") == (99, 0), "pixiv keeps no limit of its own with the guard off")
+        client.put("/api/speed", json={"guards": {"hosts": True}})
+        check(net._own("www.pixiv.net") == (1, 1.5), "... and keeps it with the guard on")
+        client.put("/api/speed", json={"guards": {"hosts": False}})
+        # a login's lane
+        def lane(host, login=True, bulk=False, token=False):
+            polite = net._Polite("https://%s/x" % host, login="token" if token else login, bulk=bulk)
+            with polite:
+                pass
+            return [v for k, v in net._hosts.items() if k[0] == host][-1]
+        net._hosts.clear()
+        loose = lane("lane-a.example")
+        check(loose["limit"] == net.profile()["per_host"] and loose["limit"] > 1, "a login's pages go as many at once as any other site's with the guard off", loose["limit"])
+        client.put("/api/speed", json={"guards": {"lane": True}})
+        net._hosts.clear()
+        check(lane("lane-b.example")["limit"] == 1, "... and one at a time with it on")
+        client.put("/api/speed", json={"guards": {"lane": False}})
+        # gallery-dl: no pause between pages, no abort at the window
+        conf = _json.loads(_gdl._config("x", {"sleep-request": "2.0-4.0", "ratelimit": "abort", "locked": "abort"}).read_text())
+        check(conf["extractor"]["x"]["sleep-request"] == 0 and conf["extractor"]["x"]["ratelimit"] == "wait" and conf["extractor"]["x"]["locked"] == "abort", "gallery-dl waits for nothing and asks on with the guards off", conf)
+        client.put("/api/speed", json={"guards": {"gdl_sleep": True, "windows": True}})
+        conf = _json.loads(_gdl._config(None, {"sleep-request": "2.0-4.0", "ratelimit": "abort"}).read_text())
+        check(conf["extractor"]["sleep-request"] == "2.0-4.0" and conf["extractor"]["ratelimit"] == "abort", "... and as before with them on", conf)
+        client.put("/api/speed", json={"guards": {"gdl_sleep": False, "windows": False}})
+        # a sweep and a first sync
+        todo = [("s", "site", "m%d" % i) for i in range(sync.SWEEP_FILES + 50)]
+        got = sync._hold_rest({"id": 1, "name": "A"}, todo, {})
+        check(len(got[0]) == len(todo) and not got[1], "a sweep downloads everything with the guard off", (len(got[0]), len(got[1])))
+        site = types.SimpleNamespace(MAX_NEW=500)
+        check(sync._cap(site) == 0, "a first sync takes the whole history with the guard off")
+        client.put("/api/speed", json={"guards": {"chunks": True}})
+        check(sync._cap(site) == 500, "... and a part of it with the guard on")
+        client.put("/api/speed", json={"guards": {"chunks": False}})
+        # the follow lists' minimum between two looks
+        started = []
+        real = (follows._look_one, follows.keys, follows._say_skipped, follows._site, db.get_setting)
+        follows._look_one = lambda key, *a, **k: started.append(key)
+        follows.keys = lambda: ["x"]
+        follows._say_skipped = lambda only: None
+        follows._site = lambda key: types.SimpleNamespace(FOLLOWS_HOURS=23, LABEL="X")
+        stamps = {"import_follows": "1", "follows_seen:x": "5", "follows_at:x": str(time.time())}
+        db.get_setting = lambda key, default=None: stamps.get(key, real[4](key, default))
+        try:
+            follows.look()
+            held = list(started)
+            started.clear()
+            client.put("/api/speed", json={"guards": {"follow_gap": True}})
+            net.apply_settings()
+            follows.look()
+            held_on = list(started)
+        finally:
+            follows._look_one, follows.keys, follows._say_skipped, follows._site, db.get_setting = real
+        check(held == ["x"] and held_on == [], "a follow list is asked again at once with the guard off, and left alone for its hours with it on", (held, held_on))
+        client.put("/api/speed", json={"guards": {"follow_gap": False}})
+    finally:
+        client.put("/api/speed", json={"guards_all": True})
+        net._state["paused"].clear()
+        net._hosts.clear()
+        net._windows.clear()
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

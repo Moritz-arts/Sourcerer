@@ -276,6 +276,11 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'unfriendly_v2'").fetchone():
             _rename_json(con, "unfriendly", {}, drop=lambda v: True)
             con.execute("INSERT INTO settings (key, value) VALUES ('unfriendly_v2', '1')")
+        # v0.91: every guard (net.GUARDS) is off until the user switches it on in Settings > Speed & safety, the daily limits included: a switch left on by an older
+        # version's default is turned off once, and what the user switches on afterwards stays.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'guards_v1'").fetchone():
+            con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('day_limits', '0')")
+            con.execute("INSERT INTO settings (key, value) VALUES ('guards_v1', '1')")
         # v0.85: File names became a name (original / number) with a prefix and a suffix; the old choice 'dated' is the date as the prefix, an 'original' that was
         # chosen on purpose is no prefix (nothing chosen: the new default, the artist in front).
         if not con.execute("SELECT 1 FROM settings WHERE key = 'names_v1'").fetchone():

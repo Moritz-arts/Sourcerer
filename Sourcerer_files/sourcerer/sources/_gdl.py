@@ -106,6 +106,13 @@ def _config(section, options):
     DIR.mkdir(parents=True, exist_ok=True)
     _count[0] += 1
     path = DIR / ("run-%d-%d.json" % (os.getpid(), _count[0]))
+    options = dict(options)
+    if not net.guard("gdl_sleep"):                          # (Settings > Speed & safety > guards: no pause between two pages)
+        for key in ("sleep-request", "sleep"):
+            if key in options:
+                options[key] = 0
+    if not net.guard("windows") and options.get("ratelimit") == "abort":
+        options["ratelimit"] = "wait"                       # (gallery-dl's own default: it asks on until the site says no, and waits out a window it has used up)
     conf = {"extractor": dict({"input": False}, **options) if section is None else {"input": False, section: options}}
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:

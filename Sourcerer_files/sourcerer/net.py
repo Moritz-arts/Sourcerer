@@ -59,7 +59,7 @@ RETRIES = 4
 _local = threading.local()
 _lock = threading.Lock()
 _hosts = {}                 # (host, carries a login, small pictures, a token only, a picture somebody looks at, a file download) -> its limiter's state
-_limits = {"speed": "normal", "tune": {}, "row": None, "limits": True}      # the level of PROFILES Settings chose, what was moved on top of it, the row that makes (configure), and whether the day's limits stop a site at all
+_limits = {"speed": "normal", "tune": {}, "row": None, "limits": False, "guards": frozenset()}      # the level of PROFILES Settings chose, what was moved on top of it, the row that makes (configure), whether the day's limits stop a site at all, and the guards that are on
 CAP = 300                   # the longest Retry-After waited out; a longer one pauses the site
 
 # Sites stricter than Settings: (requests at once, seconds apart). With
@@ -155,7 +155,7 @@ KNOBS = [
     _knob("parallel", "downloads", "Downloads at once", "", 1, 64, 1, "high", 24, 48, False, "All sites added up."),
     _knob("per_host", "downloads", "Connections per site", "", 1, 32, 1, "high", 32, 32, False, "A touchy site keeps its own lower limit."),
     _knob("pause", "downloads", "Pause between two requests to a site", "s", 0, 2, 0.05, "low", 0.1, -1, False, "Sites without a login."),
-    _knob("pace", "login", "Between two pages or lists", "s", 0.5, 10, 0.1, "low", LOGIN_PACE, 1.0, True, "Pages, lists and API calls with your login."),
+    _knob("pace", "login", "Between two pages or lists", "s", 0, 10, 0.1, "low", LOGIN_PACE, 1.0, True, "Pages, lists and API calls with your login."),
     _knob("login_files", "login", "Files at once", "", 1, 8, 1, "high", 4, 6, True, "Files with your login; a touchy site keeps its own lower limit."),
     _knob("files", "login", "A new file starts every", "s", 0, 5, 0.05, "low", 0.2, 0.1, True, "Files with your login: the gap between two starts."),
     _knob("every", "login", "Reading break after", "files", 0, 600, 5, "high", 150, 1000, True, "0: no breaks.", zero=1),
@@ -241,8 +241,54 @@ def speed_state():
     level, tune = _limits["speed"], tuning()
     names = [k["key"] for k in KNOBS]
     return {"level": level, "tuned": any(k in _SPEED_KEYS for k in tune), "limits_changed": any(k not in _SPEED_KEYS for k in tune), "day_limits": limits_on(),
-            "groups": GROUPS, "knobs": KNOBS, "levels": {n: {k: _base_value(n, k) for k in names} for n in PROFILES},
+            "guards": [dict(g, on=guard(g["key"])) for g in GUARDS], "groups": GROUPS, "knobs": KNOBS, "levels": {n: {k: _base_value(n, k) for k in names} for n in PROFILES},
             "values": {k: tune.get(k, _base_value(level, k)) for k in names}, "row": profile()}
+
+
+# ---- the guards ---------------------------------------------------------------------------------------------------------------------
+# Everything Sourcerer does to keep a site, or the account on it, from being asked too much is one of these, and each is a switch in Settings > Speed & safety (v0.91, the user:
+# "remove every hidden safety guard and put them only in Settings, so I decide how far I can push Sourcerer and set the safety up anew from there"). **They are all OFF by default.**
+# A guard that is off does nothing -- no rest is stored, no limit read -- while what the sites say themselves is still read (a 429 still fails that request); nothing here
+# disguises Sourcerer: the honest User-Agent and the plain handshake are not guards. A new place that holds a request back, rests a site or caps a run asks `guard(key)`.
+GUARDS = [
+    {"key": "day_limits", "label": "Daily limits",
+     "hint": "A site that reaches its day's budget of requests rests until tomorrow (the budgets are set below), and file downloads leave the last 15 % of it for Browse. Off: requests are only counted."},
+    {"key": "rests", "label": "Rest a site that objects",
+     "hint": "A 429, a bot check, a 409, X's lock or a Retry-After of more than five minutes: the site is left alone for hours (pixiv is never asked again after a 429). Off: only that request fails, the next one asks again."},
+    {"key": "refusals", "label": "Rest a site that refuses the login",
+     "hint": "Three refused pages in a row, or eight refused files: the site rests for two to four hours. Off: every request asks, whatever the answers were."},
+    {"key": "windows", "label": "Keep to a site's own rate-limit window",
+     "hint": "X, Mastodon and Bluesky say how many requests are left in their window: Sourcerer rests X before it is empty, waits for a nearly used window to reopen and lets gallery-dl stop at six left. Off: it asks until the site says no."},
+    {"key": "down", "label": "Leave a site alone when its server is down",
+     "hint": "Two answers of 502 or 504 in a row and the site is left alone for 2 to 10 minutes, longer while it stays down. Off: every request asks, and waits the site's Retry-After."},
+    {"key": "careful", "label": "Read carefully after a site said a word",
+     "hint": "A refusal or a rest puts the site on the careful lane for six hours: a login's files one at a time, a forum's quick lane ended. Off: the speed you chose, always."},
+    {"key": "lane", "label": "A login's own lane",
+     "hint": "Requests with a cookie login go one at a time, at least two seconds apart, at random gaps and with a reading break now and then; a token (Mastodon, Bluesky) at least a second apart. Off: they go like any other site's, at the sliders' pace."},
+    {"key": "hosts", "label": "The limits of touchy sites",
+     "hint": "pixiv, Patreon, the boorus, PoiPiku, Fanbox, Fantia and X's picture host keep fewer requests at once and longer gaps than the level you chose. Off: the level rules."},
+    {"key": "gdl_sleep", "label": "gallery-dl waits between pages",
+     "hint": "X, pixivFanbox, Fantia, PoiPiku and forums are read by gallery-dl with a pause of 2 to 7 seconds between two pages. Off: none."},
+    {"key": "chunks", "label": "A first sync takes a part of a long history",
+     "hint": "pixiv takes 500 works, X 400 files, Patreon 500 and a booru 1000 new files per sync; the next sync carries on. Off: one sync takes everything it finds."},
+    {"key": "sweep", "label": "A sweep downloads at most 200 files per artist",
+     "hint": "The refresh at every start and the automatic refresh hold the rest of a big backlog for the next one, so one artist does not keep a site's lane for long. Off: no limit."},
+    {"key": "follow_gap", "label": "Read a follow list at most once in 11 to 23 hours",
+     "hint": "X, Patreon, pixivFanbox, Fantia and forums list the accounts you follow with many requests. Off: Refresh follows and every look asks again."},
+    {"key": "offline_all", "label": "All artists never asks a login site",
+     "hint": "X, pixiv, Patreon, pixivFanbox, Fantia and forums are shown in All artists from what the last looks saved. Off: All artists reads every one of them live, one account after the other."},
+]
+_GUARD_KEYS = tuple(g["key"] for g in GUARDS)
+
+
+def guard(key):
+    """Whether a guard is on (Settings > Speed & safety). All of them are off until the user switches them on."""
+    return _limits["limits"] if key == "day_limits" else key in _limits["guards"]
+
+
+def clean_guards(raw):
+    """The guards that are on, from what was stored: a list of known keys."""
+    return frozenset(k for k in (raw if isinstance(raw, (list, tuple, set, frozenset)) else ()) if k in _GUARD_KEYS and k != "day_limits")
 
 
 def limits_on():
@@ -351,13 +397,38 @@ def _flush():
                 break
 
 
+def _pause_guard(why):
+    """The guard a rest belongs to, from what it says."""
+    if BUDGET_REST in why:
+        return "day_limits"
+    if DOWN_WORDS in why:
+        return "down"
+    if "rate-limit window" in why:
+        return "windows"
+    if "refused the login" in why or "files in a row" in why:
+        return "refusals"
+    return "rests"
+
+
+_unguarded = {}
+
+
 def pause(url, seconds, why, say=True):
-    """Leave a site alone for seconds: no sync, check or gallery asks it meanwhile. say: tell the activity log (PAUSED); a rest renewed in a row says it once."""
+    """Leave a site alone for seconds: no sync, check or gallery asks it meanwhile. say: tell the activity log (PAUSED); a rest renewed in a row says it once.
+    False when the guard that rest belongs to is off (Settings > Speed & safety): nothing is stored then and the site is asked again."""
     site, until = site_of(url), time.time() + seconds
+    kind = _pause_guard(why)
+    if not guard(kind):
+        now = time.time()
+        if now - _unguarded.get((site, kind), 0) > 600:
+            _unguarded[(site, kind)] = now
+            log.info("%s: %s -- no rest, the guard \"%s\" is off (Settings > Speed & safety)", site, why, next(g["label"] for g in GUARDS if g["key"] == kind))
+        return False
     with _lock:
         pauses = _stored("paused")
-        if pauses.get(site, [0])[0] >= until:
-            return
+        old = pauses.get(site)
+        if old and old[0] >= until and guard(_pause_guard(old[1])):         # (a longer rest of a guard that is off is none)
+            return True
         pauses[site] = [until, why]
         _store("paused")
     _flush()
@@ -369,6 +440,14 @@ def pause(url, seconds, why, say=True):
             fn(site, until, why)
         except Exception:
             log.exception("after pausing %s", site)
+    return True
+
+
+def _stop(url, seconds, why, text):
+    """pause(), then SlowDown: this request is over either way; the site rests only while its guard is on."""
+    if pause(url, seconds, why):
+        raise SlowDown(text)
+    raise SlowDown(text.split(";")[0] + " (it is not resting: that guard is off in Settings)")
 
 
 def _keep_for_browse(url, first=False):
@@ -403,6 +482,8 @@ def gateway(url, code):
     SlowDown is raised. Without it every request waited out the Retry-After the forum sent with its 502 (a minute, three times: 3.5 minutes with the site's lane held, for
     each request that queued behind it -- v0.85's log of a forum that answered 502 for hours, while nothing from it loaded). The first answer after a rest renews it, longer:
     a site that is still down is asked once, not three times. Any answer that is no 502 / 504 (_get) ends the count."""
+    if not guard("down"):
+        return
     site = site_of(url)
     with _lock:
         entry = _down.setdefault(site, [0, 0])
@@ -464,7 +545,9 @@ def _friendly(url):
 
 def _unfriendly(url):
     """A site said a word (a refusal, a pause, a bot check): back to the careful lane, and no fast one for FRIENDLY_REST -- a forum's
-    quiet lane, and every site's login pace for files (_calm)."""
+    quiet lane, and every site's login pace for files (_calm). Nothing with the guard off."""
+    if not guard("careful"):
+        return
     site = site_of(url)
     with _lock:
         _clean.pop(site, None)
@@ -475,8 +558,8 @@ def _unfriendly(url):
 
 
 def _calm(url):
-    """True when the site has said nothing against Sourcerer for FRIENDLY_REST. Called under _lock."""
-    return _stored("unfriendly").get(site_of(url), 0) <= time.time()
+    """True when the site has said nothing against Sourcerer for FRIENDLY_REST (or the careful lane is off). Called under _lock."""
+    return not guard("careful") or _stored("unfriendly").get(site_of(url), 0) <= time.time()
 
 
 def _rhythm(url, bulk):
@@ -514,6 +597,14 @@ def _rest(site):
     """(until, why) while the site rests, else None; a rest of the day's budget that the limit has room for again is ended here."""
     entry = _stored("paused").get(site)
     if not entry or entry[0] <= time.time():
+        return None
+    if not guard(_pause_guard(entry[1])):             # a rest of a guard that is off (switched off while it ran, or begun before the guards were switches): forgotten
+        with _lock:
+            pauses_ = _stored("paused")
+            if pauses_.get(site) is entry:
+                del pauses_[site]
+                _store("paused")
+        _flush()
         return None
     if BUDGET_REST in entry[1] and _room_again(site):
         with _lock:
@@ -686,7 +777,7 @@ def announce(url, headers, name=""):
         log.warning("%s: only %d of %d requests are left in this window (resets %s)", where, left, limit, headers.get(names[2]) or "?")
     # A kind of request with its own small window (X's timelines: 50 in a quarter of an hour) is left alone BEFORE it is empty: the next card is not started
     # (x.pages asks _stopped between its pages), where bursting down to 3 left ended in a 429 and a rest of 101 minutes -- the account's reputation, not just the hour.
-    if name and limit <= 200 and left <= max(6, limit // 8) and reset and reset > now and not paused(url):
+    if guard("windows") and name and limit <= 200 and left <= max(6, limit // 8) and reset and reset > now and not paused(url):
         pause(url, min(reset - now, MAX_WINDOW) + random.uniform(30, 120),
               "its rate-limit window is nearly used up (%d of %d left for %s); it reopens then" % (left, limit, name))
 
@@ -707,6 +798,8 @@ def window_wait(url):
     """Seconds until the window a site announced reopens, when its last answers said little was left of it -- else None. gallery-dl
     stops X's listing by itself below six requests (`ratelimit: abort`) before X refuses anything: the window is what to wait for,
     not a random hour or two."""
+    if not guard("windows"):
+        return None
     site, now = site_of(url), time.time()
     with _lock:
         waits = [reset - now for (s, _), (left, limit, reset, seen) in _windows.items()
@@ -876,10 +969,12 @@ _EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
         "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/mp4": ".m4a"}
 
 
-def configure(speed=None, tune=None, limits=None):
+def configure(speed=None, tune=None, limits=None, guards=None):
     with _lock:
         if limits is not None:
             _limits["limits"] = bool(limits)
+        if guards is not None:
+            _limits["guards"] = clean_guards(guards)
         if speed in PROFILES:
             _limits["speed"] = speed
         if tune is not None:
@@ -896,7 +991,11 @@ def apply_settings():
         tune = json.loads(db.get_setting("speed_tune") or "{}")
     except ValueError:
         tune = {}
-    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {}, limits=db.get_setting("day_limits") != "0")
+    try:
+        guards = json.loads(db.get_setting("guards") or "[]")
+    except ValueError:
+        guards = []
+    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {}, limits=db.get_setting("day_limits") == "1", guards=guards)
 
 
 def _tls13():
@@ -1030,8 +1129,16 @@ class _Polite:
             speed = profile()
             limit, pace = min(speed["per_host"], own[0]), max(speed["pause"], own[1])
             every, rest = None, None
+            self.jitter = JITTER if guard("lane") else (1.0, 1.0)
             if self.browse:                      # a browser's way; the host's own limits still hold
                 limit, pace = min(speed["browse"][0], limit), max(speed["browse"][1], pace)
+            elif self.login and not guard("lane"):
+                # No lane of its own (Settings > Speed & safety > guards): a login's requests go like any other site's, at the sliders' pace -- a page every `pace`
+                # seconds, a file every `files`, as many at once as the level says -- with no jitter and no reading break.
+                limit = max(1, min(int(speed.get("login_files") or 1) if self.bulk else speed["per_host"], own[0]))
+                pace = max(pace, speed["files"] if self.bulk else speed["pace"])
+                if self.first:
+                    pace = max(speed["pause"], min(own[1], speed["look"]), speed["look"] / 2)
             elif self.login:                     # Settings can make this gentler, never faster
                 base, every, rest = _rhythm(self.url, self.bulk)
                 limit, pace = 1, max(pace, base)
@@ -1046,7 +1153,7 @@ class _Polite:
                     limit = max(1, min(int(speed.get("login_files") or 1), own[0]))
                 if self.first:                   # somebody waits: the gap of a person browsing, not of a scan
                     pace = max(speed["pause"], min(own[1], speed["look"]), speed["look"] / 2)
-            elif self.token:
+            elif self.token and guard("lane"):
                 limit, pace = 1, max(pace, TOKEN_PACE if not self.first else 0.3)
             elif self.preview:
                 limit, pace = speed["preview"]
@@ -1073,7 +1180,7 @@ class _Polite:
             with _lock:
                 # One at a time: the gap runs from the end of the last request,
                 # so a slow answer does not eat it.
-                at = (entry["end"] if self.login and not self.browse and limit == 1 else entry["start"]) + pace * random.uniform(*JITTER)
+                at = (entry["end"] if self.login and not self.browse and limit == 1 else entry["start"]) + pace * random.uniform(*self.jitter)
                 reading_break = 0.0                  # (not "pause": that is the module's function to rest a site)
                 if every and rest:                   # (a login's request; none on 'fast', and none for a picture somebody looks at)
                     entry["count"] += 1
@@ -1140,7 +1247,9 @@ def watching(fn):
 
 
 def _own(host):
-    """A host's own limits: its HOSTS entry, or its domain's (".twimg.com")."""
+    """A host's own limits: its HOSTS entry, or its domain's (".twimg.com"); none with the guard off."""
+    if not guard("hosts"):
+        return (99, 0)
     if host in HOSTS:
         return HOSTS[host]
     parts = host.split(".")
@@ -1196,7 +1305,7 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
         if lane:
             # A site that announced its window nearly used up (Mastodon: 300 requests in 5 minutes, and a look of ours is two requests at
             # one a second -- the log of 2026-10-23 had 250 in six minutes): wait for the window to reopen instead of running into a 429.
-            wait = window_wait(url)
+            wait = window_wait(url)                  # (None with the windows guard off)
             if wait:
                 log.info("%s: its rate-limit window is nearly used up; waiting %d s for it to reopen", host, wait + 1)
                 time.sleep(min(wait, MAX_WINDOW_WAIT) + random.uniform(0.5, 3))
@@ -1229,13 +1338,11 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
                     why = _describe(resp)
                     resp.close()
                     log.warning("%s answered 403 with a bot check page (%s)", host, why)
-                    pause(url, _hours(*BOT_REST), "it showed a bot check")
-                    raise SlowDown("%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
+                    _stop(url, _hours(*BOT_REST), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
                 _say_refusal(url, resp)
             if resp.headers.get("cf-mitigated") == "challenge":
                 resp.close()
-                pause(url, _hours(6, 12), "it showed a bot check")
-                raise SlowDown("%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
+                _stop(url, _hours(6, 12), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
             if code == 409 or "is_suspected_bot" in resp.headers.get("Set-Cookie", ""):
                 pause(url, _hours(6, 12), "it took Sourcerer for a bot")
                 resp.raise_for_status()
@@ -1243,17 +1350,17 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
             # transient 503 says nothing, and resting a whole site for it would stop its syncs.
             if code == 429 or (code == 503 and tries > 1 and attempt == tries - 1):
                 wait = _retry_after(resp)
-                if host in STOP_HOSTS or login or attempt == tries - 1 or (wait or 0) > CAP:
+                if guard("rests") and (host in STOP_HOSTS or login or attempt == tries - 1 or (wait or 0) > CAP):
                     resp.close()
-                    pause(url, (wait or (_hours(6, 12) if host in STOP_HOSTS else _hours(1, 3))) *
-                          random.uniform(1.05, 1.3), "it asked Sourcerer to slow down")
-                    raise SlowDown("%s asked Sourcerer to slow down; it rests for a while" % host)
+                    _stop(url, (wait or (_hours(6, 12) if host in STOP_HOSTS else _hours(1, 3))) * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down",
+                          "%s asked Sourcerer to slow down; it rests for a while" % host)
             if (code == 429 or code >= 500) and attempt < tries - 1:
                 wait = _retry_after(resp)
                 if (wait or 0) > CAP:               # a maintenance page's "come back in two hours"
-                    resp.close()
-                    pause(url, wait * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down")
-                    raise SlowDown("%s asked Sourcerer to slow down; it rests for a while" % host)
+                    if guard("rests"):
+                        resp.close()
+                        _stop(url, wait * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down", "%s asked Sourcerer to slow down; it rests for a while" % host)
+                    wait = CAP                      # (the guard is off: the longest wait there is, then it asks again)
                 resp.close()
                 delay = (wait if wait is not None else 5 * 2 ** attempt) * random.uniform(1.0, 1.25)
                 log.info("%s answered %s; waiting %ds", host, code, delay)
