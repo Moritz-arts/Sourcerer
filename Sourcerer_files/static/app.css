@@ -174,8 +174,8 @@ input[type=range] { accent-color: var(--fill-accent); cursor: pointer; }
 .br-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .br-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 8px; padding: 12px 16px; border-bottom: .5px solid var(--border); }
 .br-avatar { display: contents; }
-.br-avatar .avatar { width: 44px; height: 44px; font-size: 15px; margin-right: 0; }
-.br-title { font-weight: 600; font-size: 18px; white-space: nowrap; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.br-avatar .avatar { width: 56px; height: 56px; font-size: 19px; margin-right: 0; }
+.br-title { font-weight: 600; font-size: 22px; white-space: nowrap; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 #br-download { white-space: nowrap; flex: none; }
 /* The switch beside Download: the open artist's auto-download, green when on. */
 #br-auto { display: inline-flex; align-items: center; gap: 7px; flex: none; white-space: nowrap; }
@@ -699,29 +699,28 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .av-head .searchbox { flex: 1 1 220px; max-width: 360px; }
 .av-head select { width: 170px; flex: none; }
 .av-head #av-count { white-space: nowrap; }
-/* The entries' size slider: each card is the full-width card scaled by --av-s (zoom: text, avatar, marks and the eight pictures alike -- the format is the same) and as wide as that share of the list
-   (--av-w, set by the page), so smaller entries stand side by side. */
-.av-list { flex: 1; min-height: 0; overflow-y: scroll; padding: 12px 16px 28px; display: grid; grid-template-columns: repeat(auto-fill, var(--av-w, 100%)); align-content: start; gap: 10px; }
+/* The entries' size slider changes the HEIGHT only (the user, 2026-11-30): a card is always the list's width. --av-s (0.3-1) is the share of the pictures' height -- the picture's
+   aspect-ratio is 1 / s, so at 100 % it is square as it always was, at 50 % twice as wide as high (cropped) -- and --av-t (set by the page) scales the avatar, name and marks along with it. */
+.av-list { flex: 1; min-height: 0; overflow-y: scroll; padding: 12px 16px 28px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
 .av-card {
-  zoom: var(--av-s, 1);
-  display: grid; grid-template-columns: minmax(250px, 340px) 1fr; gap: 6px 22px; align-items: center; flex: none;
+  display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 6px 22px; align-items: center; flex: none;
   padding: 14px 18px; border: .5px solid var(--border); border-radius: 12px; background: var(--surface-1); cursor: pointer;
   content-visibility: auto; contain-intrinsic-size: auto 190px;
 }
 .av-card:hover { border-color: var(--border-accent); background: var(--surface-2); }
 .av-card:focus-visible { outline: 2px solid var(--border-accent); outline-offset: 1px; }
-.av-who { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.av-who .avatar { width: 96px; height: 96px; font-size: 30px; }
+.av-who { display: flex; align-items: center; gap: 18px; min-width: 0; zoom: var(--av-t, 1); }
+.av-who .avatar { width: 124px; height: 124px; font-size: 38px; }
 .av-text { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.av-name { font-weight: 500; font-size: 20px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-name { font-weight: 500; font-size: 26px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av-sites { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
 .av-site { display: inline-flex; align-items: center; color: var(--text-secondary); font-size: 13px; }
-.av-site .ic.logo { width: 28px; height: 28px; }
-.av-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 9px; color: var(--text-muted); font-size: 13px; }
+.av-site .ic.logo { width: 34px; height: 34px; }
+.av-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 9px; color: var(--text-muted); font-size: 14px; }
 .av-meta .star { color: var(--star); fill: currentColor; width: 16px; height: 16px; }
 .av-meta .cloud { color: var(--dot-ok); }
 .av-pics { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; min-width: 0; }
-.av-pic { display: block; aspect-ratio: 1; border-radius: 8px; background: var(--border); overflow: hidden; }
+.av-pic { display: block; aspect-ratio: calc(1 / var(--av-s, 1)); border-radius: 8px; background: var(--border); overflow: hidden; }
 .av-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .av-pic.none { display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center; font-size: 11px; color: var(--text-muted); background: transparent; border: .5px dashed var(--border-strong); }
 .av-group { grid-column: 1 / -1; padding: 8px 2px 0; font-size: 13px; }
