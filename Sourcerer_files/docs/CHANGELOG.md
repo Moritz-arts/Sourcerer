@@ -3,6 +3,16 @@
 Newest first, one section per day: the versions that day made and what changed in them. A version's lines are made from
 its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.89 — 2026-11-30
+
+- Forums: a forum's icon is looked for on its own front page, in its folder, and every icon the page names is tried
+- The changelog is one section per day, with the versions that day made
+- The roadmap file is gone: what is planned is a short list in the README, and a stray screenshot is no longer shipped
+- No portable copies any more: Windows is the installer, Linux the AppImage
+- The release scripts are one file, and the check for names defined twice is part of checks.py
+- The folder map is gone: the layout is a short section of the notes
+- Forum icons: a broken link in a page is skipped, an icon is asked for again after a rest, and a root icon that stood in is replaced later
+
 ## v0.85 – v0.88 — 2026-11-29
 
 - Files are named the site's own name or a number, with the artist or the date in front of it or behind it (the artist in front by default); numbers count from the oldest file up, and new posts go on from the last number
