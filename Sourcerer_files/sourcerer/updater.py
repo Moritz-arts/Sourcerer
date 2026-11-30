@@ -140,8 +140,10 @@ def installed():
             where = winreg.QueryValueEx(key, "Inno Setup: App Path")[0]
     except (OSError, ImportError):
         return False
-    same = lambda p: os.path.normcase(os.path.normpath(str(p)))
-    return bool(where) and same(where) == same(config.INSTALL)
+    try:                                                      # (samefile: the entry may name the folder by its 8.3 short name, "RUNNER~1", and the program by the long one)
+        return bool(where) and os.path.samefile(where, str(config.INSTALL))
+    except OSError:
+        return False
 
 
 # Run by a hidden cmd, paths only through the environment (a user name may not survive the console's
