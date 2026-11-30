@@ -1,6 +1,7 @@
 # One push to main is one version of Sourcerer.
 #
-# This raises the number, writes the line that says what changed, and tags it.
+# This raises the number, writes the lines that say what changed (into the section of
+# today in CHANGELOG.md -- one section per day), and tags it.
 # It does NOT publish a release: whether a version is good enough to hand to
 # people is a judgement, and a judgement is not something a push gets to make.
 # The Beta channel is simply main (the updater reads the branch), and GitHub's

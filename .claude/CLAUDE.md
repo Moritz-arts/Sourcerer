@@ -233,10 +233,17 @@ commit *describing* the marker silently skips its own version bump (this cost
 TrackImage a version once). In a commit message call it "the skip marker".
 Inside a file like this one it is harmless; only commit messages are scanned.
 
-**Never write the changelog by hand either.** The same workflow prepends an
-entry from the commits since the previous tag — one line per commit, taken from
-the subject. So **the commit subject is the changelog line**: write it as a
-statement about what changed, in English, readable on its own.
+**Never write the changelog by hand either.** The same workflow adds the lines of the
+commits since the previous tag — one line per commit, taken from the subject. So **the
+commit subject is the changelog line**: write it as a statement about what changed, in
+English, readable on its own. **The file is one section per day** (the user, 2026-11-30:
+88 sections for seven weeks were "so small-stepped"; he had the history condensed once, by
+hand, at his request): `## v0.85 – v0.88 — 2026-11-29` covers the versions that day made, a
+version made on the day of the newest section joins it (its heading grows,
+`changelog_entry.prepend`), a new day begins a section. A release's notes are the section
+that covers its tag (`release_notes.section`), so a release made with others on its day lists
+the day. `checks.py` (`changelog_checks`) keeps the format and the history from v0.1 to v0.88
+whole; do not hand-edit headings.
 
 ```
 good: Mastodon: new posts of a followed artist are fetched with their media
