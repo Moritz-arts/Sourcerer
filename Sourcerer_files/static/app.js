@@ -1143,18 +1143,19 @@ function keyTime(k) {
   return isNaN(t) ? 0 : t;
 }
 var BR_COLLATOR = new Intl.Collator();       // one collator: localeCompare builds one per call, and a sort makes tens of thousands of calls
-function renderBrowseList() {
-  var q = $("br-search").value.trim().toLowerCase(), bySite = S.brSort === "source", byName = S.brSort === "name";
-  var byStar = S.brSort === "favorites", byTime = S.brSort === "activity", stars = 0, when = {}, lead = {};
-  var found = S.artists.filter(function (a) { return !q || nameHit(a, q); });
-  // Source order: one entry per site an artist is on, so the artist stands in each group; every other order has one entry per artist.
-  var list = [];
+// The artists in the order the user chose and the group each one stands in -- Browse's list and the Artists view show the same. Source order has one entry
+// per site an artist is on (the artist stands in each group); every other order has one entry per artist. Favorites with no favorite set shows nothing (`none`).
+// A group is a site (Source), a letter (Alphabetic), a time (Latest activity) or Favorites / Others; `head(i)` is the inside of the head of the group that begins at entry i.
+function brArrange(found) {
+  var bySite = S.brSort === "source", byName = S.brSort === "name", byStar = S.brSort === "favorites", byTime = S.brSort === "activity";
+  var none = byStar && !S.artists.some(function (a) { return a.favorite; }), when = {}, lead = {}, list = [], stars = 0;
+  if (none) found = [];
   found.forEach(function (a) {
+    lead[a.id] = nameLead(a.name);                                                          // (once per artist, not once per comparison)
+    if (byTime) when[a.id] = keyTime(activityKey(a));
     if (!bySite) return list.push({ a: a });
     siteSources(a).forEach(function (s) { list.push({ a: a, site: s ? s.site || s.label : "", src: s || {} }); });
   });
-  found.forEach(function (a) { lead[a.id] = nameLead(a.name); });                           // (once per artist, not once per comparison)
-  if (byTime) found.forEach(function (a) { when[a.id] = keyTime(activityKey(a)); });
   list.sort(function (ex, ey) {
     var x = ex.a, y = ey.a;
     if (byStar && !x.favorite !== !y.favorite) return x.favorite ? -1 : 1;
@@ -1163,9 +1164,37 @@ function renderBrowseList() {
     var lx = lead[x.id], ly = lead[y.id];                                                   // (a name's letter is its group, so the order follows it)
     return lx.rank - ly.rank || BR_COLLATOR.compare(lx.sort, ly.sort) || BR_COLLATOR.compare(x.name, y.name);
   });
-  var mark = "";
+  list.forEach(function (e) { if (byStar && e.a.favorite) stars++; });
+  var grouped = byStar && stars && stars < list.length, tally = {};
+  function timeOf(a) { return when[a.id] ? dayLabel(new Date(when[a.id])) : "No activity yet"; }
+  var keys = list.map(function (e, i) {
+    return bySite ? "s:" + e.site : byName ? "n:" + lead[e.a.id].label : byTime ? "t:" + timeOf(e.a) : grouped ? (i < stars ? "f:fav" : "f:rest") : "";
+  });
+  keys.forEach(function (g) { tally[g] = (tally[g] || 0) + 1; });
+  function head(i) {
+    var e = list[i], g = keys[i], num = '<span class="num">' + tally[g] + "</span>";
+    return bySite ? (siteLogo(e.site, e.src.kind, e.src.host) || "") + "<span>" + esc(e.site || "No source") + "</span>" + num
+      : byName ? "<span>" + esc(lead[e.a.id].label) + "</span>" + num
+      : byTime ? "<span>" + esc(timeOf(e.a)) + "</span>" + num
+      : g === "f:fav" ? '<svg class="ic star"><use href="#i-star"/></svg><span>Favorites</span>' + num
+      : "<span>Others</span>" + num;
+  }
+  return { list: list, keys: keys, head: head, none: none };
+}
+// A group head folds or opens its artists (the same folds in Browse's list and the Artists view).
+function brGroupHead(g, inner, open, extra) {
+  return '<div class="br-group fold' + (extra || "") + '" role="button" data-grp="' + esc(g) + '" aria-expanded="' + open + '">' + icon("chevron-right", "fold-ic") + inner + "</div>";
+}
+function brFold(key) {
+  if (S.brFolded[key]) delete S.brFolded[key]; else S.brFolded[key] = 1;
+  try { localStorage.setItem(BR_FOLDED, JSON.stringify(S.brFolded)); } catch (e) {}
+  renderBrowseList(); renderArtists();
+}
+var BR_NO_FAVORITES = "No favorites set yet";
+function renderBrowseList() {
+  var q = $("br-search").value.trim().toLowerCase(), bySite = S.brSort === "source";
+  var arr = brArrange(S.artists.filter(function (a) { return !q || nameHit(a, q); })), list = arr.list, keys = arr.keys, mark = "";
   list.forEach(function (e) {
-    if (byStar && e.a.favorite) stars++;
     if (e.a.id === S.brArtist && (!mark || e.site === S.brAt)) mark = e.site;   // the open artist is marked once: in the group clicked last, else the first
   });
   var active = new Set((S.sync.active || []).map(function (c) { return c.artist_id; })), queue = new Set(S.sync.queue || []);
@@ -1174,30 +1203,12 @@ function renderBrowseList() {
     if (queue.has(a.id)) return '<i class="spin wait" title="Waiting in the queue"></i>';        // (a still, dashed ring: a card that waits is not a card that works)
     return countText(a);
   }
-  // A group folds under its head: a site (Source), a letter (Alphabetic), a time (Latest activity), Favorites / Others. A search shows everything it finds.
-  var grouped = byStar && stars && stars < list.length, tally = {};
-  function timeOf(a) { return when[a.id] ? dayLabel(new Date(when[a.id])) : "No activity yet"; }
-  function groupOf(e, i) {
-    return bySite ? "s:" + e.site : byName ? "n:" + lead[e.a.id].label : byTime ? "t:" + timeOf(e.a) : grouped ? (i < stars ? "f:fav" : "f:rest") : "";
-  }
-  var keys = list.map(groupOf);
-  keys.forEach(function (g) { tally[g] = (tally[g] || 0) + 1; });
-  function groupHead(g, inner) {
-    var open = q || !S.brFolded[g];
-    return '<div class="br-group fold" role="button" data-grp="' + esc(g) + '" aria-expanded="' + open + '">' + icon("chevron-right", "fold-ic") + inner + "</div>";
-  }
   var html = (q ? "" : '<button type="button" class="br-item all' + (!S.brArtist ? " selected" : "") +
     '" data-id="0">' + icon("photo") + '<span class="br-name">All artists</span><span class="br-n">' + allText() + "</span></button>") +
+    (arr.none ? '<div class="br-note">' + BR_NO_FAVORITES + "<span>Press F on an artist, or use its menu.</span></div>" : "") +
     list.map(function (e, i) {
       var a = e.a, g = keys[i], head = "";
-      if (g && (!i || keys[i - 1] !== g)) {
-        var site = e.site, src = e.src || {}, num = '<span class="num">' + tally[g] + "</span>";
-        head = groupHead(g, bySite ? (siteLogo(site, src.kind, src.host) || "") + "<span>" + esc(site || "No source") + "</span>" + num
-          : byName ? "<span>" + esc(lead[a.id].label) + "</span>" + num
-          : byTime ? "<span>" + esc(timeOf(a)) + "</span>" + num
-          : g === "f:fav" ? '<svg class="ic star"><use href="#i-star"/></svg><span>Favorites</span>' + num
-          : "<span>Others</span>" + num);
-      }
+      if (g && (!i || keys[i - 1] !== g)) head = brGroupHead(g, arr.head(i), q || !S.brFolded[g]);        // (a search shows everything it finds)
       if (g && !q && S.brFolded[g]) return head;
       return head + '<button type="button" class="br-item' + (S.brArtist === a.id && (!bySite || e.site === mark) ? " selected" : "") + '" data-id="' + a.id + '" data-site="' + esc(e.site || "") + '">' +
         avatarHtml(a) + '<span class="br-name" title="' + esc(a.name) + '">' + esc(a.name) + "</span>" +
@@ -2228,11 +2239,13 @@ document.addEventListener("keydown", function (e) {
 }, true);
 $("br-search").addEventListener("input", renderBrowseList);
 $("br-add").addEventListener("click", function () { openCard(null); });
-$("br-sort").addEventListener("change", function () {
-  S.brSort = brOrder(this.value);
+function brSortTo(v) {                         // one order for both lists: Browse's and the Artists view's selects say the same
+  S.brSort = brOrder(v);
+  $("br-sort").value = $("av-sort").value = S.brSort;
   try { localStorage.setItem(BR_SORT, S.brSort); } catch (e) {}
-  renderBrowseList();
-});
+  renderBrowseList(); renderArtists();
+}
+$("br-sort").addEventListener("change", function () { brSortTo(this.value); });
 $("br-count").addEventListener("change", function () {
   S.brCount = brNumber(this.value);
   try { localStorage.setItem(BR_COUNT, S.brCount); } catch (e) {}
@@ -2247,12 +2260,7 @@ $("br-list").addEventListener("contextmenu", function (e) {
 });
 $("br-list").addEventListener("click", function (e) {
   var grp = e.target.closest("[data-grp]");
-  if (grp) {                                         // a group head folds or opens its artists
-    var key = grp.dataset.grp;
-    if (S.brFolded[key]) delete S.brFolded[key]; else S.brFolded[key] = 1;
-    try { localStorage.setItem(BR_FOLDED, JSON.stringify(S.brFolded)); } catch (e2) {}
-    return renderBrowseList();
-  }
+  if (grp) return brFold(grp.dataset.grp);           // a group head folds or opens its artists
   var b = e.target.closest("[data-id]");
   if (!b) return;
   S.brAt = b.dataset.site || "";
@@ -3509,14 +3517,13 @@ $("promo-go").addEventListener("click", function () {
 // Gallery is Browse as it was. Artists is every card as a wide row with its newest pictures (from the snapshots the looks saved and
 // the library: no site is asked); a click opens the artist in the gallery. Recommended is not built yet: a page that says so.
 
-var VIEW_KEY = "sourcerer.view", AV_SORT = "sourcerer.artists.sort";
-S.view = "gallery"; S.avSort = "activity";
+var VIEW_KEY = "sourcerer.view";
+S.view = "gallery";
 try {
-  var v0 = localStorage.getItem(VIEW_KEY), a0 = localStorage.getItem(AV_SORT);
+  var v0 = localStorage.getItem(VIEW_KEY);
   if (/^(artists|gallery|recommended)$/.test(v0)) S.view = v0;
-  if (/^(activity|name|favorites)$/.test(a0)) S.avSort = a0;
 } catch (e) {}
-$("av-sort").value = S.avSort;
+$("av-sort").value = S.brSort;                       // (the order is Browse's: one choice for both lists)
 
 // Which of the three is shown (no more than that: the start sets it before anything is loaded).
 function showView(v) {
@@ -3564,14 +3571,6 @@ var avNear = new IntersectionObserver(function (entries) {
   if (avWant.size && !avTimer) avTimer = setTimeout(avAsk, 60);
 }, { root: $("av-list"), rootMargin: "700px" });
 
-function avOrder() {
-  var q = $("av-search").value.trim().toLowerCase();
-  return S.artists.filter(function (a) { return !q || nameHit(a, q); }).sort(function (x, y) {
-    if (S.avSort === "favorites" && !x.favorite !== !y.favorite) return x.favorite ? -1 : 1;
-    if (S.avSort !== "name") { var tx = activityKey(x), ty = activityKey(y); if (tx !== ty) return !tx ? 1 : !ty ? -1 : tx < ty ? 1 : -1; }
-    return x.name.localeCompare(y.name);
-  });
-}
 // The artist's sites as big marks (one per site, its name on hover), and under them what is known of the artist in words.
 function avSites(a) {
   var seen = {}, marks = "";
@@ -3630,14 +3629,27 @@ avFit();
 
 function renderArtists() {
   if (S.view !== "artists") return;
-  var list = avOrder();
-  $("av-count").textContent = plural(list.length, "artist");
-  var key = S.avSort + "|" + list.map(function (a) { return a.id + ":" + a.name + ":" + (a.avatar_checked || "") + ":" + a.sources.length; }).join(",");
+  var q = $("av-search").value.trim().toLowerCase(), arr = brArrange(S.artists.filter(function (a) { return !q || nameHit(a, q); }));
+  var list = arr.list, keys = arr.keys, shown = [], parts = [], artists = new Set();
+  list.forEach(function (e, i) {
+    var g = keys[i], a = e.a;
+    artists.add(a.id);
+    if (g && (!i || keys[i - 1] !== g)) {
+      var open = q || !S.brFolded[g], head = arr.head(i);
+      parts.push("g:" + g + ":" + open + ":" + head);
+      shown.push(brGroupHead(g, head, open, " av-group"));
+    }
+    if (g && !q && S.brFolded[g]) return;                                         // (a search shows everything it finds)
+    parts.push(a.id + ":" + a.name + ":" + (a.avatar_checked || "") + ":" + a.sources.length + ":" + (e.site || ""));
+    shown.push(avCard(a));
+  });
+  $("av-count").textContent = plural(artists.size, "artist");
+  var key = S.brSort + "|" + parts.join(",");
   if (key !== avKey) {
     avKey = key;
     avNear.disconnect(); avQueue = []; avFlight.clear();
-    $("av-list").innerHTML = list.length ? list.map(avCard).join("")
-      : '<div class="av-empty">' + (S.artists.length ? "No artist matches." : "No artists yet: log in under Manage Accounts, or add one.") + "</div>";
+    $("av-list").innerHTML = list.length ? shown.join("")
+      : '<div class="av-empty">' + (arr.none ? BR_NO_FAVORITES + "." : S.artists.length ? "No artist matches." : "No artists yet: log in under Manage Accounts, or add one.") + "</div>";
     $("av-list").querySelectorAll(".av-card").forEach(function (c) {
       avNear.observe(c);
       var id = +c.dataset.id;
@@ -3645,10 +3657,9 @@ function renderArtists() {
     });
     return;
   }
-  list.forEach(function (a) {                                    // the numbers and marks, in place
-    var card = $("av-list").querySelector('.av-card[data-id="' + a.id + '"]'), c = card && card.querySelector(".av-meta");
-    var html = avMeta(a);
-    if (c && c.innerHTML !== html) c.innerHTML = html;
+  list.forEach(function (e) {                                    // the numbers and marks, in place (an artist can stand in several groups: Source order)
+    var html = avMeta(e.a);
+    $("av-list").querySelectorAll('.av-card[data-id="' + e.a.id + '"] .av-meta').forEach(function (c) { if (c.innerHTML !== html) c.innerHTML = html; });
   });
 }
 function avAsk() {
@@ -3659,8 +3670,7 @@ function avAsk() {
   api("GET", "/api/overview?ids=" + ids.join(",")).then(function (d) {
     ids.forEach(function (id) {
       avPics[id] = d[id] || [];
-      var c = $("av-list").querySelector('.av-card[data-id="' + id + '"]');
-      if (c) avFill(c, avPics[id]);
+      $("av-list").querySelectorAll('.av-card[data-id="' + id + '"]').forEach(function (c) { avFill(c, avPics[id]); });      // (every card of the artist: Source order has one per site)
     });
   }).catch(function () { ids.forEach(function (id) { delete avPics[id]; }); });
   if (avWant.size) avTimer = setTimeout(avAsk, 60);
@@ -3696,12 +3706,10 @@ function avOpen(id) {
   browseOpen(id);
 }
 $("av-search").addEventListener("input", renderArtists);
-$("av-sort").addEventListener("change", function () {
-  S.avSort = /^(activity|name|favorites)$/.test(this.value) ? this.value : "activity";
-  try { localStorage.setItem(AV_SORT, S.avSort); } catch (e) {}
-  renderArtists();
-});
+$("av-sort").addEventListener("change", function () { brSortTo(this.value); });
 $("av-list").addEventListener("click", function (e) {
+  var grp = e.target.closest("[data-grp]");
+  if (grp) return brFold(grp.dataset.grp);
   var c = e.target.closest(".av-card");
   if (c) avOpen(+c.dataset.id);
 });
