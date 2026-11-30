@@ -1525,8 +1525,27 @@ def save_settings():
 @app.put("/api/speed")
 def save_speed():
     """The sliders of Settings > Speed & safety. {"tune": {knob: number, ...}} moves some (null takes one back to its level), {"reset": "sliders" | "limits"}
-    takes all of the one kind back. What is sent is checked and clamped (net.clean_tune); the answer is the new state, the same the page gets with /api/state."""
+    takes all of the one kind back; {"guards": {key: true | false}} switches guards (net.GUARDS) on and off, {"guards_all": true | false} all of them. What is sent is checked and clamped
+    (net.clean_tune); the answer is the new state, the same the page gets with /api/state."""
     body = request.get_json(force=True) or {}
+    changes = body.get("guards")
+    if changes is not None and not isinstance(changes, dict):
+        return jsonify(error="guards must be an object."), 400
+    if body.get("guards_all") is not None:
+        changes = dict.fromkeys(net._GUARD_KEYS, bool(body["guards_all"]))
+    for key in changes or {}:
+        if key not in net._GUARD_KEYS:
+            return jsonify(error="Unknown guard: %s." % key), 400
+    if changes:
+        on = set(net.clean_guards(json.loads(db.get_setting("guards") or "[]")))
+        for key, value in changes.items():
+            if key == "day_limits":
+                db.set_setting("day_limits", "1" if value else "0")
+            elif value:
+                on.add(key)
+            else:
+                on.discard(key)
+        db.set_setting("guards", json.dumps(sorted(on)))
     level, mine = net._limits["speed"], net.tuning()
     tune = body.get("tune")
     if tune is not None and not isinstance(tune, dict):

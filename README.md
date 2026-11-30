@@ -105,11 +105,13 @@ Copy the data folder to back everything up.
 
 ## Gentle with sites
 
-Sourcerer says who it is (`Sourcerer/<version>` in every request) and keeps its traffic small, slow and irregular:
-a few requests at a time with pauses; logged-in accounts get one request at a time with random gaps, reading
-breaks and a daily budget; a site that objects (too many requests, bot check, locked account) rests for hours;
-after the first sync only the newest posts are read. This does not make scraping something every site's terms
-allow — it keeps accounts out of trouble in practice. X, forums, pixivFanbox, Fantia and PoiPiku are read with
+Sourcerer says who it is (`Sourcerer/<version>` in every request). What it does to keep its traffic small, slow and
+irregular is a set of **guards**, each one a switch in *Settings › Speed & safety* — a day's budget per site, rests after
+"too many requests", a bot check or a refused login, a login's own lane (one request at a time, random gaps, reading
+breaks), the limits of touchy sites, the pauses of gallery-dl, caps on a first sync and on a sweep, a minimum between two
+looks at a follow list, and *All artists* never asking a login site. **They are all off until you switch them on**, so
+you decide how far to push Sourcerer — and the risk to an account is yours. This does not make scraping something every
+site's terms allow. X, forums, pixivFanbox, Fantia and PoiPiku are read with
 [gallery-dl](https://codeberg.org/mikf/gallery-dl), which Sourcerer updates weekly.
 
 ## Planned
@@ -117,6 +119,7 @@ allow — it keeps accounts out of trouble in practice. X, forums, pixivFanbox, 
 - One feed per login site instead of one read per account, so *All artists* opens without asking every site
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
 - pixivFanbox: Sourcerer's own listing as the main path, and edited posts picked up
+- The safety guards set up anew: which are on by default and how strict, from what the tests with everything off show
 - Limits tuned by the request tally: a daily quota for backfills, sweeps in the order of the oldest read, follow lists weekly
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray; signed and notarised downloads

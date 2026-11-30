@@ -244,7 +244,7 @@ class _Source:
         opening, and X's whole day went on it (291 follows) -- what the sites can bear is not known (no limit is published) and the account
         is what gets locked. The posts come from what the looks saved (a sync, an artist opened on its own); an artist's own Refresh (F5)
         is what asks the sites, and the gallery opens again from the new snapshots."""
-        if self.spaced and self.login and self.site:
+        if self.spaced and self.login and self.site and net.guard("offline_all"):
             self.offline = self.checked = True
             self.done = not self.local            # nothing but snapshots -- and, where the download is complete, the library behind them
         snap = snapshots.load(self.row["id"]) if self.site else None

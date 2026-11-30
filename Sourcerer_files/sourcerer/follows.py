@@ -360,7 +360,7 @@ def _add(page, kind, public, twins=None, stats=None):
 def _retry_soon(site, key):
     """A costly list that did not come whole is looked at again after RETRY_HOURS, not at the next ten to fourteen hours."""
     global _retry
-    hours = getattr(site, "FOLLOWS_HOURS", 0)
+    hours = getattr(site, "FOLLOWS_HOURS", 0) if net.guard("follow_gap") else 0
     if hours:
         _retry = True
         db.set_setting("follows_at:" + key, str(time.time() - max(0, hours - RETRY_HOURS) * 3600))
@@ -561,7 +561,7 @@ def look(only=None, asked=False):
             if net.paused(sync._site_url(key)):
                 _retry = True                         # a rest ends within hours: ask again then, not after ten to fourteen
                 continue
-            hours = getattr(_site(key), "FOLLOWS_HOURS", 0)      # a list that is costly to read is read less often
+            hours = getattr(_site(key), "FOLLOWS_HOURS", 0) if net.guard("follow_gap") else 0      # a list that is costly to read is read less often
             # ... but only once it has given accounts: a look that found none (an older version's, a list that failed to
             # parse) must not hold the next one back for a day -- that was "X still shows nothing" after the fix came.
             gap = (hours * 3600 if int(db.get_setting("follows_seen:" + key, "0") or 0) else RETRY_HOURS * 3600) if hours else 0
