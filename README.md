@@ -9,7 +9,7 @@
 
 # Sourcerer v0.88
 
-[What changed](Sourcerer_files/docs/CHANGELOG.md) · [Roadmap](Sourcerer_files/docs/ROADMAP.md) · [Releases](https://github.com/Moritz-arts/Sourcerer/releases)
+[What changed](Sourcerer_files/docs/CHANGELOG.md) · [Planned](#planned) · [Releases](https://github.com/Moritz-arts/Sourcerer/releases)
 
 **One card per artist, every place they post.** Sourcerer follows an artist across sites, shows all their
 posts in one timeline, and downloads the originals into your library folder (a [TrackImage](https://github.com/Moritz-arts/TrackImage)
@@ -107,6 +107,17 @@ breaks and a daily budget; a site that objects (too many requests, bot check, lo
 after the first sync only the newest posts are read. This does not make scraping something every site's terms
 allow — it keeps accounts out of trouble in practice. X, forums, pixivFanbox, Fantia and PoiPiku are read with
 [gallery-dl](https://codeberg.org/mikf/gallery-dl), which Sourcerer updates weekly.
+
+## Planned
+
+- One feed per login site instead of one read per account, so *All artists* opens without asking every site
+- The *Recommended* view: suggestions per login, each to follow, make a card of, or dismiss
+- pixivFanbox: Sourcerer's own listing as the main path, and edited posts picked up
+- Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
+- macOS and Linux: in-app updates for the app, the AppImage and portable copies, starting in the background with an icon in the menu bar or tray; signed and notarised downloads
+- Handing files on to TrackImage: where they are passed on and how duplicates are matched
+- Resuming a long first sync where it stopped, quiet hours for logged-in sites, a date filter in the gallery
+- A licence for Sourcerer
 
 ## For developers
 

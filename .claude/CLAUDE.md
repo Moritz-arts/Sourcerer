@@ -52,15 +52,16 @@ repository, never only in a chat:
 | File | What it holds | Who keeps it current |
 |---|---|---|
 | `.claude/CLAUDE.md` (this file) | rules, traps, house style, checks | whoever learns something |
-| `Sourcerer_files/docs/ROADMAP.md` | goal, sites, decisions, done, next -- compact, no dates, no names | whoever finishes or decides something |
 | `Sourcerer_files/docs/FOLDER_MAP.md` | the layout, file by file | whoever moves or adds a file |
-| `Sourcerer_files/docs/CHANGELOG.md` | one line per change, per version | **the workflow — never by hand** |
+| `README.md` (*Planned*) | what is planned, in the user's words | whoever finishes or decides something |
+| `Sourcerer_files/docs/CHANGELOG.md` | one line per change, one section per day | **the workflow — never by hand** |
 | commit bodies | the reasoning behind each change | every commit |
 
 **Keep them honest in the same commit as the change.** A trap that cost time
-goes under *Traps* below; a new folder goes into the folder map; a finished
-milestone or a decision goes into the roadmap. If it is only in a chat, it is
-lost.
+goes under *Traps* below; a new folder goes into the folder map; a decision goes
+into the trap it belongs to (there is no roadmap file any more -- the user, 2026-11-30:
+its *Done* was the changelog and its *Decisions* are the traps), a plan into the README's
+*Planned* list. If it is only in a chat, it is lost.
 
 ## The standalone downloads — Sourcerer-Windows.exe, .dmg, .AppImage
 
@@ -959,7 +960,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   or dearer than the plan) are left out without a request, told once. **Sourcerer's own client stays honest: its own headers only -- a browser's disguise (TLS fingerprint, copied headers) to get past a block is not an option here.**
   **Not seen with the user's login** (the sandbox has none): the shapes are gallery-dl's reading of `post.info` (`imageMap`, `fileMap`, `blocks`, `images`, `files`, `originalUrl`, `url`, `extension`, `name`, `width`, `height`, `coverImageUrl`);
   if the next log still says "blocks the requests for posts ... for Sourcerer's request too", the site refuses this environment altogether and nothing here helps.
-- **TODO (the rest): the own lister as the primary path for pixivFanbox, a feed, `updatedDatetime`** (ROADMAP; what is known, so it need not be found out again; the fallback above is built). **What the API looks like from outside** (all GET on `https://api.fanbox.cc/`, header `Origin: https://www.fanbox.cc`
+- **TODO (the rest): the own lister as the primary path for pixivFanbox, a feed, `updatedDatetime`** (README *Planned*; what is known, so it need not be found out again; the fallback above is built). **What the API looks like from outside** (all GET on `https://api.fanbox.cc/`, header `Origin: https://www.fanbox.cc`
   or HTTP 400, `Referer` as well, the cookie `FANBOXSESSID`; a visitor gets the LIST pages -- `post.paginateCreator`, `post.listCreator` -- but a 403 on `post.info`): `post.paginateCreator?creatorId=<id>` -> `body.pageUrls` (ten posts a page; the
   URLs are the site's to build -- `post.listCreator?creatorId=&firstPublishedDatetime=&firstId=&sort=newest&limit=10`, the first with `&withPinned=true` -- and are followed verbatim, never made up); `post.listCreator` -> `body.posts`: list items
   WITHOUT a body (id, title, feeRequired, publishedDatetime, updatedDatetime, tags, likeCount, commentCount, `isRestricted`, `isPinned`, creatorId, user, hasAdultContent, `cover`, excerpt); `post.info?postId=` -> `body` or `body.post`: `body` null when the
@@ -970,7 +971,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   warnings read from gallery-dl's log, and `_gdl._Watch`'s counting of its request lines becomes one `net.spend` per call; (4) the pinned post by its flag, a post's plan and fee as metadata, text-only posts, embeds, `updatedDatetime` (an edited post gets
   new files -- detected by a changed date, never today); (5) no gallery-dl process per listing (~40 MB, 0.5 s) and a resumable walk (the cursor of a page url); (6) **a cheap "anything new?"**: a feed that lists the newest posts of every creator the account
   supports in one request (PixivFanboxDownloader, GPL -- ideas only -- uses `post.listSupporting`, and the site's home page a `post.listHome`; NOT verified, needs a login) would let a sweep skip every creator with nothing new, like X's Following timeline
-  (ROADMAP item 1). **What it must keep**: `remote_key` `fanbox:<post>:<fileId or n<num>>` (forever), the names (`<filename>.<ext>` from the file, else `<post>_<num>`), the date of the post, `ratelimit` (a 429 stops, never retried), the lane
+  (README *Planned*: one feed per login site). **What it must keep**: `remote_key` `fanbox:<post>:<fileId or n<num>>` (forever), the names (`<filename>.<ext>` from the file, else `<post>_<num>`), the date of the post, `ratelimit` (a 429 stops, never retried), the lane
   (`net`: pace, reading breaks, the day's `BUDGETS`, `net.guess()` around anything written from other tools), supporters' posts told once, the early stop of a complete source (pinned post first, see above), a walk that fails when posts could not be read.
   **Risks**: nothing here can be tried with a login, so every shape must be read tolerantly and logged by kind and field names when it does not fit (as `following` does); keep gallery-dl as the fallback for one version. fanbox-dl (hareku) sends a Chrome TLS
   profile (`bogdanfinn/tls-client`, Chrome 146) and says a 403 can come from a non-Japanese IP; whether either matters to a Python client is unknown -- Sourcerer's own TLS 1.3 context (`net._Tls13`) is not a browser's. fanbox-dl's other ideas are small: a 500 with the text

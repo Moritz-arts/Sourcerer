@@ -60,9 +60,8 @@ Sourcerer/                        <- what Sourcerer.zip unpacks to; move it free
     │                               logo.svg, logo-small.svg (filled, <= 24 px), favicon.ico, icon.png (the brand, see CLAUDE.md),
     │                               icons-LICENSE.txt (inline icons after Tabler, site logos from Simple Icons)
     ├─ docs/
-    │   ├─ CHANGELOG.md           written by the workflow, never by hand
+    │   ├─ CHANGELOG.md           written by the workflow, never by hand: one section per day
     │   ├─ FOLDER_MAP.md          this file
-    │   ├─ ROADMAP.md             goal, sources, decisions, done / next
     │   └─ brand/                 README banners, social preview, brand guide v9 (not in the archive)
     │
     ├─ venv/                      NOT shipped -- launch.py builds it on first start
