@@ -18,10 +18,9 @@ REPO = os.environ.get("GITHUB_REPOSITORY", "Moritz-arts/Sourcerer")
 
 #: (system, [(label, file, name before v0.57 or "")]) -- the files build-exe.yml and release-zip.yml attach.
 DOWNLOADS = [
-    ("Windows", [("installer", "Sourcerer-Windows.exe", "Sourcerer-Setup.exe"), ("portable", "Sourcerer-Windows.zip", "")]),
+    ("Windows", [("installer", "Sourcerer-Windows.exe", "Sourcerer-Setup.exe")]),
     ("macOS", [("Apple silicon", "Sourcerer-macOS-arm64.dmg", ""), ("Intel", "Sourcerer-macOS-x86_64.dmg", "")]),
-    ("Linux", [("AppImage", "Sourcerer-Linux.AppImage", "Sourcerer-x86_64.AppImage"),
-               ("portable, browser only", "Sourcerer-Linux.tar.gz", "")]),
+    ("Linux", [("AppImage", "Sourcerer-Linux.AppImage", "Sourcerer-x86_64.AppImage")]),
     ("With Python 3.10+", [("any system, updates itself", "Sourcerer.zip", "")]),
 ]
 

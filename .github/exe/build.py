@@ -5,16 +5,14 @@
 Everything to publish ends up in <out_dir>/assets/:
 
     Windows   Sourcerer-Windows.exe             the installer (Inno Setup; per user, no admin)
-              Sourcerer-Windows.zip           portable: Sourcerer.exe, one file
     macOS     Sourcerer-macOS-<arch>.dmg      the app, to drag into Applications
     Linux     Sourcerer-Linux.AppImage        one file
-              Sourcerer-Linux.tar.gz          portable: Sourcerer/Sourcerer, one file
 
-As few files as can be (Pikura's install folder holds a handful): Windows and the Linux tar.gz are ONE
-executable that unpacks itself to a temp folder when it starts (PyInstaller --onefile); the data beside
-it is Userdata/, made on first start. The AppImage and the macOS app are one item each and hold the
-unpacked program inside (an AppImage's mount, the app bundle), so they start without unpacking. In
-both, Userdata lives in the user's data folder, see config.py.
+No portable copies (the user, 2026-11-30: never again). As few files as can be (Pikura's install folder
+holds a handful): Windows is ONE executable that unpacks itself to a temp folder when it starts
+(PyInstaller --onefile); the data beside it is Userdata/, made on first start. The AppImage and the macOS
+app are one item each and hold the unpacked program inside (an AppImage's mount, the app bundle), so they
+start without unpacking. In both, Userdata lives in the user's data folder, see config.py.
 """
 import os
 import pathlib
@@ -23,10 +21,8 @@ import shutil
 import stat
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.request
-import zipfile
 
 import PyInstaller.__main__
 
@@ -68,10 +64,6 @@ def freeze(out, onefile):
         # found by hooks only when asked for. Without them Sourcerer still starts, in the browser.
         for pkg in ("webview",) + (("pythonnet", "clr_loader") if sys.platform == "win32" else ()):
             args += ["--collect-all", pkg]
-    elif onefile:
-        # The tar.gz's one file unpacks itself on every start: ~600 MB of Qt each time. It stays
-        # browser-only (desktop._window_problem finds no Qt and says so); the AppImage has the window.
-        args += ["--exclude-module", "PyQt6", "--exclude-module", "qtpy"]
     else:
         # The AppImage: pywebview's Qt backend (GTK cannot be carried). qtpy picks PyQt6 at run time
         # and PyInstaller's PyQt6 hooks then bring the plugins and QtWebEngine, but only for modules it sees.
@@ -101,8 +93,6 @@ def size_mb(path):
 def windows(out, assets, version):
     exe = freeze(out, onefile=True) / "Sourcerer.exe"
     print("Sourcerer.exe: one file, %.1f MB" % size_mb(exe))
-    with zipfile.ZipFile(assets / "Sourcerer-Windows.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        z.write(exe, "Sourcerer.exe")
     iscc = shutil.which("iscc") or next((str(p) for p in (
         pathlib.Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Inno Setup 6" / "ISCC.exe",
         pathlib.Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Inno Setup 6" / "ISCC.exe") if p.is_file()), None)
@@ -127,11 +117,6 @@ def macos(out, assets, version):
 
 
 def linux(out, assets, version):
-    # The portable file: one executable, unpacking itself on every start.
-    exe = freeze(out, onefile=True) / "Sourcerer"
-    print("Sourcerer: one file, %.1f MB" % size_mb(exe))
-    with tarfile.open(assets / "Sourcerer-Linux.tar.gz", "w:gz") as t:
-        t.add(exe, arcname="Sourcerer/Sourcerer")      # keeps the executable bit
     # The AppImage: the unpacked program inside, so it starts at once from its mount.
     bundle = freeze(out, onefile=False) / "Sourcerer"
     with tempfile.TemporaryDirectory() as tmp:
