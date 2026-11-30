@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.91 — 2026-11-30
+## v0.92 — 2026-11-30
 
 - Forums: a forum's icon is looked for on its own front page, in its folder, and every icon the page names is tried
 - The changelog is one section per day, with the versions that day made
@@ -28,6 +28,7 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - Right-click copies the link of a picture or an artist; new posts are shown at once when nobody has started to look
 - pixivFanbox: a creator whose posts are all refused is asked three posts, not hundreds
 - Every safety guard is a switch in Settings > Speed & safety, all off by default
+- Automatic refresh is 8 hours, the follow lists follow it, and an artist you open is always read live
 
 ## v0.88 — 2026-11-29
 
