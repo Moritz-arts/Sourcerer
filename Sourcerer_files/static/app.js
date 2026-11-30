@@ -1380,20 +1380,21 @@ function proxyOf(it, size) {
 var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", XenForo: "xenforo", Booru: "booru" };
 var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, xenforo: 1, booru: 1 };
 var MANY_KINDS = { mastodon: 1, misskey: 1, xenforo: 1, booru: 1 };      // software many sites run: each wears its own icon (sources.MANY)
-var ICON_FAILED = {};                                                     // hosts whose site gave no icon: the software's mark stands in
+var ICON_FAILED = {};                                                     // host -> when its icon last failed to load: the software's mark stands in, and the icon is asked for again after ICON_RETRY
+var ICON_RETRY = 10 * 60 * 1000;                                          // a forum that rested (503) when its tiles were first drawn gets its icon once the rest is over; a 404 costs the server nothing (kept for an hour)
 // label: the site's name (a server or forum is told by its own), kind and host say which software and where its icon is.
 function siteLogo(label, kind, host) {
   var mark = SITE_LOGOS[label] || (MARKS[kind] ? kind : "");
   var svg = mark ? '<svg class="ic logo" role="img" aria-label="' + esc(label) + '"><use href="#l-' + mark + '"/></svg>' : "";
-  if (!MANY_KINDS[kind] || !host || ICON_FAILED[host]) return svg;
+  if (!MANY_KINDS[kind] || !host || (ICON_FAILED[host] && Date.now() - ICON_FAILED[host] < ICON_RETRY)) return svg;
   return '<img class="ic logo fav" referrerpolicy="no-referrer" alt="' + esc(label) + '" data-host="' + esc(host) + '" data-mark="' + mark +
     '" src="/api/site-icon/' + encodeURIComponent(host) + '">';
 }
-// A site without an icon (or one that does not load): the software's mark, or the name, in its place -- and not asked for again.
+// A site without an icon (or one that does not load): the software's mark, or the name, in its place -- and not asked for again for ten minutes.
 document.addEventListener("error", function (e) {
   var img = e.target;
   if (!img || img.tagName !== "IMG" || !img.classList.contains("fav")) return;
-  ICON_FAILED[img.dataset.host] = true;
+  ICON_FAILED[img.dataset.host] = Date.now();
   var t = document.createElement("template");
   t.innerHTML = img.dataset.mark ? '<svg class="ic logo" role="img" aria-label="' + esc(img.alt) + '"><use href="#l-' + img.dataset.mark + '"/></svg>'
     : '<span class="gal-site">' + esc(img.alt) + "</span>";

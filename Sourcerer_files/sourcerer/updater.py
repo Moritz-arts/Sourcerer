@@ -39,8 +39,9 @@ API = "https://api.github.com/repos/%s" % config.REPO
 STAGE_REL = "Userdata/_update/new"             # relative to Sourcerer_files
 REQUIRED = ("Sourcerer_files/VERSION", "Sourcerer_files/launch.py",
             "Sourcerer_files/app.py", "start-windows.bat")
-# The standalone builds are updated by hand (see install): the installer, disk image or AppImage
-# of this system -- also a copy of an older, portable build, which this way finds its way to the installer.
+# The standalone builds are updated by hand (see install): the installer, disk image or AppImage of this system. A copy of an
+# old portable build runs its own, older updater: the Windows zip already asks for the installer (a manual update), a Linux tar.gz
+# asks for Sourcerer-Linux.tar.gz, finds none and keeps Install greyed -- it is replaced by the AppImage by hand, once.
 if not config.FROZEN:
     ASSET = "Sourcerer.zip"
 elif sys.platform == "win32":

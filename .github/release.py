@@ -232,8 +232,11 @@ DOWNLOADS = [
 def section(text, tag):
     """The bullet lines of the section that covers the tag, up to the next section. A section is a day: '## v0.85 – v0.88 —
     2026-11-29' covers each of its versions (a version alone has '## v0.72 — <date>'), so a release made with others on its
-    day lists the day."""
-    want = version_key(tag)
+    day lists the day. A tag that is no version (a draft's, a leftover `beta`) has no section: its notes are the download table alone."""
+    try:
+        want = version_key(tag)
+    except ValueError:
+        return []
     out, inside = [], False
     for line in text.splitlines():
         if line.startswith("## "):
@@ -248,8 +251,8 @@ def section(text, tag):
 
 
 def table(tag, assets):
-    """The download rows. `assets` is the names a release already holds (an old one has its old names, some none at all);
-    None while a release is being made: its files come minutes later, under today's names."""
+    """The download rows. `assets` is the names a release already holds (an old one has its old names, some none at all; the portable
+    copies some earlier releases hold are not listed any more); None while a release is being made: its files come minutes later, under today's names."""
     base = "https://github.com/%s/releases/download/%s/" % (REPO, tag)
     rows = []
     for system, files in DOWNLOADS:

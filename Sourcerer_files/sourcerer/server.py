@@ -721,7 +721,9 @@ _icons = collections.OrderedDict()       # host -> the site's icon as PNG: memor
 _icon_failed = {}                        # host -> when the site gave none: not asked again for an hour
 _icon_hosts = [0.0, {}]                  # host -> the places its sources sit at (a forum may sit in a folder), looked up at most once a minute
 _icon_locks = {}                         # host -> one lock: fifty tiles of one forum ask for its icon at once, and the site is asked once
+_icon_standin = {}                       # host -> when the host's root stood in for a forum's own icon (the root may be another site): looked for again after ICON_STANDIN
 ICONS_KEPT = 300
+ICON_STANDIN = 600
 _LINK_TAG = re.compile(r"<link\b[^>]*>", re.I)
 
 
@@ -742,16 +744,24 @@ def _icon_links(page, base):
         if href.lower().startswith("data:") or re.search(r"\.svg($|[?#])", href, re.I) or "svg" in _attr(tag, "type").lower():
             continue
         size = re.match(r"(\d+)x\d+", _attr(tag, "sizes").lower())
-        found.append(("icon" not in words, -min(int(size.group(1)) if size else 32, 256), urllib.parse.urljoin(base + "/", href)))
-    return [url for _kind, _size, url in sorted(found, key=lambda f: f[:2]) if urllib.parse.urlsplit(url).scheme == "https"]
+        try:
+            url = urllib.parse.urljoin(base + "/", href)
+            if urllib.parse.urlsplit(url).scheme != "https":
+                continue
+        except ValueError:             # "//[bad", an unfilled "//[site_url]/...": one broken address ends neither the lookup nor the good ones after it
+            continue
+        found.append(("icon" not in words, -min(int(size.group(1)) if size else 32, 256), url))
+    return [url for _kind, _size, url in sorted(found, key=lambda f: f[:2])]
 
 
 def _site_icon_from(host, bases=()):
     """The icon of a site, as PNG bytes: at each place a source of it sits at -- a forum may sit in a folder, and then its own front page names its icon, where the host's
     root is another site or a bot check -- its /favicon.ico, else the icons that front page names, best first; the host's own root comes last. Only public https addresses.
-    None when there is none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon). A resting site raises SlowDown."""
+    Returns (icon, stand_in): stand_in is True when the host's root gave it although the host has places of its own -- the root may be another site, so the caller looks again later.
+    (None, False) when there is none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon). A resting site raises SlowDown."""
     root = "https://" + host
     places = list(bases) + ([root] if root not in bases else [])
+    fallback = root not in bases
     why, asked = "", set()
 
     def get(url):
@@ -768,22 +778,24 @@ def _site_icon_from(host, bases=()):
             why = net.reason(e)
             return None
     for base in places:
+        stand_in = fallback and base == root
         icon = get(base + "/favicon.ico")
         if icon:
-            return icon
+            return icon, stand_in
         try:                           # the page names its icon (a PNG, a sized one) when favicon.ico is not there
             page = net.fetch_bytes(base + "/", limit=300 << 10).decode("utf-8", "replace")
+            urls = _icon_links(page, base)
         except net.SlowDown:
             raise
-        except Exception as e:
+        except Exception as e:         # a page that cannot be read is no reason to end the lookup (the old code's blanket except)
             why = net.reason(e)
             continue
-        for url in _icon_links(page, base):
+        for url in urls:
             icon = get(url)
             if icon:
-                return icon
+                return icon, stand_in
     log.info("no icon for %s (%s): its mark stands in", host, why or "none named")
-    return None
+    return None, False
 
 
 def _icon_places():
@@ -816,22 +828,31 @@ def site_icon(host):
     with _icon_locks.setdefault(host, threading.Lock()):
         with _avatar_lock:
             data = _icons.get(host)
+            stood = _icon_standin.get(host)
+            if data is not None and stood is not None and time.monotonic() - stood > ICON_STANDIN:
+                _icons.pop(host, None)          # a root's icon that stood in for the forum's own (its places failed then): look again
+                _icon_standin.pop(host, None)
+                data = None
             if data is not None:
                 _icons.move_to_end(host)
         if data is None:
             if time.monotonic() - _icon_failed.get(host, -1e9) < 3600:
                 abort(404)
             try:
-                data = _site_icon_from(host, _icon_hosts[1].get(host, ()))
+                data, stand_in = _site_icon_from(host, _icon_hosts[1].get(host, ()))
             except net.SlowDown:
-                abort(503)                      # (the site rests: no line, and not "failed" for an hour -- the icon comes when the rest ends)
+                abort(503)                      # (the site rests: no line, and not "failed" for an hour; the page asks again after ICON_RETRY)
             if data is None:
                 _icon_failed[host] = time.monotonic()
                 abort(404)
             with _avatar_lock:
                 _icons[host] = data
+                if stand_in:
+                    _icon_standin[host] = time.monotonic()
+                else:
+                    _icon_standin.pop(host, None)
                 while len(_icons) > ICONS_KEPT:
-                    _icons.popitem(last=False)
+                    _icon_standin.pop(_icons.popitem(last=False)[0], None)
     resp = app.response_class(data, mimetype="image/png")
     resp.cache_control.max_age = 86400
     return resp
