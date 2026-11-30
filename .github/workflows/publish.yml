@@ -111,7 +111,7 @@ jobs:
           fi
           # What is new (the version's own section of the changelog), then what to download.
           git show "$TAG:Sourcerer_files/docs/CHANGELOG.md" > changelog.md
-          python3 .github/release_notes.py "$TAG" changelog.md > notes.md
+          python3 .github/release.py notes "$TAG" changelog.md > notes.md
           git archive --format=zip -o Sourcerer.zip "$TAG"
           # The launchers must sit at the top -- that is the whole point of this file.
           unzip -l Sourcerer.zip | grep -q ' start-windows\.bat$'

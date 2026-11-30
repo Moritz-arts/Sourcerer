@@ -84,13 +84,13 @@ jobs:
               echo "main is already versioned ($(git describe --exact-match --match 'v*' HEAD))."
               exit 0
             fi
-            env -u GITHUB_OUTPUT python3 .github/bump_version.py
+            env -u GITHUB_OUTPUT python3 .github/release.py bump
             VER=$(tr -d '[:space:]' < Sourcerer_files/VERSION)
-            NOTES=$(python3 .github/changelog_entry.py "$VER")
+            NOTES=$(python3 .github/release.py changelog "$VER")
             printf '%s\n' "$NOTES"
             # Named after the last real commit, not after GitHub's "Merge pull
             # request #4 from owner/branch" -- the button, not the work.
-            SUBJECT=$(python3 .github/changelog_entry.py --last-subject)
+            SUBJECT=$(python3 .github/release.py changelog --last-subject)
             # Shortened at a word if long: a plain cut stops mid-word.
             if [ ${#SUBJECT} -gt 64 ]; then
               SUBJECT="${SUBJECT:0:64}"

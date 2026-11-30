@@ -99,9 +99,9 @@ the old one, AppImage: replace the file; a copy of an old portable build on Wind
 
 Traps:
 - **Every file is named for its system** (v0.57: the installer was `Sourcerer-Setup.exe`, the AppImage `Sourcerer-x86_64.AppImage`): `Sourcerer-<System>.<ext>`,
-  `updater.ASSET`, `build.py`, `Sourcerer.iss`, `smoke.py`, `release_notes.py` and the README table all spell the name, so a new one changes them together.
+  `updater.ASSET`, `build.py`, `Sourcerer.iss`, `smoke.py`, `release.py` and the README table all spell the name, so a new one changes them together.
   **An installed copy of v0.56 or older asks the latest release for the old name**, finds none and shows Install greyed for ever -- it is updated by hand once
-  (download `Sourcerer-Windows.exe`); `release_notes.py` still links the old names on releases that have them. A release holds five files of ours (Sourcerer.zip, the installer, two disk images, the AppImage);
+  (download `Sourcerer-Windows.exe`); `release.py notes` still links the old names on releases that have them. A release holds five files of ours (Sourcerer.zip, the installer, two disk images, the AppImage);
   the two "Source code" archives are GitHub's own and cannot be turned off.
 - **The Install button shows as soon as a release is newer, greyed until its file is attached**
   (`showUpdate`, `u.newer` without `u.available`) and the page asks again every minute, 15 times: the
@@ -221,7 +221,7 @@ README.md                   # Sourcerer v0.1
 The program reads its version from `Sourcerer_files/VERSION` and from nowhere
 else — `launch.py` prints the banner from it, the launchers carry no number.
 Do not spell the number out in code; a new place that must print it goes into
-`PLACES` in `.github/bump_version.py`.
+`PLACES` in `.github/release.py`.
 
 If a change genuinely must not raise the version, put `[skip version]` in the
 **pull request's title** (merge commit and squash both carry it into the
@@ -241,8 +241,8 @@ English, readable on its own. **The file is one section per day** (the user, 202
 88 sections for seven weeks were "so small-stepped"; he had the history condensed once, by
 hand, at his request): `## v0.85 – v0.88 — 2026-11-29` covers the versions that day made, a
 version made on the day of the newest section joins it (its heading grows,
-`changelog_entry.prepend`), a new day begins a section. A release's notes are the section
-that covers its tag (`release_notes.section`), so a release made with others on its day lists
+`release.prepend`), a new day begins a section. A release's notes are the section
+that covers its tag (`release.section`), so a release made with others on its day lists
 the day. `checks.py` (`changelog_checks`) keeps the format and the history from v0.1 to v0.88
 whole; do not hand-edit headings.
 
@@ -253,7 +253,7 @@ bad:  fix stuff / wip / address review
 
 **Short, plain, no names:** one sentence a user understands, no artist, account or site-specific
 example from a real person -- use a template ("Artist A", "@artist") in code comments, docs and
-commit text alike. `.github/release_notes.py` builds a release's notes from that version's
+commit text alike. `.github/release.py notes` builds a release's notes from that version's
 changelog section (bullets + a download table); `publish.yml` uses it, and Actions > Release notes
 (`release-notes.yml`) rewrites the notes of releases that exist.
 
@@ -1113,7 +1113,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Tabler icon in their own colour. A new site adds its symbol there.
 - **A new function must not take a module's existing name** (`patreon._campaigns` was a cache dict; a new `def _campaigns` replaced it and
   every Patreon source failed with "'function' object has no attribute 'get'" in v0.35 -- the new code alone worked, only opening an
-  artist showed it). `.github/redefined.py` finds such names; after touching a source module, also *use* its older paths (a guest
+  artist showed it). `checks.py` (`redefined_checks`) finds such names; after touching a source module, also *use* its older paths (a guest
   `pages(url)` call of Patreon needs no login).
 - **No warning boxes** (the user's rule, 2026-10-20): never `confirm()`, `alert()` or `prompt()` -- Log out, Delete card, Quit and the
   repairs act at once. A destructive thing is undone by a way back (backups, Login files), not by a question. Reset's typed word is
@@ -1814,11 +1814,10 @@ There is no test suite yet. Run at least:
 
 ```bash
 python3 -m py_compile .github/*.py .github/exe/*.py Sourcerer_files/*.py Sourcerer_files/sourcerer/*.py Sourcerer_files/sourcerer/sources/*.py
-python3 .github/redefined.py   # a name defined twice at the top of a module: the second silently replaces the first
 node --check Sourcerer_files/static/app.js
 python3 -c "import yaml; [yaml.safe_load(open(f)) for f in ('.github/workflows/version-bump.yml', '.github/workflows/release-zip.yml', '.github/workflows/build-exe.yml')]"
 sh -n start-linux.sh && sh -n start-macos.command
-python3 .github/checks.py      # the program's own checks against made-up sites (pip install flask requests pillow gallery-dl); CI runs it too (checks.yml)
+python3 .github/checks.py      # the program's own checks against made-up sites, a name a module defines twice, the release script (pip install flask requests pillow gallery-dl); CI runs it too (checks.yml)
 sh ./start-linux.sh --no-open --port 8765   # the whole start; then use the page
 ```
 
