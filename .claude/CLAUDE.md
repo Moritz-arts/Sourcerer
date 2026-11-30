@@ -92,7 +92,8 @@ Windows copy updates through its own installer** (`updater.installed()`: `unins0
 `_install_setup` downloads the latest `Sourcerer-Windows.exe`, checks GitHub's SHA-256 of the asset and runs
 it silently with `/START=1`; the new `Sourcerer.exe` replaces the old one and Userdata stays beside it) while every other standalone copy is **updated by hand** (`check` returns
 `manual`, the page shows *Download* for `updater.ASSET`, install / reinstall refuse; macOS: drag the app over
-the old one, AppImage: replace the file; a copy of an old portable build on Windows or Linux is offered the installer / AppImage, whose `ASSET` the check always names). The
+the old one, AppImage: replace the file). **An old portable copy runs its own, older updater**: a Windows zip already asks for `Sourcerer-Windows.exe` (a manual update: *Download*), but a Linux tar.gz asks for
+`Sourcerer-Linux.tar.gz`, finds none in a release made since and shows Install greyed for ever (the v0.56 trap again) -- it is replaced by the AppImage by hand, once; `updater.ASSET` can only name files for builds that contain it. The
 *venv* and *reinstall* repairs and gallery-dl's row are hidden, and *Restart* starts the program with `--restart`, which waits until the old one stopped answering (an AppImage restarts through
 `$APPIMAGE`, its inner binary dies with the mount).
 
@@ -100,7 +101,7 @@ Traps:
 - **Every file is named for its system** (v0.57: the installer was `Sourcerer-Setup.exe`, the AppImage `Sourcerer-x86_64.AppImage`): `Sourcerer-<System>.<ext>`,
   `updater.ASSET`, `build.py`, `Sourcerer.iss`, `smoke.py`, `release.py` and the README table all spell the name, so a new one changes them together.
   **An installed copy of v0.56 or older asks the latest release for the old name**, finds none and shows Install greyed for ever -- it is updated by hand once
-  (download `Sourcerer-Windows.exe`); `release.py notes` still links the old names on releases that have them. A release holds five files of ours (Sourcerer.zip, the installer, two disk images, the AppImage);
+  (download `Sourcerer-Windows.exe`); `release.py notes` still links the old names on releases that have them (not the portable copies some of them hold). A release holds five files of ours (Sourcerer.zip, the installer, two disk images, the AppImage);
   the two "Source code" archives are GitHub's own and cannot be turned off.
 - **The Install button shows as soon as a release is newer, greyed until its file is attached**
   (`showUpdate`, `u.newer` without `u.available`) and the page asks again every minute, 15 times: the
@@ -589,7 +590,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`OFFLINE_AGE`; Patreon's thumbnail links expire: 7 days), a source without one shows nothing and its chip says "N accounts not looked at yet";
   the chip is hollow with the tooltip "from the last look ... Open the artist (or its Refresh) to read it". **What asks the sites is an artist opened on its own, its Refresh and the
   syncs of auto-download cards** (nothing scans every card since v0.70, and there is no Refresh all since v0.85), and a finished sync opens the gallery again from the fresh snapshots. An artist opened on its own is read live -- unless its snapshot is fresh
-  (see *Browse opens from snapshots*: Automatic refresh's hours). The better design for X (its Following timeline as one feed, `HomeLatestTimeline`, mapped to the cards by author) is not built.
+  (see *Browse opens from snapshots*: Automatic refresh's hours). The better design is one feed per login site (README *Planned*; not built): X's Following timeline (`HomeLatestTimeline`, mapped to the cards by author), pixiv's `follow_latest`, Patreon's stream, the Mastodon / Misskey home timeline, a forum's news feed -- filling a metadata-only timeline; **first measure with a real login whether a feed shows every post of every followed account**.
 - **A sweep leaves a source alone for Automatic refresh's hours after it was read** (v0.45, flat since v0.70, the hours are the user's choice since v0.85: `sync._cooling`, `db.refresh_hours`, `sources.looked_at`): the user's rule
   (2026-11-23) -- an artist rarely posts every few hours, so a source read less than that long ago is not read again by a *sweep* (the automatic refresh, the refresh at start),
   on every site, whatever the artist's activity and whatever a backlog (v0.45-v0.69 graded the gap by `sources.latest`:
@@ -1150,12 +1151,12 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   gallery's `label` and `source` are the site name, `kind` and `host` say which). `/api/site-icon/<host>` fetches the site's own icon
   (favicon.ico, else the one the front page links), only for a host a source has, through `net.fetch_picture`, as a 64 px PNG **in memory** (the
   no-pictures rule), a miss not asked again for an hour; the page (`siteLogo(label, kind, host)`) falls back to the software's mark when it does
-  not load (`ICON_FAILED`: not asked again). `G.hidden` is keyed by the site name now, so each server hides on its own.
+  not load (`ICON_FAILED`: the time of the failure, asked again after `ICON_RETRY`, ten minutes -- a forum that rested when its tiles were first drawn gets its icon later; the server keeps a miss for an hour, so a retry costs nothing). `G.hidden` is keyed by the site name now, so each server hides on its own.
   **A forum's icon is looked for where the forum sits, not at the host's root** (v0.89, `server._icon_places`, `_site_icon_from`, `_icon_links`; the user, 2026-11-30: "one of the two XenForos still has no logo"): the route took the host alone, so it
   asked `https://host/favicon.ico` and `https://host/` -- and a forum in a folder (`host/forum/`) keeps its icon links on its own front page, where the root is another site or, for a guest, a bot check ("Verification" page for every path). Each source's
   *base* is known (`xenforo._base`: scheme, host, folder), so the places are tried in order: the base's `favicon.ico`, **every icon its front page names, best first** (`rel` icon / shortcut icon, the largest declared size first, then the touch icons; an SVG, a `data:` address and a
-  mask icon are no picture Pillow reads -- the first link only was tried before, so a page that names an SVG first gave none), then the host's own root. **One fetch per host** (`_icon_locks`: fifty tiles of one forum ask at once, and every ask went through the forum's login lane), and a forum that rests
-  is a 503, not a failure kept for an hour. Seen against one real forum as a guest (root forum: a 64 px icon from its `<link rel="icon">`); the one behind the guard cannot be seen without its login -- **not seen with the login**. `checks.py` (`site_icon_checks`).
+  mask icon are no picture Pillow reads -- the first link only was tried before, so a page that names an SVG first gave none), then the host's own root (a **stand-in**: the root may be another site, so an icon taken from it for a forum that has a folder of its own is looked for again after `ICON_STANDIN`, ten minutes -- `_icon_standin` -- or one transient failure of the forum's places would pin it until the next start). **One fetch per host** (`_icon_locks`: fifty tiles of one forum ask at once, and every ask went through the forum's login lane), and a forum that rests
+  is a 503, not a failure kept for an hour. **One broken address in a page** (`//[bad`, an unfilled `//[site_url]/favicon.png`: `urljoin` raises ValueError) is skipped in `_icon_links` and the lookup goes on -- it once ended in a 500 that was never cached and asked the forum again at every tile. Seen against one real forum as a guest (root forum: a 64 px icon from its `<link rel="icon">`); the one behind the guard cannot be seen without its login -- **not seen with the login**. `checks.py` (`site_icon_checks`).
 - **Logs** (`config.LOG_FILES`, `desktop._logging`, `/api/logs`): `sourcerer.log` is the program's story (a line: time, level, module, text;
   every start opens with a `=== Sourcerer vX started ===` line), `console.log` is only what the process prints itself -- warnings and
   crashes; INFO is no longer copied into it, it made the two files read alike -- `update.log` the update helper's steps, `setup.log` the

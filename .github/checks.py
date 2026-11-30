@@ -3506,6 +3506,7 @@ def release_checks():
     work = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-release-"))
     silent = contextlib.redirect_stdout(io.StringIO())
     was = os.environ.get("GITHUB_OUTPUT")
+    git_vars = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("GIT_")]}    # a hook that runs this exports GIT_DIR & co: git would ignore the scratch repository's folder
     saved = rel.ROOT, rel.VERSION_FILE, rel.PLACES, rel.CHANGELOG
     try:
         check(rel.raised("0.9") == "0.10" and rel.raised("0.99") == "0.100" and rel.raised("1.2.3") == "1.2.4", "the version's last part counts up as a number")
@@ -3542,8 +3543,11 @@ def release_checks():
         rel.ROOT, rel.CHANGELOG = repo, repo / "CHANGELOG.md"
         check(rel.previous_tag() == "v0.1" and rel.entry_body(rel.commits_since("v0.1")) == "- Mastodon: one thing\n- Windows: another thing",
               "a version's lines are the commits since the last tag: a merge button and the workflow's own commit are left out, a line is written once whatever its case and full stop", rel.commits_since("v0.1"))
-        with silent:
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
             rel.changelog("--last-subject")
+        check(said.getvalue().strip() == "windows: another thing.", "changelog --last-subject names the bump commit after the last real commit of the version (not the first, not a merge button)", said.getvalue())
+        with silent:
             rel.changelog("v0.2")
         check(rel.CHANGELOG.read_text(encoding="utf-8").count("- Windows: another thing") == 1 and rel.HEADING.match(rel.CHANGELOG.read_text(encoding="utf-8").splitlines()[2]),
               "changelog <version> writes the entry, newest section on top", rel.CHANGELOG.read_text(encoding="utf-8"))
@@ -3558,6 +3562,8 @@ def release_checks():
         check("Sourcerer-Setup.exe" in old and "Sourcerer-x86_64.AppImage" in old and "dmg" not in old and "Sourcerer-Windows.exe" not in old,
               "an old release links the names it has and leaves out what it never had", old)
         check(rel.table("v0.1", []) == [], "a release with no file has no table")
+        check(rel.section("## v0.1 — 2026-10-09\n\n- First\n", "beta") == [] and rel.notes("beta", "## v0.1 — 2026-10-09\n\n- First\n").startswith("### Download"),
+              "a tag that is no version (a draft's, a leftover beta) has no section: its notes are the table alone, and the loop over every release goes on")
 
         # the command lines the workflows use
         changelog = work / "CHANGELOG.md"
@@ -3572,6 +3578,7 @@ def release_checks():
         check(not bad, "anything else than bump, changelog <version | --last-subject> and notes <tag> [file] is the usage and an error", bad)
     finally:
         rel.ROOT, rel.VERSION_FILE, rel.PLACES, rel.CHANGELOG = saved
+        os.environ.update(git_vars)
         if was is None:
             os.environ.pop("GITHUB_OUTPUT", None)
         else:
@@ -3583,10 +3590,11 @@ def redefined_checks():
     """A name a module defines twice at its top level: the second silently replaces the first (a new function once took the name of Patreon's `_campaigns` cache dict and every Patreon
     source failed with "'function' object has no attribute 'get'"; py_compile and a start never show it). Was .github/redefined.py."""
     import ast
-    found = []
+    found, scanned = [], 0
     for path in sorted((REPO / "Sourcerer_files").rglob("*.py")):
-        if "venv" in path.parts or "Userdata" in path.parts:
+        if "venv" in path.relative_to(REPO).parts or "Userdata" in path.relative_to(REPO).parts:     # (relative: a checkout under a folder called venv must not skip every file)
             continue
+        scanned += 1
         seen = {}
         for node in ast.parse(path.read_text(encoding="utf-8")).body:
             if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
@@ -3599,7 +3607,7 @@ def redefined_checks():
                 if name in seen:
                     found.append("%s:%d %s (first at line %d)" % (path.relative_to(REPO), node.lineno, name, seen[name]))
                 seen[name] = node.lineno
-    check(not found, "no module of the program defines a name twice at its top level", "; ".join(found))
+    check(not found and scanned > 20, "no module of the program defines a name twice at its top level (%d looked at)" % scanned, "; ".join(found))
 
 
 def site_icon_checks():
@@ -3623,7 +3631,7 @@ def site_icon_checks():
 
     asked, pages = [], {}
     files = {}
-    real = net.fetch_picture, net.fetch_bytes, net.public_https, dict(server._icon_hosts[1]), server._icon_hosts[0]
+    real = net.fetch_picture, net.fetch_bytes, net.public_https, dict(server._icon_hosts[1]), server._icon_hosts[0], server._site_icon_from
 
     def fetch_picture(url, limit=0, allow_video=True, **kw):
         asked.append(url)
@@ -3636,15 +3644,15 @@ def site_icon_checks():
         if url in pages:
             return pages[url].encode("utf-8")
         raise net.NoPicture("not found")
-    net.fetch_picture, net.fetch_bytes, net.public_https = fetch_picture, fetch_bytes, lambda url: url.startswith("https://")
-    client = server.app.test_client()
-    with db.connect() as con:
-        con.execute("DELETE FROM artists WHERE id IN (960, 961)")
-        con.execute("INSERT INTO artists (id, name) VALUES (960, 'Icon A')")
-        con.execute("INSERT INTO artists (id, name) VALUES (961, 'Icon B')")
-        con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (960, 'https://forum.example/forum/media/users/name.12', 'xenforo', 0)")
-        con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (961, 'https://social.example/@name', 'mastodon', 0)")
-    try:
+    try:                               # (the stubs and the rows are inside: a failure here must not leave them in place for the groups that follow)
+        net.fetch_picture, net.fetch_bytes, net.public_https = fetch_picture, fetch_bytes, lambda url: url.startswith("https://")
+        client = server.app.test_client()
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id IN (960, 961)")
+            con.execute("INSERT INTO artists (id, name) VALUES (960, 'Icon A')")
+            con.execute("INSERT INTO artists (id, name) VALUES (961, 'Icon B')")
+            con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (960, 'https://forum.example/forum/media/users/name.12', 'xenforo', 0)")
+            con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (961, 'https://social.example/@name', 'mastodon', 0)")
         server._icon_hosts[0] = 0.0
         server._icons.clear()
         server._icon_failed.clear()
@@ -3707,11 +3715,54 @@ def site_icon_checks():
         net.fetch_picture = resting
         server._icons.clear()
         check(client.get("/api/site-icon/forum.example").status_code == 503 and "forum.example" not in server._icon_failed, "a forum that rests is a 503, not a failure kept for an hour")
-    finally:
-        net.fetch_picture, net.fetch_bytes, net.public_https = real[:3]
-        server._icon_hosts[1], server._icon_hosts[0] = real[3], real[4]
+        net.fetch_picture = fetch_picture
+
+        # one broken address in a page (urljoin raises ValueError) is skipped and the good icon after it is taken; a page of nothing but broken ones is a 404 kept for an hour -- never a 500
+        broken = '<link rel="icon" href="//[bad"><link rel="icon" href="http://[bad/x.png"><link rel="icon" href="/good.png" sizes="16x16">'
+        named = server._icon_links(broken, "https://forum.example/forum")
+        check(named == ["https://forum.example/good.png"], "one broken address in a page is skipped, the good icon after it is still named", named)
         server._icons.clear()
         server._icon_failed.clear()
+        files.clear()
+        pages.clear()
+        asked.clear()
+        pages["https://forum.example/forum/"] = broken
+        files["https://forum.example/good.png"] = png
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and asked[-1] == "https://forum.example/good.png", "a forum whose page has a broken icon address still gets its good one (no 500)", asked)
+        server._icons.clear()
+        files.clear()
+        asked.clear()
+        pages["https://forum.example/forum/"] = '<link rel="icon" href="//[bad">'
+        check(client.get("/api/site-icon/forum.example").status_code == 404 and "forum.example" in server._icon_failed, "a page of nothing but broken addresses is a 404 kept for an hour, not a 500", asked)
+        known = len(asked)
+        check(client.get("/api/site-icon/forum.example").status_code == 404 and len(asked) == known, "... and the forum is not asked again for it")
+
+        # the host's root stands in for a forum whose own places gave nothing (it was down for a moment): kept for ICON_STANDIN, then looked for again, and the forum's own icon replaces it
+        server._icons.clear()
+        server._icon_failed.clear()
+        server._icon_standin.clear()
+        files.clear()
+        pages.clear()
+        asked.clear()
+        files["https://forum.example/favicon.ico"] = png
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and "forum.example" in server._icon_standin, "the host's root stands in for a forum's own icon and is marked as a stand-in")
+        asked.clear()
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and not asked, "... kept for now: the next tile asks nobody")
+        server._icon_standin["forum.example"] -= server.ICON_STANDIN + 1                  # ten minutes later, the forum is back
+        files["https://forum.example/forum/favicon.ico"] = png
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and asked[:1] == ["https://forum.example/forum/favicon.ico"] and "forum.example" not in server._icon_standin,
+              "... and looked for again later: the forum's own icon replaces it", asked)
+        server._icons.clear()
+        server._icon_failed.clear()
+        files.clear()
+        files["https://social.example/favicon.ico"] = png
+        check(client.get("/api/site-icon/social.example").status_code == 200 and "social.example" not in server._icon_standin, "a server's own root is its icon, no stand-in")
+    finally:
+        net.fetch_picture, net.fetch_bytes, net.public_https = real[:3]
+        server._icon_hosts[1], server._icon_hosts[0], server._site_icon_from = real[3], real[4], real[5]
+        server._icons.clear()
+        server._icon_failed.clear()
+        server._icon_standin.clear()
         with db.connect() as con:
             con.execute("DELETE FROM artists WHERE id IN (960, 961)")
 

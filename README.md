@@ -111,8 +111,9 @@ allow — it keeps accounts out of trouble in practice. X, forums, pixivFanbox, 
 ## Planned
 
 - One feed per login site instead of one read per account, so *All artists* opens without asking every site
-- The *Recommended* view: suggestions per login, each to follow, make a card of, or dismiss
+- The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
 - pixivFanbox: Sourcerer's own listing as the main path, and edited posts picked up
+- Limits tuned by the request tally: a daily quota for backfills, sweeps in the order of the oldest read, follow lists weekly
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray; signed and notarised downloads
 - Handing files on to TrackImage: where they are passed on and how duplicates are matched
