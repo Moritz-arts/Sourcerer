@@ -104,9 +104,10 @@ def bump():
 # becomes one line: the reasoning stays in the commit, a click away and never stale, and this file is a list you can read
 # in ten seconds and paste into a release.
 #
-# One section per DAY (the user, 2026-11-30: 88 sections for 7 weeks were "so small-stepped"): the lines of a version join
-# the section of today when the newest section is today's, and its heading grows to the versions it covers --
-# `## v0.89 – v0.91 — 2026-11-30` -- otherwise a section of its own begins.
+# One section per DAY (the user, 2026-11-30: 88 sections for 7 weeks were "so small-stepped"), named by the NEWEST version
+# that day made and nothing else (the user, 2026-11-30: not `v0.73 – v0.84`, just `v0.84`): the lines of a version join the
+# section of today when the newest section is today's, and its heading takes the new version -- `## v0.91 — 2026-11-30` --
+# otherwise a section of its own begins. A section covers every version after the next older section's, so no range is written.
 
 #: Who makes the workflow's own commits. Matched by author, not by subject: the subject is the work's own line with
 #: " (v0.4)" added, so a pattern on it either misses those commits or catches somebody's.
@@ -116,8 +117,8 @@ _BOT = "github-actions[bot]"
 #: ordinary commit carrying the same sentence, and that sentence names the button, not the work.
 _MERGE = re.compile(r"^Merge (pull request|branch|remote-tracking)\b", re.I)
 
-#: A section's heading: one version (`## v0.72 — 2026-11-25`) or the versions of a day (`## v0.85 – v0.88 — 2026-11-29`).
-HEADING = re.compile(r"^## v(\d+(?:\.\d+)*)(?: – v(\d+(?:\.\d+)*))? — (\d{4}-\d{2}-\d{2})\s*$")
+#: A section's heading: the newest version of a day and the day (`## v0.88 — 2026-11-29`).
+HEADING = re.compile(r"^## v(\d+(?:\.\d+)*) — (\d{4}-\d{2}-\d{2})\s*$")
 
 
 def _git(*args):
@@ -172,35 +173,30 @@ def version_key(version):
 
 
 def prepend(version, body, today=None):
-    """Put the version's lines into the file: into the newest section when that is today's (its heading then covers the new
-    version too), else as a section of its own directly under the file's heading, newest first. False when the version is
-    already written."""
+    """Put the version's lines into the file: into the newest section when that is today's (its heading then takes the new
+    version), else as a section of its own directly under the file's heading, newest first. False when the version is already
+    written (the newest section covers every version up to its own)."""
     today = today or date.today().isoformat()
     CHANGELOG.parent.mkdir(parents=True, exist_ok=True)
     text = CHANGELOG.read_text(encoding="utf-8") if CHANGELOG.is_file() else "# Sourcerer — what changed\n"
     lines = text.splitlines()
-    want = version_key(version)
-    for line in lines:
-        m = HEADING.match(line)
-        if m and version_key(m.group(1)) <= want <= version_key(m.group(2) or m.group(1)):
-            return False                  # already written; nothing to do
     starts = [i for i, line in enumerate(lines) if line.startswith("## ")]
     top = HEADING.match(lines[starts[0]]) if starts else None
-    if top and top.group(3) == today:
+    if top and version_key(version) <= version_key(top.group(1)):
+        return False                      # already written; nothing to do
+    heading = "## v%s — %s" % (version.lstrip("vV"), today)
+    if top and top.group(2) == today:
         end = starts[1] if len(starts) > 1 else len(lines)
         have = [line.rstrip() for line in lines[starts[0] + 1:end] if line.strip()]
         seen = {line.lower() for line in have}
         added = [line for line in body.splitlines() if line.strip() and line.lower() not in seen]
-        heading = "## v%s – v%s — %s" % (top.group(1), version.lstrip("vV"), today)
         lines[starts[0]:end] = [heading, ""] + have + added + [""]
         new = "\n".join(lines).rstrip("\n") + "\n"
+    elif not starts:
+        new = text.rstrip() + "\n\n" + heading + "\n\n" + body + "\n"
     else:
-        heading = "## v%s — %s" % (version.lstrip("vV"), today)
-        if not starts:
-            new = text.rstrip() + "\n\n" + heading + "\n\n" + body + "\n"
-        else:
-            at = text.find("\n## ")
-            new = text[:at + 1] + heading + "\n\n" + body + "\n\n" + text[at + 1:]
+        at = text.find("\n## ")
+        new = text[:at + 1] + heading + "\n\n" + body + "\n\n" + text[at + 1:]
     CHANGELOG.write_text(new, encoding="utf-8")
     return True
 
@@ -230,22 +226,24 @@ DOWNLOADS = [
 
 
 def section(text, tag):
-    """The bullet lines of the section that covers the tag, up to the next section. A section is a day: '## v0.85 – v0.88 —
-    2026-11-29' covers each of its versions (a version alone has '## v0.72 — <date>'), so a release made with others on its
-    day lists the day. A tag that is no version (a draft's, a leftover `beta`) has no section: its notes are the download table alone."""
+    """The bullet lines of the section that covers the tag, up to the next section. A section is a day, named by the newest
+    version of it ('## v0.88 — 2026-11-29') and covering every version after the next older section's, so a release made with
+    others on its day lists the day. A tag that is no version (a draft's, a leftover `beta`) or newer than every section has none:
+    its notes are the download table alone."""
     try:
         want = version_key(tag)
     except ValueError:
         return []
-    out, inside = [], False
-    for line in text.splitlines():
+    lines = text.splitlines()
+    heads = [(i, version_key(m.group(1))) for i, line in enumerate(lines) for m in [HEADING.match(line)] if m]
+    covering = [h for h in heads if h[1] >= want]
+    if not covering:
+        return []
+    out = []
+    for line in lines[min(covering, key=lambda h: h[1])[0] + 1:]:
         if line.startswith("## "):
-            if inside:
-                break
-            m = HEADING.match(line)
-            inside = bool(m) and version_key(m.group(1)) <= want <= version_key(m.group(2) or m.group(1))
-            continue
-        if inside and line.strip():
+            break
+        if line.strip():
             out.append(line.rstrip())
     return out
 

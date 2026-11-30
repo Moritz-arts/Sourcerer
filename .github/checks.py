@@ -3442,7 +3442,7 @@ def autostart_checks():
 
 def changelog_checks():
     """2026-11-30, the user: 88 sections for seven weeks were "so small-stepped". The changelog is one section per DAY with the versions it covers; the workflow's script (.github/release.py) puts a new
-    version's lines into today's section (and widens its heading) or begins a section, and a release's notes are the section that covers its tag."""
+    version's lines into today's section (its heading takes the new version: the newest of the day, never a range -- the user, 2026-11-30) or begins a section, and a release's notes are the section that covers its tag."""
     rel = release_module()
     work = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-changelog-"))
     real = rel.CHANGELOG
@@ -3454,16 +3454,16 @@ def changelog_checks():
         rel.prepend("0.2", "- Second", today="2026-10-10")
         rel.prepend("0.3", "- Third\n- Second", today="2026-10-10")                  # (the same line twice in a day is written once)
         text = rel.CHANGELOG.read_text(encoding="utf-8")
-        check(text.count("## ") == 2 and "## v0.2 – v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09" in text,
-              "a version of the same day joins the day's section: its heading covers both versions, a line is not written twice", text)
+        check(text.count("## ") == 2 and "## v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09" in text,
+              "a version of the same day joins the day's section: its heading names the newest version only, a line is not written twice", text)
         rel.prepend("0.4", "- Fourth", today="2026-10-11")
         text = rel.CHANGELOG.read_text(encoding="utf-8")
-        check(text.index("## v0.4 — 2026-10-11") < text.index("## v0.2 – v0.3 — 2026-10-10") < text.index("## v0.1 — 2026-10-09"), "a new day begins a section on top, newest first")
+        check(text.index("## v0.4 — 2026-10-11") < text.index("## v0.3 — 2026-10-10") < text.index("## v0.1 — 2026-10-09"), "a new day begins a section on top, newest first")
         before = rel.CHANGELOG.read_text(encoding="utf-8")
         check(rel.prepend("0.3", "- again", today="2026-10-11") is False and rel.prepend("0.4", "- again", today="2026-10-11") is False
               and rel.CHANGELOG.read_text(encoding="utf-8") == before, "a version already written, inside a day's range or alone, is not written again")
         rel.prepend("0.10", "- Tenth", today="2026-10-11")
-        check("## v0.4 – v0.10 — 2026-10-11" in rel.CHANGELOG.read_text(encoding="utf-8"), "0.10 comes after 0.9, not after 0.1")
+        check("## v0.10 — 2026-10-11" in rel.CHANGELOG.read_text(encoding="utf-8") and "## v0.4 " not in rel.CHANGELOG.read_text(encoding="utf-8"), "0.10 comes after 0.9, not after 0.1: the day's heading takes it")
 
         text = rel.CHANGELOG.read_text(encoding="utf-8")
         check(rel.section(text, "v0.3") == ["- Second", "- Third"] and rel.section(text, "v0.2") == ["- Second", "- Third"] and rel.section(text, "v0.1") == ["- First version"]
@@ -3472,15 +3472,15 @@ def changelog_checks():
         out = rel.notes("v0.3", text)
         check(out.startswith("### What's new\n\n- Second\n- Third") and "### Download" in out, "... above the download table")
 
-        # the real file: every heading parses, the days run newest first with no gap and no overlap from v0.1 to v0.88, and each day's section has a line
+        # the real file: every heading is one version and a date, the days run newest first (versions falling, dates not rising), each has a line, and every version from v0.1 on resolves to a section
         real_text = real.read_text(encoding="utf-8")
-        heads = [rel.HEADING.match(line) for line in real_text.splitlines() if line.startswith("## ")]
-        check(all(heads), "every heading of the real CHANGELOG.md is a day's section: ## v0.1 – v0.4 — date", [line for line in real_text.splitlines() if line.startswith("## ") and not rel.HEADING.match(line)])
-        spans = [(rel.version_key(m.group(1)), rel.version_key(m.group(2) or m.group(1)), m.group(3)) for m in heads if m]
-        check(all(lo <= hi for lo, hi, _ in spans) and all(a[2] >= b[2] for a, b in zip(spans, spans[1:])), "the sections are well formed and run newest first by date")
-        old = [sp for sp in spans if sp[1] <= (0, 88)]
-        check(old and old[-1][0] == (0, 1) and all(a[0][1] == b[1][1] + 1 for a, b in zip(old, old[1:])), "v0.1 to v0.88 are each in one section, none twice and none missing")
-        check(all(rel.section(real_text, "v0.%d" % n) for n in range(1, 89)), "every version up to v0.88 has a section to make its notes from")
+        head_lines = [line for line in real_text.splitlines() if line.startswith("## ")]
+        heads = [rel.HEADING.match(line) for line in head_lines]
+        check(all(heads), "every heading of the real CHANGELOG.md is a day's section named by one version: ## v0.4 — date (no range)", [line for line in head_lines if not rel.HEADING.match(line)])
+        spans = [(rel.version_key(m.group(1)), m.group(2)) for m in heads if m]
+        check(all(a[0] > b[0] and a[1] >= b[1] for a, b in zip(spans, spans[1:])) and spans[-1][0] == (0, 1), "the sections run newest first, the versions falling and the days not rising, down to v0.1")
+        check(spans[0][0] <= rel.version_key((REPO / "Sourcerer_files" / "VERSION").read_text(encoding="utf-8").strip()), "the newest section names no version that does not exist yet")
+        check(all(rel.section(real_text, "v0.%d" % n) for n in range(1, 89)), "every version up to v0.88 resolves to a section with lines to make its notes from")
     finally:
         rel.CHANGELOG = real
         shutil.rmtree(work, ignore_errors=True)
@@ -3567,7 +3567,7 @@ def release_checks():
 
         # the command lines the workflows use
         changelog = work / "CHANGELOG.md"
-        changelog.write_text("# Sourcerer — what changed\n\n## v0.2 – v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09\n\n- First version\n", encoding="utf-8")
+        changelog.write_text("# Sourcerer — what changed\n\n## v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09\n\n- First version\n", encoding="utf-8")
         script = str(REPO / ".github" / "release.py")
         done = subprocess.run([sys.executable, "-I", script, "notes", "0.3", str(changelog)], capture_output=True, text=True,
                               env=dict(os.environ, ASSETS="Sourcerer-Windows.exe\nSourcerer.zip"))

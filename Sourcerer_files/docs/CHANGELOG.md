@@ -1,7 +1,7 @@
 # Sourcerer — what changed
 
-Newest first, one section per day: the versions that day made and what changed in them. A version's lines are made from
-its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
+Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
+A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
 ## v0.89 — 2026-11-30
 
@@ -13,7 +13,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - The folder map is gone: the layout is a short section of the notes
 - Forum icons: a broken link in a page is skipped, an icon is asked for again after a rest, and a root icon that stood in is replaced later
 
-## v0.85 – v0.88 — 2026-11-29
+## v0.88 — 2026-11-29
 
 - Files are named the site's own name or a number, with the artist or the date in front of it or behind it (the artist in front by default); numbers count from the oldest file up, and new posts go on from the last number
 - Settings: Sync is Auto-download, and Automatic refresh is one choice (off, 3, 6, 12 hours, a day, a week) that also sets how long an opened artist is left alone; Refresh all is gone: Manage Accounts has Refresh follows and the switch for adding the accounts you follow, and F5 refreshes the open artist
@@ -25,7 +25,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - A Sourcerer in the background no longer ends when the database cannot be opened for a moment
 - Smaller: waiting and working cards look different in the artist list, cards with nothing to read no longer queue behind a long download, Log out buttons are pastel red, Select all ticks saved pictures too, an available update shares the orange dot of Merge sources, shorter texts in Settings and Manage Accounts, README updated
 
-## v0.73 – v0.84 — 2026-11-28
+## v0.84 — 2026-11-28
 
 - Gallery: Show days draws a line between Today, Yesterday, 2 days ago and so on (Settings > Appearance); older posts of a complete download are listed from the library, and the site is asked only for what is new
 - Manage Accounts: every login that is counted shows a bar of today's requests against its daily limit; a site that rested for the day's budget is asked again as soon as a raised limit has room
@@ -54,7 +54,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - Forums: clips and animated WebPs play, and Full mode shows whole pictures instead of cropped thumbnails; clips, sounds and attachments of every site are told by type and shown right
 - Files with a login download several at once, and a sync that was stopped is carried on by the next one
 
-## v0.64 – v0.68 — 2026-11-19
+## v0.68 — 2026-11-19
 
 - Saved files get their post's date (or their place in the listing's order) as modified and created time, so a file manager's newest first matches the artist's real order; old files can be put in order from the artist's menu
 - Download fetches an artist's files again after their folder was deleted, instead of finishing with nothing
@@ -66,7 +66,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - Speed & safety: a slider for every important value and for each site's daily limit, with a clear notice that they run at your own risk
 - Gallery: Full shows the pictures in their own shapes again for forums, Mastodon, Misskey and boorus
 
-## v0.60 – v0.62 — 2026-11-03
+## v0.62 — 2026-11-03
 
 - One speed choice in Settings (Careful, Normal, Fast) replaces the speed settings, and the pictures you look at load like in a browser
 - A forum's media gallery shows each tile's own small picture instead of downloading every original; an attachment browser's file is fetched by the attachment its post's page names, so no other member's file is shown; a forum that refuses a file no longer rests for hours
@@ -82,7 +82,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 
 - XenForo: a forum without a media gallery is listed from its attachment browser, its files dated by their posts; a member's picture that a theme hangs on a class is found in follow lists
 
-## v0.46 – v0.57 — 2026-10-23
+## v0.57 — 2026-10-23
 
 - Merge sources: finds cards that look like one artist (bios are read, every suggestion says why, "Not the same" is remembered, one pair at a time)
 - Three views: Artists (eight pictures per artist), Gallery and Recommended (coming); Source order lists an artist under every site it is on; Images counts what was posted
@@ -91,7 +91,7 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - New logo, app icons and brand colour, a bigger mark in the header; every download is named for its system (Sourcerer-Windows.exe, Sourcerer-Linux.AppImage); README, changelog and roadmap rewritten short and plain; release notes list what is new and link every download; sponsor link
 - Fixes: pixiv stills in the gallery, fewer Mastodon requests, waits for a nearly used-up rate limit
 
-## v0.39 – v0.45 — 2026-10-22
+## v0.45 — 2026-10-22
 
 - Requests are counted as made, All artists never asks login sites (it shows saved snapshots), and Refresh all, automatic sync and the scan at start skip sources read recently
 - X: follow lists report what X answers and say where each account went, and X rests until its rate-limit window reopens; Patreon follow lists no longer pause it on a 403; a cut-off follow list is not marked done
@@ -102,41 +102,41 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 - Speed: faster library lookups, no waiting for every login check at start, saving no longer blocks requests
 - X follow lists are retried within hours; an artist's own gallery goes before All artists in the queue
 
-## v0.34 – v0.37 — 2026-10-20
+## v0.37 — 2026-10-20
 
 - All artists: every card, a one-week window with "Load older posts"; sites are named and iconed by themselves; a log viewer
 - Cards are named by @name, accounts of one name on several sites are combined, and XenForo cards are named by their member with profile picture and picture details
 - X and Patreon follows; opening a followed Patreon creator works again; Refresh all scans every artist in list order, and half of a login site's day is kept for downloads
 - Browse: site chips no longer overlap, groups fold, no warning dialogs
 
-## v0.32 – v0.33 — 2026-10-19
+## v0.33 — 2026-10-19
 
 - Browse: Auto-download switch, right-click download and copy, favorites; the viewer zooms and has its bar on top; download progress rings, original file names, pixiv animations play
 - Settings: master password and reset; the activity log links to a failed file
 - XenForo forums in a folder or behind an index.php? guard work; Misskey login; Fanbox and Fantia; the same artist on several sites lands on one card (found by declared profile links)
 - Sourcerer stores no pictures of its own, and three artists sync at once on different sites
 
-## v0.26 – v0.31 — 2026-10-18
+## v0.31 — 2026-10-18
 
 - The accounts a login follows join the list as cards (nothing is downloaded); cards can be merged, and Merge suggests likely twins
 - Browse: order by source with each site's logo; Misskey as a source
 - Updates: clearer states, Install starts at once and shows for a newer release, the Windows update waits for the program to close and reports failures, and a failed update restarts the old version
 - Linux: the app window comes from Qt
 
-## v0.19 – v0.25 — 2026-10-17
+## v0.25 — 2026-10-17
 
 - Downloads without Python: Setup.exe, .dmg, .AppImage and portable zips; Windows and the Linux portable are one file with Userdata beside it
 - Cleaner updates (nothing stale is left), fewer files in the Windows build, an English-only installer
 - Releases hold only the Stable version, Beta is the main branch; merge and release on command (Publish workflow)
 - Manage Accounts opens ready to add; XenForo cookies.txt import
 
-## v0.13 – v0.18 — 2026-10-16
+## v0.18 — 2026-10-16
 
 - Browse becomes the only view: artists left, posts right with a site filter, logo-only tiles, green downloaded mark, auto-download cloud, working shortcuts; Squares / Full layout; it opens at once from saved snapshots
 - Refresh only looks, Download downloads; Auto-download switch; Add artist, list order and counter, right-click delete
 - Windows standalone build; X reads faster while a gallery is open
 
-## v0.9 – v0.12 — 2026-10-15
+## v0.12 — 2026-10-15
 
 - Manage Accounts: a box and a status dot per login, and a button that opens the folder where logins are kept; the card dialog lists only logged-in sites
 - Fixes: gallery deadlock with two X accounts, pixiv keeps unfinished works
@@ -145,12 +145,12 @@ its commit subjects when it is made, so a subject is one short, plain sentence; 
 
 - A gallery per card; protection for logged-in accounts
 
-## v0.5 – v0.7 — 2026-10-11
+## v0.7 — 2026-10-11
 
 - Pixiv, Patreon, X and XenForo; logins for every site and a field per site in the card dialog; boorus; Mastodon and forum fixes
 - Files already there are not downloaded again; updates keep your data; the console closes once Sourcerer runs
 
-## v0.2 – v0.4 — 2026-10-10
+## v0.4 — 2026-10-10
 
 - Window with artist cards; Mastodon and Bluesky downloads; launchers for every system; releases with Sourcerer.zip
 - English interface, settings, in-app updates, live link checks
