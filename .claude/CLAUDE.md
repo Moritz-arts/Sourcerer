@@ -1231,7 +1231,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `checks.py` (`sweep_checks`). The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
 - **Settings > Auto-download** (v0.85; the pane was *Sync*, with the sync icon -- it has the cloud of the card's auto-download mark now, and *Updates* got the download arrow so the rail shows no icon twice): *Automatic refresh*
   (a select: Off, 3 hours, 6 hours, **12 hours** -- the default --, Day, Week; `refresh_hours`), *Refresh at every start* (`scan_on_start`) and, on Windows only, *Run in the background when Windows starts* (`autostart`). The activity
-  bar's pill says "Auto-refresh every 12 hours" while it is on. The follow switch is not here any more (Manage Accounts). The "Sync" of the user's words is "Auto-download" and "Automatic sync" is "Automatic refresh" everywhere the page
+  bar has no pill for it (the user, 2026-11-30: "I don't want / need it"). The follow switch is not here any more (Manage Accounts). The "Sync" of the user's words is "Auto-download" and "Automatic sync" is "Automatic refresh" everywhere the page
   says it: a new text must not bring the old names back.
 - **Run in the background when Windows starts** (v0.85, `autostart.py`, setting `autostart`; the user's wish: Sourcerer scans and updates also behind a master password, with nothing shown): Windows only (`supported()`; `/api/state` says
   `autostart`, the page hides the row otherwise, `PUT /api/settings` answers 400). One per-user entry `HKCU\...\Run\Sourcerer` -- no administrator -- runs the standalone exe, or the venv's `pythonw.exe app.py` (what `launch.py` starts after
@@ -1487,7 +1487,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Browse is the gallery, and the window** (`#browse`; there is no Cards view): the
   artists left, one artist's posts -- or "All artists", one timeline over every card
   (`gallery.open_gallery(None)`) -- right. The filter is **by site** (`G.hidden`, a label
-  like "Pixiv"; kept across artists in localStorage) and **only hides**: the server asks every
+  like "Pixiv"; kept across artists in localStorage) and **only hides** (kept across artists, so an artist whose only site is switched off is empty: the page says "X is switched off -- click its mark above to show it" -- the user, 2026-11-30, took the bare "Every site is switched off" for "the site is not reachable"): the server asks every
   source whatever the filter says (it once skipped switched-off ones, and showing one again
   meant opening the gallery again -- a request storm on every click). *Download selected
   source(s)* is `/api/sync` with `sources` (only when some are off) and `mode: "download"`:
