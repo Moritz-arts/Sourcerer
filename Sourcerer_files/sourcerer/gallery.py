@@ -683,7 +683,7 @@ def close_for_login(key):
     access (403)"), pages a visitor saw -- and a gallery kept aside would show it for fifteen minutes after the user logged in again. It is closed; the page opens it
     again from the snapshots at the next look (the 410 of its state poll)."""
     with _lock:
-        hit = [g for g in _galleries.values() if any(sources.account_key(s.row["url"]) == key for s in g.sources)]
+        hit = [g for g in _galleries.values() if any(sources.account_key(s.row["url"]) == key for s in getattr(g, "sources", ()))]
         for g in hit:
             _galleries.pop(g.id, None)
     for g in hit:

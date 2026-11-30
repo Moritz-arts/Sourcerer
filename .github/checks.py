@@ -4200,6 +4200,7 @@ def login_ua_checks():
     """A Cloudflare pass (cf_clearance) is bound to the User-Agent it was given to, so a forum's and Patreon's go back with the login window's; Patreon's refusal log
     names the cookies that went out (names, never values) and whose User-Agent it was -- the way to see what Cloudflare was sent."""
     import logging
+    from unittest import mock
     import requests
     from sourcerer import accounts, config, net
 
@@ -4207,10 +4208,11 @@ def login_ua_checks():
         return [{"name": n, "value": "SECRETVALUE", "domain": ".patreon.com", "path": "/", "expires": 0} for n in names]
     url = "https://www.patreon.com/api/campaigns"
     try:
-        accounts.save("patreon", jar("session_id", "cf_clearance"), "test", ua="Mozilla/5.0 (Window)")
-        check(accounts.headers_for(url).get("User-Agent") == "Mozilla/5.0 (Window)", "Patreon with a Cloudflare pass sends the login window's User-Agent")
-        accounts.save("patreon", jar("session_id"), "test", ua="Mozilla/5.0 (Window)")
-        check("User-Agent" not in accounts.headers_for(url), "... and without one Sourcerer's own")
+        with mock.patch.object(accounts, "CHANGED", []):        # (a saved login starts the follow look and more in threads of their own: they would read the database while a later check counts its connections)
+            accounts.save("patreon", jar("session_id", "cf_clearance"), "test", ua="Mozilla/5.0 (Window)")
+            check(accounts.headers_for(url).get("User-Agent") == "Mozilla/5.0 (Window)", "Patreon with a Cloudflare pass sends the login window's User-Agent")
+            accounts.save("patreon", jar("session_id"), "test", ua="Mozilla/5.0 (Window)")
+            check("User-Agent" not in accounts.headers_for(url), "... and without one Sourcerer's own")
     finally:
         accounts._path("patreon").unlink(missing_ok=True)
     seen = []
