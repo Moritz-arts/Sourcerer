@@ -30,7 +30,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
 * numbered names count from the oldest file up: a run reads the whole list of what is new first (not streamed), numbers it oldest first -- the posts in the order they were made, the images of a post in its own
   order --, goes on from the last number, and a capped sweep takes the oldest (sync.py: _by_age, _numbers, _hold_rest);
-* Automatic refresh (Settings > Auto-download: off, 3 / 6 / 12 hours, a day, a week; twelve by default) is the one time that says how long a sweep leaves a source
+* Automatic refresh (Settings > Auto-download: off, 3 / 6 / 8 / 12 hours, a day, a week; eight by default) is the one time that says how long a sweep leaves a source
   alone (sync.py: _cooling) and how long an artist opened on its own is shown from its snapshot (gallery.py: fresh_artist); a card asked for by name is never held back;
 * there is no Refresh all: /api/sync wants an artist, the accounts every login follows are asked from Manage Accounts (server.py: refresh_follows -> follows.look_async);
 * starting with Windows in the background (autostart.py, server.focus, desktop._staying, _announce), and its icon in the notification area (tray.py, server.tray_follow);
@@ -3220,10 +3220,10 @@ def cooling_checks():
         check(sync._cooling({"looked_at": ago(24 * 90), "url": "https://x.com/a"}, True) and not sync._cooling({"looked_at": None, "url": "https://x.com/a"}, True)
               and gallery.fresh_artist() == float("inf"), "off: a sweep leaves everything it has read alone for good, a source never read is still read, a snapshot never goes stale")
         db.set_setting("refresh_hours", "7")                                 # not one of the choices
-        check(db.refresh_hours() == 12, "a value that is none of the choices is the default", db.refresh_hours())
+        check(db.refresh_hours() == 8, "a value that is none of the choices is the default", db.refresh_hours())
     finally:
         db.set_setting("refresh_hours", was)
-    check(config.DEFAULTS["scan_on_start"] == "1" and config.DEFAULTS["refresh_hours"] == "12" and config.DEFAULTS["autostart"] == "0", "the refresh at every start is on, the automatic refresh is twelve hours, nothing starts with Windows")
+    check(config.DEFAULTS["scan_on_start"] == "1" and config.DEFAULTS["refresh_hours"] == "8" and config.DEFAULTS["autostart"] == "0", "the refresh at every start is on, the automatic refresh is eight hours, nothing starts with Windows")
 
 # ---- the settings that moved: file names, Automatic refresh ---------------------------------------------------------------------------------------
 
@@ -3278,8 +3278,8 @@ def settings_move_checks():
         with db.connect() as con:
             left = {r[0] for r in con.execute("SELECT key FROM settings WHERE key IN ('auto_sync', 'auto_hours', 'next_auto', 'last_auto')")}
         return db.refresh_hours(), left
-    for old, want in (({}, 12), ({"auto_sync": "0", "auto_hours": "6"}, 0), ({"auto_sync": "1", "auto_hours": "6"}, 6), ({"auto_sync": "1", "auto_hours": "1"}, 3),
-                      ({"auto_sync": "1", "auto_hours": "8"}, 6), ({"auto_sync": "1", "auto_hours": "30"}, 24), ({"auto_sync": "1", "auto_hours": "168"}, 168),
+    for old, want in (({}, 8), ({"auto_sync": "0", "auto_hours": "6"}, 0), ({"auto_sync": "1", "auto_hours": "6"}, 6), ({"auto_sync": "1", "auto_hours": "1"}, 3),
+                      ({"auto_sync": "1", "auto_hours": "8"}, 8), ({"auto_sync": "1", "auto_hours": "30"}, 24), ({"auto_sync": "1", "auto_hours": "168"}, 168),
                       ({"auto_sync": "1"}, 6), ({"auto_sync": "1", "auto_hours": "x"}, 6), ({"auto_sync": "1", "auto_hours": "12", "next_auto": "123", "last_auto": "x"}, 12)):
         got, left = hours(old)
         check(got == want and not left, "Automatic sync %s becomes Automatic refresh %s, the old keys go" % (old or "(nothing chosen)", "off" if not want else "every %d hours" % want), (got, left))
@@ -3287,8 +3287,24 @@ def settings_move_checks():
     db.init()
     check(db.refresh_hours() == 24, "a second start keeps what was chosen")
 
+    # v0.91: the default went from twelve hours to eight; an install on twelve moves once, anything else that was chosen stays
+    def eight(stored):
+        with db.connect() as con:
+            con.execute("DELETE FROM settings WHERE key IN ('refresh_8_v1', 'refresh_hours')")
+            if stored is not None:
+                con.execute("INSERT INTO settings (key, value) VALUES ('refresh_hours', ?)", (stored,))
+        db.init()
+        return db.refresh_hours()
+    for stored, want in (("12", 8), (None, 8), ("6", 6), ("0", 0), ("24", 24), ("168", 168), ("3", 3)):
+        got = eight(stored)
+        check(got == want, "Automatic refresh stored as %s is %d after the move to eight hours" % (stored, want), got)
+    db.set_setting("refresh_hours", "12")
+    db.init()
+    check(db.refresh_hours() == 12, "... and twelve hours chosen afterwards stays")
+    db.set_setting("refresh_hours", "24")
+
     client = server.app.test_client()
-    ok = {v: client.put("/api/settings", json={"refresh_hours": v}).status_code for v in ("0", "3", "6", "12", "24", "168")}
+    ok = {v: client.put("/api/settings", json={"refresh_hours": v}).status_code for v in ("0", "3", "6", "8", "12", "24", "168")}
     bad = [client.put("/api/settings", json=body).status_code for body in ({"refresh_hours": "5"}, {"refresh_hours": "1"}, {"auto_sync": "1"}, {"auto_hours": "6"})]
     check(all(c == 200 for c in ok.values()) and bad == [400, 400, 400, 400], "Settings saves the choices of Automatic refresh, and no other hours nor the old keys", (ok, bad))
     client.put("/api/settings", json={"refresh_hours": "168"})
@@ -4440,6 +4456,22 @@ def guard_checks():
         conf = _json.loads(_gdl._config(None, {"sleep-request": "2.0-4.0", "ratelimit": "abort"}).read_text())
         check(conf["extractor"]["sleep-request"] == "2.0-4.0" and conf["extractor"]["ratelimit"] == "abort", "... and as before with them on", conf)
         client.put("/api/speed", json={"guards": {"gdl_sleep": False, "windows": False}})
+        # an artist opened on its own is read live; the saved posts stand in only with the guard on
+        db.set_setting("refresh_hours", "8")
+        check(gallery.fresh_artist() == 0, "an artist you open is always read live with the guard off (no hours to wait)", gallery.fresh_artist())
+        client.put("/api/speed", json={"guards": {"reuse": True}})
+        check(gallery.fresh_artist() == 8 * 3600, "... and shown from its saved posts for Automatic refresh's hours with it on", gallery.fresh_artist())
+        db.set_setting("refresh_hours", "0")
+        check(gallery.fresh_artist() == float("inf"), "... for as long as there is a snapshot when Automatic refresh is off", gallery.fresh_artist())
+        db.set_setting("refresh_hours", "8")
+        client.put("/api/speed", json={"guards": {"reuse": False}})
+        # the follow lists follow the same hours
+        spans = [follows._between() / 3600 for _ in range(200)]
+        check(all(0.85 * 8 - 1e-9 <= h <= 1.2 * 8 + 1e-9 for h in spans) and len({round(h, 3) for h in spans}) > 50, "the follow lists are looked at in Automatic refresh's hours, never on a clock", (min(spans), max(spans)))
+        db.set_setting("refresh_hours", "0")
+        spans = [follows._between() / 3600 for _ in range(50)]
+        check(all(10 <= h <= 14 for h in spans), "... and every ten to fourteen hours when it is off", (min(spans), max(spans)))
+        db.set_setting("refresh_hours", "8")
         # a sweep and a first sync
         todo = [("s", "site", "m%d" % i) for i in range(sync.SWEEP_FILES + 50)]
         got = sync._hold_rest({"id": 1, "name": "A"}, todo, {})

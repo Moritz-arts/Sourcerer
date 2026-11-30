@@ -55,8 +55,8 @@ On macOS the script is blocked once: Control-click › *Open*.
    **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (coming).
 4. **Refresh** looks for new posts and says how many are missing. **Download** fetches them. Turn on
    **Auto-download** for an artist (a green cloud in the list) and a refresh downloads by itself; those artists are
-   refreshed on their own (*Settings › Auto-download*: every 3, 6, 12 hours, a day or a week; off if you like), at every
-   start, and on Windows Sourcerer can even start with the computer, in the background, with an icon beside the clock.
+   refreshed on their own (*Settings › Auto-download*: every 3, 6, 8, 12 hours, a day or a week — 8 by default; off if you like), at every
+   start, together with the accounts your logins follow; an artist without it is read live whenever you open it. On Windows Sourcerer can even start with the computer, in the background, with an icon beside the clock.
 
 Files keep the name the site gives them, with the artist in front (*Settings › Library*: a number instead, the date, a suffix …). A file you deleted is not downloaded again; one already in the folder
 is taken over, not copied twice. Two cards of the same artist can be merged (*Merge into…*, *Merge sources*).

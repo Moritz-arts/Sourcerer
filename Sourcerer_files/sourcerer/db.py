@@ -320,6 +320,13 @@ def init():
                             (str(min(config.REFRESH_CHOICES[1:], key=lambda h: abs(h - wanted))),))
             con.execute("DELETE FROM settings WHERE key IN ('auto_sync', 'auto_hours', 'next_auto', 'last_auto')")
             con.execute("INSERT INTO settings (key, value) VALUES ('refresh_v1', '1')")
+        # v0.91: the default of Automatic refresh went from twelve hours to eight, the user's wish ("set it down to 8"): an install on twelve -- the old default, or a choice that cannot be told
+        # from it -- moves to eight once; anything else that was chosen (off, 3, 6, a day, a week) stays.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'refresh_8_v1'").fetchone():
+            row = con.execute("SELECT value FROM settings WHERE key = 'refresh_hours'").fetchone()
+            if not row or row[0] == "12":
+                con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('refresh_hours', '8')")
+            con.execute("INSERT INTO settings (key, value) VALUES ('refresh_8_v1', '1')")
     _move_fanbox_login()
 
 

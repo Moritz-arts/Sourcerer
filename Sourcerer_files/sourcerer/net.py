@@ -275,6 +275,8 @@ GUARDS = [
      "hint": "The refresh at every start and the automatic refresh hold the rest of a big backlog for the next one, so one artist does not keep a site's lane for long. Off: no limit."},
     {"key": "follow_gap", "label": "Read a follow list at most once in 11 to 23 hours",
      "hint": "X, Patreon, pixivFanbox, Fantia and forums list the accounts you follow with many requests. Off: Refresh follows and every look asks again."},
+    {"key": "reuse", "label": "Show a recently read artist from its saved posts",
+     "hint": "An artist you open is shown from what the last look saved, without asking the site, for Automatic refresh's hours (All artists: 5 minutes, an hour on a login site). Off: opening an artist always reads the site live and shows its newest posts."},
     {"key": "offline_all", "label": "All artists never asks a login site",
      "hint": "X, pixiv, Patreon, pixivFanbox, Fantia and forums are shown in All artists from what the last looks saved. Off: All artists reads every one of them live, one account after the other."},
 ]
