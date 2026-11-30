@@ -602,6 +602,16 @@ def _after_login(key, how):
 accounts.CHANGED.append(_after_login)
 
 
+def _between():
+    """Seconds until the next look at the lists. They follow Automatic refresh's hours (v0.91, the user: "all in the interval I set"), drawn 0.85-1.2 times so it is no clock;
+    with it off, the old ten to fourteen hours."""
+    try:
+        hours = db.refresh_hours()
+    except Exception:
+        hours = 0
+    return (random.uniform(0.85, 1.2) * hours if hours else random.uniform(*HOURS)) * 3600
+
+
 def start():
     """After the start's account check (sync.scheduler) -- an expired login is then known and
     skipped -- and every ten to fourteen hours. The look at the start is part of "Refresh at every start"
@@ -622,7 +632,7 @@ def start():
             except Exception:
                 log.exception("follows")
             first = True
-            began, wait = time.time(), random.uniform(*HOURS) * 3600
+            began, wait = time.time(), _between()
             while time.time() - began < (RETRY_HOURS * 3600 if _retry else wait):     # (a look started by a login may ask for it meanwhile)
                 time.sleep(60)
     threading.Thread(target=run, daemon=True, name="follows").start()

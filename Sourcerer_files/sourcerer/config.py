@@ -69,7 +69,7 @@ DEFAULT_LIBRARY = (pathlib.Path.home() / "Pictures" / "Sourcerer") if _HOME_DATA
 USER_AGENT = "Mozilla/5.0 (compatible; Sourcerer/%s; +https://github.com/%s)" % (VERSION, REPO)
 
 # The hours Automatic refresh can be set to (Settings > Auto-download); 0 is off.
-REFRESH_CHOICES = (0, 3, 6, 12, 24, 168)
+REFRESH_CHOICES = (0, 3, 6, 8, 12, 24, 168)
 
 # Every setting and what it is until somebody changes it. Stored as text.
 DEFAULTS = {
@@ -87,7 +87,7 @@ DEFAULTS = {
     "browse_library": "1",      # '1': the older posts of a source whose download is complete are listed from the library, not the site (gallery.py)
     # Settings > Auto-download. refresh_hours is Automatic refresh: the cards with auto-download are read and download what they find this often while Sourcerer runs
     # ('0': never by itself) -- and an artist without it, opened by hand, is read again when its last look is older than this (sync._cooling, gallery.fresh_for).
-    "refresh_hours": "12",      # one of REFRESH_CHOICES
+    "refresh_hours": "8",       # one of REFRESH_CHOICES (twelve until v0.91)
     "scan_on_start": "1",       # '1': every start refreshes the cards with auto-download that are due, and looks for new accounts the logins follow
     "autostart": "0",           # '1': Sourcerer starts with Windows, without a window, and keeps running when its window is closed (autostart.py)
     "import_follows": "1",      # '1': the accounts a login follows become artists in the list (follows.py; Manage Accounts)

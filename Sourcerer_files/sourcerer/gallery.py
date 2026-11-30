@@ -105,7 +105,10 @@ WINDOWS = ("0", "7", "14", "30", "90")   # Settings > All artists shows: the day
 def fresh_artist():
     """Seconds an artist opened on its own is shown from its last look before the click reads it again: Automatic refresh's hours
     (Settings > Auto-download). With that off, as long as there is a snapshot to show (SEED_AGE): nothing reads by itself then --
-    an artist never read has no snapshot, so opening it still reads it."""
+    an artist never read has no snapshot, so opening it still reads it. **0 with the guard `reuse` off (v0.91, the user: "when I click an artist it
+    scans live anyway, so show the newest state, not a time limit"): every opening reads the site.**"""
+    if not net.guard("reuse"):
+        return 0
     hours = db.refresh_hours()
     return hours * 3600 if hours else float("inf")
 
@@ -261,7 +264,7 @@ class _Source:
         # from its first page then, and what the artist posted meanwhile is counted as new); Refresh on the artist reads it at once.
         # (A forum's snapshot made before its pictures had dates is not: the live page brings them, and sorting needs them -- unless the forum is
         # the gallery's only source: nothing is sorted against it, and every opening would otherwise ask the forum again.)
-        if not self.offline and time.time() - snap.fetched < (fresh_artist() if not self.spaced else FRESH_LOGIN if self.login else FRESH) \
+        if not self.offline and time.time() - snap.fetched < ((fresh_artist() if not self.spaced else FRESH_LOGIN if self.login else FRESH) if net.guard("reuse") else 0) \
                 and not (self.kind == "xenforo" and not self.alone and any(not m.posted for m in snap.items)):
             self.fresh = self.checked = True
 
