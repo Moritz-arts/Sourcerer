@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 DIR = config.USERDATA / "gallery-dl"
 CACHE = DIR / "cache.sqlite3"
 PAGE = 20                     # files per page handed to sync's scan, for its early stop
+STOP = object()               # what a `warn` function returns to end the listing at once: the process is terminated and what it printed so far stands (no "exit 4" failure)
 _count = [0]
 # One gallery-dl per site reads at a time: its pacing (sleep-request) lives
 # inside one process, so two of them -- a sync and a link check -- would each
@@ -157,7 +158,8 @@ def items(url, section, options, fields, lock=None, site=None, only=None, trace=
     counted (_Watch) -- the files of a page said nothing about what the site was asked. only: a regex the path of a request must
     match to count (X: its API, not the scripts it loads for the request signature). trace: a mode of gdl_run.py ("xenforo").
     warn: a function that is given every warning line of gallery-dl and returns True for one it has taken over (PoiPiku counts the posts a password
-    closes and says them once, instead of one line each); any other is logged as ever.
+    closes and says them once, instead of one line each); any other is logged as ever. STOP ends the listing there (pixivFanbox: the site refuses the posts, and
+    every further one is a request spent for nothing -- a listing that yields nothing is never between two pages for the caller to look).
     Stopping early -- closing this generator -- ends the gallery-dl process.
     """
     fmt = "prepare:{{" + ",".join('"%s":%s' % (k, v) for k, v in fields.items()) + "}}"
@@ -221,6 +223,7 @@ def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
     trace = "limits" if watch else trace
     proc = _start(_command(conf, ["-N", fmt] + (["-v"] if watch else []), url, trace), trace)
     errors, lines = [], collections.deque(maxlen=400)       # (-v: a long listing would keep every debug line)
+    stopped = threading.Event()                              # a warn function asked for the end: the exit code of the terminated process says nothing
 
     def read_errors():
         for raw in proc.stderr:
@@ -232,10 +235,17 @@ def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
                 errors.append(line)
             elif "][warning]" in line:
                 try:
-                    taken = bool(warn and warn(line))
+                    taken = warn(line) if warn else False
                 except Exception:
                     log.exception("reading gallery-dl's warning")
                     taken = False
+                if taken is STOP:
+                    stopped.set()
+                    taken = False
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
                 if not taken:
                     log.info("gallery-dl: %s", line)
     reader = threading.Thread(target=read_errors, daemon=True)
@@ -254,7 +264,7 @@ def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
             yield page
         code = proc.wait()
         reader.join(5)
-        if code:
+        if code and not stopped.is_set():
             raise _failure(code, errors, lines)
     finally:
         if proc.poll() is None:
