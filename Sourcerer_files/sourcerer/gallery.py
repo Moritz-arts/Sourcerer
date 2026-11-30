@@ -678,6 +678,20 @@ class _Gallery:
             s.close()
 
 
+def close_for_login(key):
+    """A login was made, renewed or removed: a gallery that reads a source of that login's site still holds what the old one got -- the error on its chip ("refused
+    access (403)"), pages a visitor saw -- and a gallery kept aside would show it for fifteen minutes after the user logged in again. It is closed; the page opens it
+    again from the snapshots at the next look (the 410 of its state poll)."""
+    with _lock:
+        hit = [g for g in _galleries.values() if any(sources.account_key(s.row["url"]) == key for s in g.sources)]
+        for g in hit:
+            _galleries.pop(g.id, None)
+    for g in hit:
+        g.close()
+        _forget(g.id)
+    return len(hit)
+
+
 def _reap():
     now = time.monotonic()
     with _lock:

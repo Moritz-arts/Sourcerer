@@ -1665,6 +1665,10 @@ def _login_changed(key, how="new"):
             net.lift(sync._site_url(key))
         except (KeyError, IndexError):
             pass
+    try:
+        gallery.close_for_login(key)          # (a gallery's chip may still say what the old login got)
+    except Exception:
+        log.exception("galleries after a login change")
     if how != "new" or not key.startswith(REVEALS):
         return
     with db.connect() as con:
