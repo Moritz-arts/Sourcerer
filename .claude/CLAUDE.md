@@ -1126,6 +1126,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (favicon.ico, else the one the front page links), only for a host a source has, through `net.fetch_picture`, as a 64 px PNG **in memory** (the
   no-pictures rule), a miss not asked again for an hour; the page (`siteLogo(label, kind, host)`) falls back to the software's mark when it does
   not load (`ICON_FAILED`: not asked again). `G.hidden` is keyed by the site name now, so each server hides on its own.
+  **A forum's icon is looked for where the forum sits, not at the host's root** (v0.89, `server._icon_places`, `_site_icon_from`, `_icon_links`; the user, 2026-11-30: "one of the two XenForos still has no logo"): the route took the host alone, so it
+  asked `https://host/favicon.ico` and `https://host/` -- and a forum in a folder (`host/forum/`) keeps its icon links on its own front page, where the root is another site or, for a guest, a bot check ("Verification" page for every path). Each source's
+  *base* is known (`xenforo._base`: scheme, host, folder), so the places are tried in order: the base's `favicon.ico`, **every icon its front page names, best first** (`rel` icon / shortcut icon, the largest declared size first, then the touch icons; an SVG, a `data:` address and a
+  mask icon are no picture Pillow reads -- the first link only was tried before, so a page that names an SVG first gave none), then the host's own root. **One fetch per host** (`_icon_locks`: fifty tiles of one forum ask at once, and every ask went through the forum's login lane), and a forum that rests
+  is a 503, not a failure kept for an hour. Seen against one real forum as a guest (root forum: a 64 px icon from its `<link rel="icon">`); the one behind the guard cannot be seen without its login -- **not seen with the login**. `checks.py` (`site_icon_checks`).
 - **Logs** (`config.LOG_FILES`, `desktop._logging`, `/api/logs`): `sourcerer.log` is the program's story (a line: time, level, module, text;
   every start opens with a `=== Sourcerer vX started ===` line), `console.log` is only what the process prints itself -- warnings and
   crashes; INFO is no longer copied into it, it made the two files read alike -- `update.log` the update helper's steps, `setup.log` the
