@@ -284,6 +284,9 @@ def _walk(url, creator, limit, own):
         hit = _SKIP.search(line)
         if hit:
             skipped[hit.group(1)] = hit.group(2)
+            if len(skipped) >= SKIP_LIMIT:
+                return _gdl.STOP             # (the site refuses the posts: gallery-dl is ended HERE -- a creator whose posts it cannot read yields nothing, so the walk never saw a page
+                                             # between two posts, asked every one (131 requests, all refused) and ended with "exit 4" before _unread could try Sourcerer's own request)
         return False                         # (the line is logged as ever)
     source = _own_items(url, creator, limit, closed) if own else _gdl.items(normalize(url), "fanbox", _options(limit), FIELDS, site=HOME, warn=warn)   # (its requests count against the day's budget)
     listing = _in_order(source)

@@ -4261,8 +4261,79 @@ def login_gallery_checks():
             gallery._galleries.pop("lg-bsky", None)
 
 
+def fanbox_stop_checks():
+    """v0.91 (the user's log of 2026-11-30: toxyz 131 posts "could not be read", 165 post.info requests all refused, then "gallery-dl stopped (exit 4)" and no word of Sourcerer's own
+    lister): a creator whose posts gallery-dl cannot read yields NOTHING, so the walk never met a page between two posts to count the skipped ones at; it asked every post and the
+    exit code of the finished gallery-dl was raised before `_unread` could ask for one post itself. A warn function can end the listing now (`_gdl.STOP`) and the walk goes on to `_unread`."""
+    import threading
+    from sourcerer import accounts, net, sync
+    from sourcerer.sources import _gdl, pixivfanbox
+    # 1. the listing: three refused posts end the process, whose exit code is then no failure; without a STOP it is one
+    class Proc:
+        def __init__(self, lines):
+            self.stdout, self.stderr, self.ended, self.returncode = iter([]), iter(lines), threading.Event(), None
+
+        def terminate(self):
+            self.ended.set()
+
+        kill = terminate
+
+        def poll(self):
+            return 0 if self.ended.is_set() else None
+
+        def wait(self, timeout=None):
+            return 4
+    skips = [("[fanbox][warning] Skipping post %d (HttpError: '403 Forbidden' for 'https://api.fanbox.cc/post.info?postId=%d')" % (i, i)).encode() for i in range(5)]
+    real_start = _gdl._start
+    try:
+        for stop, label in ((True, "a warn function that says STOP ends the listing: gallery-dl's exit code (the terminated process) is no failure"), (False, "without STOP the exit code is a failure, as ever")):
+            proc, seen = Proc(skips), []
+            _gdl._start = lambda command, trace=False, proc=proc: proc
+            def warn(line, seen=seen, stop=stop):
+                seen.append(line)
+                return _gdl.STOP if stop and len(seen) >= 3 else False
+            try:
+                list(_gdl._items("https://artist-a.fanbox.cc", "fanbox", {}, "{}", warn=warn))
+                err = None
+            except _gdl.Failed as e:
+                err = e
+            check((err is None) is stop and (proc.ended.is_set() or not stop), label, (err, len(seen)))
+    finally:
+        _gdl._start = real_start
+    # 2. the walk: three skipped posts, the listing ends at the third, Sourcerer asks for one post itself and, answered, lists the creator itself
+    asked = []
+
+    def gen(*args, **kw):
+        if False:
+            yield []
+        for i in range(40):
+            asked.append(i)
+            if kw["warn"]("[fanbox][warning] Skipping post %d (HttpError: '403 Forbidden' for 'https://api.fanbox.cc/post.info?postId=%d')" % (100 + i, 100 + i)) is _gdl.STOP:
+                return
+        raise _gdl.Failed("gallery-dl stopped (exit 4)")
+    real = (_gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json)
+    _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = gen, (lambda: True), (lambda key: True), (lambda *a, **k: None), (lambda url, params=None, headers=None: {"body": {}})
+    net._state["paused"] = {}
+    pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+    pixivfanbox._told.clear()
+    try:
+        walk, value, err = pixivfanbox._walk("https://artist-a.fanbox.cc", "artist-a", None, False), None, None
+        try:
+            while True:
+                next(walk)
+        except StopIteration as stop:
+            value = stop.value
+        except Exception as e:                                           # noqa: BLE001
+            err = e
+    finally:
+        _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = real
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+    check(len(asked) == pixivfanbox.SKIP_LIMIT, "the listing stops at the third refused post (not after all of a creator's)", len(asked))
+    check(value == "own" and err is None, "... and the refusal is looked into: Sourcerer's own request is answered, so it lists the creator itself", (value, err))
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
