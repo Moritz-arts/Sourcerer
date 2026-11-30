@@ -1473,7 +1473,7 @@ function tileHtml(it, i) {
   var name = G.all ? '<span class="gal-name">' + esc(it.artist) + "</span>" : "";      // "All artists": whose picture it is, beside the mark
   return '<button type="button" class="gal-tile' + (G.hidden[it.source] ? " hidden" : "") + (G.sel && G.sel.has(i) ? " sel" : "") +
     (G.downloading[it.id] ? " busy" : "") + '" data-i="' + i +
-    (it.w && it.h ? '" data-ar="' + galRatio(it.w, it.h) : "") +
+    (it.ar ? '" data-ar="' + it.ar : it.w && it.h ? '" data-ar="' + galRatio(it.w, it.h) : "") +
     '" data-src="' + esc(it.source) + '" title="' + esc(who + (it.posted ? " · " + it.posted.slice(0, 10) : "") + (it.fname ? " · " + it.fname : "")) + '">' +
     picture + (it.fname ? '<span class="gal-fname">' + esc(it.fname) + "</span>" : "") + (it.video && it.thumb ? '<span class="gal-play">' + icon("play") + "</span>" : "") +
     '<span class="gal-tag">' + (siteLogo(it.source, it.kind, it.host) || '<span class="gal-site">' + esc(it.source) + "</span>") + name + "</span>" +
@@ -2033,7 +2033,7 @@ $("gal-grid").style.setProperty("--gal", $("gal-size").value + "px");
 // high as it must be to fill the width -- TrackImage's "ratio" layout. The shape of a picture is
 // what the listing said, or what the browser found when it loaded; until then it counts as square.
 // Extremes are clamped so a banner or a strip does not take a whole row or a whole column.
-var GAL_GAP = 8, GAL_LAST = 1.35, GAL_RATIO = [0.3, 4];
+var GAL_GAP = 8, GAL_LAST = 1.35, GAL_RATIO = [0.3, 4], GAL_TAIL = 2, GAL_ROWMAX = 40;      // (tail: how many rows above the last are laid out again with it)
 function galRatio(w, h) {
   var r = w > 0 && h > 0 ? w / h : 1;
   return Math.round(Math.max(GAL_RATIO[0], Math.min(GAL_RATIO[1], r)) * 1000) / 1000;
@@ -2084,9 +2084,43 @@ function galShape(tile, w, h) {
   var ar = String(galRatio(w, h));
   if (tile.dataset.ar === ar) return;
   tile.dataset.ar = ar;
+  var it = G && G.items[+tile.dataset.i];
+  if (it) it.ar = +ar;                                                    // kept with the item: a tile drawn again (a gallery coming back from aside) is not square until it loads
   if (S.brFit === "full") galLayoutSoon(150);
 }
 
+// Full: the rows are decided here (which pictures stand together), the sizes are the browser's. Every tile of a row gets a share of the
+// row's width (flex-basis in percent of the grid, summing to all of it) and its own shape (aspect-ratio), so a row fills the width and its pictures
+// are equally high for whatever width the grid has NOW -- a window resized, a scrollbar, a fractional pixel on a scaled screen. v0.89 gave every tile
+// a width in pixels worked out for the width of the moment: when the grid was a pixel narrower than that (or the layout older than a resize), the
+// last tile of a row wrapped, the lines mixed two rows' heights and ended short ("big gaps, uneven spacing").
+function galRows(shapes, width, target) {
+  var n = shapes.length, rows = [], from = 0, sum = 0;
+  for (var i = 0; i < n; i++) {                                           // first as many as fill the width, as before
+    sum += shapes[i];
+    if (sum * target + GAL_GAP * (i - from) >= width) { rows.push([from, i + 1]); from = i + 1; sum = 0; }
+  }
+  if (from >= n) return rows;                                             // the last row is full as well
+  rows.push([from, n]);                                                   // ... else it is short: lay the last rows out again, as evenly as they go
+  var s = rows[Math.max(0, rows.length - 1 - GAL_TAIL)][0], m = n - s, best = [0], back = [0];
+  function cost(a, b) {                                                   // a row of tiles a..b-1 (of the tail): how far its height is from the target
+    var k = b - a, sum = 0;
+    for (var j = a; j < b; j++) sum += shapes[s + j];
+    var h = (width - GAL_GAP * (k - 1)) / sum / target;
+    return h < 0.55 || (b < m && h > 1.45) ? Infinity : Math.pow(Math.log(h), 2);
+  }
+  for (var j = 1; j <= m; j++) {
+    best[j] = Infinity;
+    for (var a = j - 1; a >= 0 && j - a <= GAL_ROWMAX; a--) {
+      var c = best[a] + cost(a, j);
+      if (c < best[j]) { best[j] = c; back[j] = a; }
+    }
+  }
+  if (best[m] === Infinity) return rows;                                  // nothing fits better: keep the first rows
+  var tail = [];
+  for (var e = m; e > 0; e = back[e]) tail.unshift([s + back[e], s + e]);
+  return rows.filter(function (r) { return r[1] <= s; }).concat(tail);
+}
 function galLayout() {
   galSharpenSoon();
   var grid = $("gal-grid"), full = S.brFit === "full";
@@ -2095,25 +2129,28 @@ function galLayout() {
   if (!full || width < 60) return;                                        // squares need no help; or the gallery is not shown
   var cols = Math.max(1, Math.round((width + GAL_GAP) / (+$("gal-size").value + GAL_GAP)));
   var target = (width - GAL_GAP * (cols - 1)) / cols;                    // a row is about as high as a cell is wide
-  var row = [], sum = 0;
-  function shape(t) { return parseFloat(t.dataset.ar || "1"); }        // not written back: a loaded picture says its own
-  function place(last) {
-    var avail = width - GAL_GAP * (row.length - 1), scale = avail / (sum * target);
-    if (last) scale = Math.min(scale, GAL_LAST);                          // the last row does not stretch to fill
-    var h = target * scale, w = row.map(function (t) { return Math.floor(shape(t) * h); });
-    var spare = last ? 0 : Math.max(0, avail - w.reduce(function (a, b) { return a + b; }, 0));
-    row.forEach(function (t, i) {                                         // the leftover pixels go to the first tiles
-      t.style.width = (w[i] + (i < spare ? 1 : 0)) + "px"; t.style.height = Math.floor(h) + "px";
+  function run(tiles) {                                                   // the pictures between two day lines, in rows
+    var shapes = tiles.map(function (t) { return parseFloat(t.dataset.ar || "1"); });   // not written back: a loaded picture says its own
+    galRows(shapes, width, target).forEach(function (r, at, all) {
+      var k = r[1] - r[0], sum = 0, last = at === all.length - 1, i;
+      for (i = r[0]; i < r[1]; i++) sum += shapes[i];
+      var natural = (width - GAL_GAP * (k - 1)) / sum / target;           // the height (in targets) at which the row fills the width
+      var share = last && natural > GAL_LAST ? GAL_LAST / natural : 1;    // a short last row does not stretch to fill, it keeps its height
+      for (i = r[0]; i < r[1]; i++) {
+        var t = tiles[i], ar = shapes[i];
+        t.style.width = t.style.height = "";
+        t.style.aspectRatio = String(ar);
+        t.style.flex = (share < 1 ? "0 0 " : ar + " 1 ") + "calc((100% - " + (GAL_GAP * (k - 1) + 0.5) + "px) * " + (share * ar / sum) + ")";
+      }
     });
-    row = []; sum = 0;
   }
+  var tiles = [];
   Array.prototype.forEach.call(grid.children, function (t) {
     if (t.classList.contains("hidden")) return;
-    if (t.classList.contains("gal-day")) { if (row.length) place(true); return; }      // a day's line ends the row before it
-    row.push(t); sum += shape(t);
-    if (sum * target + GAL_GAP * (row.length - 1) >= width) place(false);
+    if (t.classList.contains("gal-day")) { run(tiles); tiles = []; return; }          // a day's line ends the row before it
+    tiles.push(t);
   });
-  if (row.length) place(true);
+  run(tiles);
 }
 var galLayoutTimer = 0;
 function galLayoutSoon(ms) { clearTimeout(galLayoutTimer); galLayoutTimer = setTimeout(galLayout, ms); }
@@ -2129,6 +2166,7 @@ $("gal-grid").addEventListener("load", function (e) {
   var own = G && G.items[+tile.dataset.i];
   if (own && own.crop) return;                                           // a crop of a forum's media gallery: the whole picture tells the shape (galWhole)
   tile.dataset.ar = galRatio(img.naturalWidth, img.naturalHeight);
+  if (own) own.ar = +tile.dataset.ar;
   if (S.brFit === "full") galLayoutSoon(150);
   else galSharpenSoon();
 }, true);
@@ -2138,7 +2176,7 @@ function galFit(fit, save) {
   if (save) { try { localStorage.setItem(BR_FIT, fit); } catch (e) {} }
   $$("#gal-fit [data-fit]").forEach(function (b) { b.classList.toggle("selected", b.dataset.fit === fit); });
   if (fit !== "full") {
-    Array.prototype.forEach.call($("gal-grid").children, function (t) { t.style.width = t.style.height = ""; });
+    Array.prototype.forEach.call($("gal-grid").children, function (t) { t.style.width = t.style.height = t.style.flex = t.style.aspectRatio = ""; });
   }
   galLayout();
 }

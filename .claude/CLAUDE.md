@@ -1574,11 +1574,18 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   closed; every path that ends a gallery's loading (no cards, a failed open) must clear `G.loading`.
 - **Squares or Full** (`S.brFit`, localStorage `sourcerer.browse.fit`): *Squares*
   is the CSS grid of square tiles; *Full* is TrackImage's "ratio" layout done in
-  `galLayout`: rows of whole pictures, each row scaled to fill the width, the last
+  `galLayout` / `galRows`: rows of whole pictures, each row scaled to fill the width, the last
   row not stretched beyond `GAL_LAST` x the target height, shapes clamped to
   0.3-4 (`galRatio`), a picture whose shape is unknown counts as square until it
   loads (the grid listens for `load`, then re-lays out 150 ms later); a resize
-  re-lays out after 60 ms. Leaving Full clears the inline sizes. A shape is never written
+  re-lays out after 60 ms. Leaving Full clears the inline sizes. **JS only decides which pictures share a row; the browser sizes them** (v0.90, the user's
+  "big gaps, uneven spacing, rows that do not fill the width"): each tile gets `flex: <shape> 1 calc((100% - gaps) * share)` and `aspect-ratio: <shape>` (`.gal-grid.justified`
+  is a wrapping flex box, `align-items: flex-start`), the shares of a row sum to all of the grid minus 0.5 px, so a row fills the width and its pictures are equally high
+  for the width the grid has NOW. v0.89 wrote a width in pixels per tile for the width of the moment: when the grid was a pixel narrower (a fractional width on a scaled
+  screen, a layout older than a resize), the last tile of every row wrapped into the next line, the lines mixed two rows' heights and ended short. Never size tiles in pixels
+  from `clientWidth` again. **The last rows are laid out again together** (`galRows`: the last `GAL_TAIL` rows plus the short one, cheapest division by how far each row's
+  height is from the target), so the last row is as full as it goes instead of whatever the greedy rows left; a short row keeps `GAL_LAST` x the target height and is as wide as
+  that makes it (`share`). A shape is never written
   back as a default (it would stop the `load` handler learning the real one), and
   `.gal-body` always shows its scrollbar (`overflow-y: scroll`): one that comes and goes
   changes the width the rows are laid out for, and the layout flickered for ever. **Only a tile's own picture tells its shape**
