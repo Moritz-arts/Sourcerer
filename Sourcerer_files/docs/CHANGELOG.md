@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.90 — 2026-11-30
+## v0.91 — 2026-11-30
 
 - Forums: a forum's icon is looked for on its own front page, in its folder, and every icon the page names is tried
 - The changelog is one section per day, with the versions that day made
@@ -21,6 +21,13 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - Artists view has the same orders and foldable groups as the artist list; Favorites with none set says so
 - Profile pictures live in Userdata/Artists named for the artist; the uninstaller leaves the install folder
 - An installed copy is recognised by its install folder's identity, not its spelling
+- Patreon gets the login window's User-Agent with its Cloudflare pass; refusals name the cookies sent; the request counter says what it counts
+- A login made again closes the galleries of its site, so a chip does not keep the old login's error
+- Artists view: the size slider changes the entries' height only; avatars and names are bigger
+- Checks: a saved test login no longer starts background threads, and closing galleries for a login copes with a gallery stand-in
+- Right-click copies the link of a picture or an artist; new posts are shown at once when nobody has started to look
+- pixivFanbox: a creator whose posts are all refused is asked three posts, not hundreds
+- Every safety guard is a switch in Settings > Speed & safety, all off by default
 
 ## v0.88 — 2026-11-29
 
