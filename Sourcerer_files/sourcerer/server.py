@@ -719,37 +719,84 @@ def avatar(artist_id):
 
 _icons = collections.OrderedDict()       # host -> the site's icon as PNG: memory only, as the profile pictures are
 _icon_failed = {}                        # host -> when the site gave none: not asked again for an hour
-_icon_hosts = [0.0, set()]               # the hosts of the cards' sources, looked up at most once a minute
+_icon_hosts = [0.0, {}]                  # host -> the places its sources sit at (a forum may sit in a folder), looked up at most once a minute
+_icon_locks = {}                         # host -> one lock: fifty tiles of one forum ask for its icon at once, and the site is asked once
 ICONS_KEPT = 300
-_ICON_LINK = re.compile(r"<link\b[^>]*\brel=[\"'](?:shortcut )?icon[\"'][^>]*>", re.I)
-_HREF = re.compile(r"\bhref=[\"']([^\"']+)[\"']", re.I)
+_LINK_TAG = re.compile(r"<link\b[^>]*>", re.I)
 
 
-def _site_icon_from(host):
-    """The icon of https://host: /favicon.ico, else the one its front page links. Only a public https address. None when the
-    site has none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon)."""
-    tries, why = ["https://%s/favicon.ico" % host], ""
-    for attempt in range(2):
-        for url in tries:
-            if not net.public_https(url):
-                continue
-            try:
-                ctype, raw = net.fetch_picture(url, limit=1 << 20, allow_video=False)
-                return imaging.site_icon(io.BytesIO(raw))
-            except Exception as e:
-                why = net.reason(e)
-        if attempt:
-            break
-        try:                           # the page names its icon (a PNG, a sized one) when favicon.ico is not there
-            page = net.fetch_bytes("https://%s/" % host, limit=300 << 10).decode("utf-8", "replace")
-            link = _ICON_LINK.search(page)
-            href = _HREF.search(link.group(0)) if link else None
-            tries = [urllib.parse.urljoin("https://%s/" % host, href.group(1))] if href else []
+def _attr(tag, name):
+    m = re.search(r"(?<![\w-])%s\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s>]+))" % name, tag, re.I)
+    return next((g for g in m.groups() if g is not None), "") if m else ""
+
+
+def _icon_links(page, base):
+    """The addresses a page names for its icon, best first: what a tab shows (rel "icon" or "shortcut icon", the largest declared size first), then its touch icons. A vector
+    (SVG) or a data address is no picture the program can read. The first link only was tried before (a forum that names an SVG first, or a small and a large icon, got none)."""
+    found = []
+    for tag in _LINK_TAG.findall(page):
+        words = _attr(tag, "rel").lower().split()
+        href = _attr(tag, "href").strip()
+        if not href or ("icon" not in words and not any(w.startswith("apple-touch-icon") for w in words)):
+            continue
+        if href.lower().startswith("data:") or re.search(r"\.svg($|[?#])", href, re.I) or "svg" in _attr(tag, "type").lower():
+            continue
+        size = re.match(r"(\d+)x\d+", _attr(tag, "sizes").lower())
+        found.append(("icon" not in words, -min(int(size.group(1)) if size else 32, 256), urllib.parse.urljoin(base + "/", href)))
+    return [url for _kind, _size, url in sorted(found, key=lambda f: f[:2]) if urllib.parse.urlsplit(url).scheme == "https"]
+
+
+def _site_icon_from(host, bases=()):
+    """The icon of a site, as PNG bytes: at each place a source of it sits at -- a forum may sit in a folder, and then its own front page names its icon, where the host's
+    root is another site or a bot check -- its /favicon.ico, else the icons that front page names, best first; the host's own root comes last. Only public https addresses.
+    None when there is none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon). A resting site raises SlowDown."""
+    root = "https://" + host
+    places = list(bases) + ([root] if root not in bases else [])
+    why, asked = "", set()
+
+    def get(url):
+        nonlocal why
+        if url in asked or not net.public_https(url):
+            return None
+        asked.add(url)
+        try:
+            ctype, raw = net.fetch_picture(url, limit=1 << 20, allow_video=False)
+            return imaging.site_icon(io.BytesIO(raw))
+        except net.SlowDown:
+            raise
         except Exception as e:
-            why, tries = net.reason(e), []
-        tries = [u for u in tries if urllib.parse.urlsplit(u).scheme == "https"]
+            why = net.reason(e)
+            return None
+    for base in places:
+        icon = get(base + "/favicon.ico")
+        if icon:
+            return icon
+        try:                           # the page names its icon (a PNG, a sized one) when favicon.ico is not there
+            page = net.fetch_bytes(base + "/", limit=300 << 10).decode("utf-8", "replace")
+        except net.SlowDown:
+            raise
+        except Exception as e:
+            why = net.reason(e)
+            continue
+        for url in _icon_links(page, base):
+            icon = get(url)
+            if icon:
+                return icon
     log.info("no icon for %s (%s): its mark stands in", host, why or "none named")
     return None
+
+
+def _icon_places():
+    """host -> the places its sources sit at: a forum's base (scheme, host and the folder it is in), else the host itself."""
+    places = {}
+    with db.connect() as con:
+        urls = [r[0] for r in con.execute("SELECT url FROM sources")]
+    for url in urls:
+        host = sources._host(url)
+        base = sources.xenforo._base(url) if sources.xenforo.match(url) else "https://" + host
+        if base not in places.setdefault(host, []):
+            places[host].append(base)
+    return places
 
 
 @app.get("/api/site-icon/<host>")
@@ -762,26 +809,29 @@ def site_icon(host):
         abort(404)
     now = time.monotonic()
     if now - _icon_hosts[0] > 60:
-        with db.connect() as con:
-            _icon_hosts[1] = {sources._host(r[0]) for r in con.execute("SELECT url FROM sources")}
+        _icon_hosts[1] = _icon_places()
         _icon_hosts[0] = now
     if host not in _icon_hosts[1]:
         abort(404)
-    with _avatar_lock:
-        data = _icons.get(host)
-        if data is not None:
-            _icons.move_to_end(host)
-    if data is None:
-        if now - _icon_failed.get(host, -1e9) < 3600:
-            abort(404)
-        data = _site_icon_from(host)
-        if data is None:
-            _icon_failed[host] = now
-            abort(404)
+    with _icon_locks.setdefault(host, threading.Lock()):
         with _avatar_lock:
-            _icons[host] = data
-            while len(_icons) > ICONS_KEPT:
-                _icons.popitem(last=False)
+            data = _icons.get(host)
+            if data is not None:
+                _icons.move_to_end(host)
+        if data is None:
+            if time.monotonic() - _icon_failed.get(host, -1e9) < 3600:
+                abort(404)
+            try:
+                data = _site_icon_from(host, _icon_hosts[1].get(host, ()))
+            except net.SlowDown:
+                abort(503)                      # (the site rests: no line, and not "failed" for an hour -- the icon comes when the rest ends)
+            if data is None:
+                _icon_failed[host] = time.monotonic()
+                abort(404)
+            with _avatar_lock:
+                _icons[host] = data
+                while len(_icons) > ICONS_KEPT:
+                    _icons.popitem(last=False)
     resp = app.response_class(data, mimetype="image/png")
     resp.cache_control.max_age = 86400
     return resp

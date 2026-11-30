@@ -3440,6 +3440,120 @@ def autostart_checks():
         db.set_setting("autostart", was)
 
 
+def site_icon_checks():
+    """2026-11-30, the user: "one of the two XenForos still has no logo". The icon was looked for at the host's root only -- /favicon.ico, the front page there -- and the first
+    <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
+    that names an SVG first, or several sizes, gave none. Now: each place a source sits at, its favicon.ico, then every icon its front page names, best first; the root last."""
+    import threading
+    out = io.BytesIO()
+    Image.new("RGBA", (32, 32), (200, 30, 30, 255)).save(out, "PNG")
+    png = out.getvalue()
+    page = """<html><head><link rel="manifest" href="/webmanifest.php">
+      <link rel="apple-touch-icon" href="/data/assets/logo/touch-192.png">
+      <link rel="icon" type="image/svg+xml" href="/x.svg">
+      <link rel="icon" type="image/png" href="https://forum.example/forum/small16.png" sizes="16x16" />
+      <link rel='shortcut icon' href='fav.png'>
+      <link rel="icon" href="//cdn.example/f32.png" sizes="32x32">
+      <link data-rel="icon" href="/not-an-icon.png"><link rel="mask-icon" href="/m.svg"><link rel="icon" href="data:image/png;base64,AAAA"></head></html>"""
+    got = server._icon_links(page, "https://forum.example/forum")
+    check(got == ["https://forum.example/forum/fav.png", "https://cdn.example/f32.png", "https://forum.example/forum/small16.png", "https://forum.example/data/assets/logo/touch-192.png"],
+          "a page's icons come best first: the tab's icons (the larger declared size first), then the touch icon; no SVG, no data address, no mask icon", got)
+
+    asked, pages = [], {}
+    files = {}
+    real = net.fetch_picture, net.fetch_bytes, net.public_https, dict(server._icon_hosts[1]), server._icon_hosts[0]
+
+    def fetch_picture(url, limit=0, allow_video=True, **kw):
+        asked.append(url)
+        if url in files:
+            return "image/png", files[url]
+        raise net.NoPicture("%s sent no picture" % url)
+
+    def fetch_bytes(url, limit=0, headers=None):
+        asked.append(url)
+        if url in pages:
+            return pages[url].encode("utf-8")
+        raise net.NoPicture("not found")
+    net.fetch_picture, net.fetch_bytes, net.public_https = fetch_picture, fetch_bytes, lambda url: url.startswith("https://")
+    client = server.app.test_client()
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id IN (960, 961)")
+        con.execute("INSERT INTO artists (id, name) VALUES (960, 'Icon A')")
+        con.execute("INSERT INTO artists (id, name) VALUES (961, 'Icon B')")
+        con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (960, 'https://forum.example/forum/media/users/name.12', 'xenforo', 0)")
+        con.execute("INSERT INTO sources (artist_id, url, kind, complete) VALUES (961, 'https://social.example/@name', 'mastodon', 0)")
+    try:
+        server._icon_hosts[0] = 0.0
+        server._icons.clear()
+        server._icon_failed.clear()
+        pages["https://forum.example/forum/"] = page
+        files["https://forum.example/forum/fav.png"] = png
+        check(client.get("/api/site-icon/forum.example").status_code == 200, "a forum in a folder gets the icon its own front page names")
+        check(asked[:2] == ["https://forum.example/forum/favicon.ico", "https://forum.example/forum/"] and not [u for u in asked if u.startswith("https://forum.example/favicon")],
+              "... asked at the forum's base first (the root of the host is another site, or a bot check)", asked)
+        check("/forum/fav.png" in asked[-1], "... and the first of the page's icons that is a picture is the one taken", asked)
+
+        asked.clear()
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and not asked, "the icon is kept: the second tile asks nobody")
+
+        server._icons.clear()
+        asked.clear()
+        files.clear()
+        files["https://cdn.example/f32.png"] = png          # the first icon the page names does not load, the next one does
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and asked[-1] == "https://cdn.example/f32.png", "an icon that does not load is followed by the next one the page names", asked)
+
+        server._icons.clear()
+        asked.clear()
+        files.clear()
+        files["https://forum.example/favicon.ico"] = png    # nothing at the forum's own places: the host's root comes last
+        pages.clear()
+        check(client.get("/api/site-icon/forum.example").status_code == 200 and asked[-1] == "https://forum.example/favicon.ico", "the host's own root is asked last", asked)
+
+        files.clear()
+        server._icons.clear()
+        asked.clear()
+        check(client.get("/api/site-icon/social.example").status_code == 404 and asked[0] == "https://social.example/favicon.ico", "a server with no icon is a 404 (its mark stands in), asked at its root")
+        asked.clear()
+        check(client.get("/api/site-icon/social.example").status_code == 404 and not asked, "... and not asked again for an hour")
+        check(client.get("/api/site-icon/nobody.example").status_code == 404 and not asked, "a host no source has is never fetched")
+
+        server._icons.clear()
+        server._icon_failed.clear()
+        asked.clear()
+        files["https://forum.example/forum/favicon.ico"] = png
+        calls, statuses = [], []
+        real_from = server._site_icon_from
+
+        def slow_from(host, bases=()):
+            calls.append(host)
+            time.sleep(0.2)
+            return real_from(host, bases)
+        server._site_icon_from = slow_from
+
+        def ask():
+            statuses.append(client.get("/api/site-icon/forum.example").status_code)
+        threads = [threading.Thread(target=ask) for _ in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        server._site_icon_from = real_from
+        check(statuses == [200] * 12 and len(calls) == 1, "twelve tiles of one forum ask at once: the forum is asked once", (statuses, len(calls)))
+
+        def resting(url, limit=0, allow_video=True, **kw):
+            raise net.SlowDown("the forum rests")
+        net.fetch_picture = resting
+        server._icons.clear()
+        check(client.get("/api/site-icon/forum.example").status_code == 503 and "forum.example" not in server._icon_failed, "a forum that rests is a 503, not a failure kept for an hour")
+    finally:
+        net.fetch_picture, net.fetch_bytes, net.public_https = real[:3]
+        server._icon_hosts[1], server._icon_hosts[0] = real[3], real[4]
+        server._icons.clear()
+        server._icon_failed.clear()
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id IN (960, 961)")
+
+
 def background_blip_checks():
     """2026-11-29, the user's screenshot: a Sourcerer in the background ended with Windows' own "Failed to execute script 'app' due to unhandled exception: unable to open
     database file" -- the idle loop of desktop.main asked the database whether the setting 'run in the background' was on, and one answer that did not come ended the process.
@@ -3783,7 +3897,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
