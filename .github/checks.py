@@ -3441,55 +3441,165 @@ def autostart_checks():
 
 
 def changelog_checks():
-    """2026-11-30, the user: 88 sections for seven weeks were "so small-stepped". The changelog is one section per DAY with the versions it covers; the workflow's script puts a new
+    """2026-11-30, the user: 88 sections for seven weeks were "so small-stepped". The changelog is one section per DAY with the versions it covers; the workflow's script (.github/release.py) puts a new
     version's lines into today's section (and widens its heading) or begins a section, and a release's notes are the section that covers its tag."""
-    import importlib.util
-    mods = {}
-    for name in ("changelog_entry", "release_notes"):
-        spec = importlib.util.spec_from_file_location(name, REPO / ".github" / (name + ".py"))
-        mods[name] = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mods[name])
-    entry, notes = mods["changelog_entry"], mods["release_notes"]
+    rel = release_module()
     work = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-changelog-"))
-    real = entry.CHANGELOG
-    entry.CHANGELOG = work / "CHANGELOG.md"
+    real = rel.CHANGELOG
+    rel.CHANGELOG = work / "CHANGELOG.md"
     try:
-        check(entry.version_key("0.9") < entry.version_key("0.10") and entry.version_key("v0.88") == (0, 88), "versions compare as numbers")
-        check(entry.prepend("0.1", "- First version", today="2026-10-09") and "## v0.1 — 2026-10-09\n\n- First version" in entry.CHANGELOG.read_text(encoding="utf-8"),
+        check(rel.version_key("0.9") < rel.version_key("0.10") and rel.version_key("v0.88") == (0, 88), "versions compare as numbers")
+        check(rel.prepend("0.1", "- First version", today="2026-10-09") and "## v0.1 — 2026-10-09\n\n- First version" in rel.CHANGELOG.read_text(encoding="utf-8"),
               "the first version begins the file with a section of its own")
-        entry.prepend("0.2", "- Second", today="2026-10-10")
-        entry.prepend("0.3", "- Third\n- Second", today="2026-10-10")                  # (the same line twice in a day is written once)
-        text = entry.CHANGELOG.read_text(encoding="utf-8")
+        rel.prepend("0.2", "- Second", today="2026-10-10")
+        rel.prepend("0.3", "- Third\n- Second", today="2026-10-10")                  # (the same line twice in a day is written once)
+        text = rel.CHANGELOG.read_text(encoding="utf-8")
         check(text.count("## ") == 2 and "## v0.2 – v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09" in text,
               "a version of the same day joins the day's section: its heading covers both versions, a line is not written twice", text)
-        entry.prepend("0.4", "- Fourth", today="2026-10-11")
-        text = entry.CHANGELOG.read_text(encoding="utf-8")
+        rel.prepend("0.4", "- Fourth", today="2026-10-11")
+        text = rel.CHANGELOG.read_text(encoding="utf-8")
         check(text.index("## v0.4 — 2026-10-11") < text.index("## v0.2 – v0.3 — 2026-10-10") < text.index("## v0.1 — 2026-10-09"), "a new day begins a section on top, newest first")
-        before = entry.CHANGELOG.read_text(encoding="utf-8")
-        check(entry.prepend("0.3", "- again", today="2026-10-11") is False and entry.prepend("0.4", "- again", today="2026-10-11") is False
-              and entry.CHANGELOG.read_text(encoding="utf-8") == before, "a version already written, inside a day's range or alone, is not written again")
-        entry.prepend("0.10", "- Tenth", today="2026-10-11")
-        check("## v0.4 – v0.10 — 2026-10-11" in entry.CHANGELOG.read_text(encoding="utf-8"), "0.10 comes after 0.9, not after 0.1")
+        before = rel.CHANGELOG.read_text(encoding="utf-8")
+        check(rel.prepend("0.3", "- again", today="2026-10-11") is False and rel.prepend("0.4", "- again", today="2026-10-11") is False
+              and rel.CHANGELOG.read_text(encoding="utf-8") == before, "a version already written, inside a day's range or alone, is not written again")
+        rel.prepend("0.10", "- Tenth", today="2026-10-11")
+        check("## v0.4 – v0.10 — 2026-10-11" in rel.CHANGELOG.read_text(encoding="utf-8"), "0.10 comes after 0.9, not after 0.1")
 
-        text = entry.CHANGELOG.read_text(encoding="utf-8")
-        check(notes.section(text, "v0.3") == ["- Second", "- Third"] and notes.section(text, "v0.2") == ["- Second", "- Third"] and notes.section(text, "v0.1") == ["- First version"]
-              and notes.section(text, "v0.10") == ["- Fourth", "- Tenth"] and notes.section(text, "v0.11") == [] and notes.section(text, "v7.0") == [],
-              "a release's notes are the section that covers its tag; a tag no section covers has none", [notes.section(text, t) for t in ("v0.3", "v0.10", "v0.11")])
-        out = notes.notes("v0.3", text)
+        text = rel.CHANGELOG.read_text(encoding="utf-8")
+        check(rel.section(text, "v0.3") == ["- Second", "- Third"] and rel.section(text, "v0.2") == ["- Second", "- Third"] and rel.section(text, "v0.1") == ["- First version"]
+              and rel.section(text, "v0.10") == ["- Fourth", "- Tenth"] and rel.section(text, "v0.11") == [] and rel.section(text, "v7.0") == [],
+              "a release's notes are the section that covers its tag; a tag no section covers has none", [rel.section(text, t) for t in ("v0.3", "v0.10", "v0.11")])
+        out = rel.notes("v0.3", text)
         check(out.startswith("### What's new\n\n- Second\n- Third") and "### Download" in out, "... above the download table")
 
         # the real file: every heading parses, the days run newest first with no gap and no overlap from v0.1 to v0.88, and each day's section has a line
         real_text = real.read_text(encoding="utf-8")
-        heads = [entry.HEADING.match(line) for line in real_text.splitlines() if line.startswith("## ")]
-        check(all(heads), "every heading of the real CHANGELOG.md is a day's section: ## v0.1 – v0.4 — date", [line for line in real_text.splitlines() if line.startswith("## ") and not entry.HEADING.match(line)])
-        spans = [(entry.version_key(m.group(1)), entry.version_key(m.group(2) or m.group(1)), m.group(3)) for m in heads if m]
+        heads = [rel.HEADING.match(line) for line in real_text.splitlines() if line.startswith("## ")]
+        check(all(heads), "every heading of the real CHANGELOG.md is a day's section: ## v0.1 – v0.4 — date", [line for line in real_text.splitlines() if line.startswith("## ") and not rel.HEADING.match(line)])
+        spans = [(rel.version_key(m.group(1)), rel.version_key(m.group(2) or m.group(1)), m.group(3)) for m in heads if m]
         check(all(lo <= hi for lo, hi, _ in spans) and all(a[2] >= b[2] for a, b in zip(spans, spans[1:])), "the sections are well formed and run newest first by date")
         old = [sp for sp in spans if sp[1] <= (0, 88)]
         check(old and old[-1][0] == (0, 1) and all(a[0][1] == b[1][1] + 1 for a, b in zip(old, old[1:])), "v0.1 to v0.88 are each in one section, none twice and none missing")
-        check(all(notes.section(real_text, "v0.%d" % n) for n in range(1, 89)), "every version up to v0.88 has a section to make its notes from")
+        check(all(rel.section(real_text, "v0.%d" % n) for n in range(1, 89)), "every version up to v0.88 has a section to make its notes from")
     finally:
-        entry.CHANGELOG = real
+        rel.CHANGELOG = real
         shutil.rmtree(work, ignore_errors=True)
+
+
+def release_module():
+    """.github/release.py loaded from its file (the workflows run it as a script)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("release", REPO / ".github" / "release.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def release_checks():
+    """2026-11-30, the user: no portable copies, fewer files. The three release scripts are one (.github/release.py: bump, changelog, notes) and the workflows' command lines are its
+    subcommands. The version is raised in the places it is written and nowhere else, a version's lines are the commits since the last tag (a merge button, the workflow's own commit and a
+    line said twice are not), a release's table names the five files a release holds and no portable copy, and an old release keeps the names it had."""
+    import contextlib
+    import os
+    import subprocess
+    rel = release_module()
+    work = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-release-"))
+    silent = contextlib.redirect_stdout(io.StringIO())
+    was = os.environ.get("GITHUB_OUTPUT")
+    saved = rel.ROOT, rel.VERSION_FILE, rel.PLACES, rel.CHANGELOG
+    try:
+        check(rel.raised("0.9") == "0.10" and rel.raised("0.99") == "0.100" and rel.raised("1.2.3") == "1.2.4", "the version's last part counts up as a number")
+        root = work / "root"
+        (root / "Sourcerer_files").mkdir(parents=True)
+        version, readme, output = root / "Sourcerer_files" / "VERSION", root / "README.md", work / "output.txt"
+        version.write_text("0.5\n", encoding="utf-8")
+        readme.write_text("# Sourcerer v0.5\n\nbefore: # Sourcerer v0.2\n# Sourcerer v0.1\n", encoding="utf-8", newline="")
+        rel.ROOT, rel.VERSION_FILE = root, version
+        rel.PLACES = [(version, saved[2][0][1]), (readme, saved[2][1][1])]
+        os.environ["GITHUB_OUTPUT"] = str(output)
+        with silent:
+            rel.bump()
+        text = readme.read_text(encoding="utf-8")
+        check(version.read_text(encoding="utf-8") == "0.6\n" and text.startswith("# Sourcerer v0.6\n") and "before: # Sourcerer v0.2\n# Sourcerer v0.1\n" in text,
+              "bump raises VERSION and the README's title -- the first match only, a later mention keeps the version it describes", text)
+        check(output.read_text(encoding="utf-8") == "version=0.6\nprevious=0.5\n", "... and tells the workflow the new and the previous version")
+        rel.ROOT, rel.VERSION_FILE, rel.PLACES = saved[:3]
+
+        # the lines of a version: the commits since the last tag, in a repository of its own
+        repo = work / "repo"
+        repo.mkdir()
+
+        def git(*args, who="Dev"):
+            subprocess.run(["git", "-c", "user.name=" + who, "-c", "user.email=dev@example.invalid", "-c", "commit.gpgsign=false"] + list(args),
+                           cwd=repo, check=True, capture_output=True)
+        git("init", "-q")
+        for who, subject in (("Dev", "Start"),):
+            git("commit", "-q", "--allow-empty", "-m", subject, who=who)
+        git("tag", "v0.1")
+        for who, subject in (("Dev", "Mastodon: one thing."), ("Dev", "Merge pull request #4 from a/b"), ("Dev", "Windows: another thing"),
+                             ("github-actions[bot]", "Mastodon: one thing (v0.2)"), ("Dev", "windows: another thing.")):
+            git("commit", "-q", "--allow-empty", "-m", subject, who=who)
+        rel.ROOT, rel.CHANGELOG = repo, repo / "CHANGELOG.md"
+        check(rel.previous_tag() == "v0.1" and rel.entry_body(rel.commits_since("v0.1")) == "- Mastodon: one thing\n- Windows: another thing",
+              "a version's lines are the commits since the last tag: a merge button and the workflow's own commit are left out, a line is written once whatever its case and full stop", rel.commits_since("v0.1"))
+        with silent:
+            rel.changelog("--last-subject")
+            rel.changelog("v0.2")
+        check(rel.CHANGELOG.read_text(encoding="utf-8").count("- Windows: another thing") == 1 and rel.HEADING.match(rel.CHANGELOG.read_text(encoding="utf-8").splitlines()[2]),
+              "changelog <version> writes the entry, newest section on top", rel.CHANGELOG.read_text(encoding="utf-8"))
+        rel.ROOT, rel.CHANGELOG = saved[0], saved[3]
+
+        # the table of a release
+        names = ["Sourcerer-Windows.exe", "Sourcerer-macOS-arm64.dmg", "Sourcerer-macOS-x86_64.dmg", "Sourcerer-Linux.AppImage", "Sourcerer.zip"]
+        table = "\n".join(rel.table("v0.90", None))
+        check(all("/v0.90/%s)" % name in table for name in names) and table.count("](") == 5 + 1 and "Windows.zip" not in table and "tar.gz" not in table and "portable" not in table.lower(),
+              "a release's download table names its five files and no portable copy", table)
+        old = "\n".join(rel.table("v0.50", ["Sourcerer-Setup.exe", "Sourcerer-x86_64.AppImage", "Sourcerer.zip"]))
+        check("Sourcerer-Setup.exe" in old and "Sourcerer-x86_64.AppImage" in old and "dmg" not in old and "Sourcerer-Windows.exe" not in old,
+              "an old release links the names it has and leaves out what it never had", old)
+        check(rel.table("v0.1", []) == [], "a release with no file has no table")
+
+        # the command lines the workflows use
+        changelog = work / "CHANGELOG.md"
+        changelog.write_text("# Sourcerer — what changed\n\n## v0.2 – v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09\n\n- First version\n", encoding="utf-8")
+        script = str(REPO / ".github" / "release.py")
+        done = subprocess.run([sys.executable, "-I", script, "notes", "0.3", str(changelog)], capture_output=True, text=True,
+                              env=dict(os.environ, ASSETS="Sourcerer-Windows.exe\nSourcerer.zip"))
+        check(done.returncode == 0 and done.stdout.startswith("### What's new\n\n- Second\n- Third") and "Sourcerer-Windows.exe" in done.stdout and "dmg" not in done.stdout,
+              "release.py notes <tag> <file> prints the section and the table of the files the release holds (ASSETS)", done.stdout + done.stderr)
+        bad = [args for args in ([], ["bump", "now"], ["changelog"], ["notes"], ["nope"])
+               if subprocess.run([sys.executable, "-I", script] + args, capture_output=True, text=True).returncode == 0]
+        check(not bad, "anything else than bump, changelog <version | --last-subject> and notes <tag> [file] is the usage and an error", bad)
+    finally:
+        rel.ROOT, rel.VERSION_FILE, rel.PLACES, rel.CHANGELOG = saved
+        if was is None:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        else:
+            os.environ["GITHUB_OUTPUT"] = was
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def redefined_checks():
+    """A name a module defines twice at its top level: the second silently replaces the first (a new function once took the name of Patreon's `_campaigns` cache dict and every Patreon
+    source failed with "'function' object has no attribute 'get'"; py_compile and a start never show it). Was .github/redefined.py."""
+    import ast
+    found = []
+    for path in sorted((REPO / "Sourcerer_files").rglob("*.py")):
+        if "venv" in path.parts or "Userdata" in path.parts:
+            continue
+        seen = {}
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                names = [node.name]
+            elif isinstance(node, ast.Assign):
+                names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+            else:
+                continue
+            for name in names:
+                if name in seen:
+                    found.append("%s:%d %s (first at line %d)" % (path.relative_to(REPO), node.lineno, name, seen[name]))
+                seen[name] = node.lineno
+    check(not found, "no module of the program defines a name twice at its top level", "; ".join(found))
 
 
 def site_icon_checks():
@@ -3949,7 +4059,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, changelog_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
