@@ -255,14 +255,12 @@ Inside a file like this one it is harmless; only commit messages are scanned.
 **Never write the changelog by hand either.** The same workflow adds the lines of the
 commits since the previous tag — one line per commit, taken from the subject. So **the
 commit subject is the changelog line**: write it as a statement about what changed, in
-English, readable on its own. **The file is one section per day** (the user, 2026-11-30:
-88 sections for seven weeks were "so small-stepped"; he had the history condensed once, by
-hand, at his request): `## v0.85 – v0.88 — 2026-11-29` covers the versions that day made, a
-version made on the day of the newest section joins it (its heading grows,
-`release.prepend`), a new day begins a section. A release's notes are the section
-that covers its tag (`release.section`), so a release made with others on its day lists
-the day. `checks.py` (`changelog_checks`) keeps the format and the history from v0.1 to v0.88
-whole; do not hand-edit headings.
+English, readable on its own. **The file is one section per day** (the user, 2026-11-30: 88 sections for seven weeks were "so small-stepped"; he had the history condensed once, by
+hand, at his request) **named by the newest version of that day and nothing else** (the user, 2026-11-30: not `v0.73 – v0.84`, just `v0.84`): `## v0.88 — 2026-11-29`
+covers every version after the next older section's. A version made on the day of the newest section joins it (its heading takes the new
+version, `release.prepend`), a new day begins a section. A release's notes are the section that covers its tag (`release.section`: the section with the
+smallest version that is not below the tag), so a release made with others on its day lists the day. `checks.py` (`changelog_checks`) keeps the format
+and the history from v0.1 to v0.88 whole; do not hand-edit headings.
 
 ```
 good: Mastodon: new posts of a followed artist are fetched with their media
