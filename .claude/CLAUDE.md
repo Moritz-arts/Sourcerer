@@ -1170,7 +1170,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   no picture on disk). **No site's API is asked and no login lane is used**; the snapshot's age limits are Browse's (`SEED_AGE`,
   `OFFLINE_AGE`), a card with none shows its newest downloaded files, else nothing. Unpickling a snapshot is the cost, so `gallery._snap` keeps
   the last 40 MB of them. A click opens the artist in Gallery (`avOpen`), the right-click is Browse's menu. A new place that lists many
-  cards with pictures must go through `overview`, never one `open_gallery` per card.
+  cards with pictures must go through `overview`, never one `open_gallery` per card. **The entries have a size slider of their own** (v0.90, `#av-size` at the right of the head, setting `sourcerer.artists.size`, 30-100; the user, 2026-11-30: "only the size, NOT the format, independent of the gallery"; 4.5 artists fitted a screen):
+  each card is the full-width card scaled by `zoom` (`--av-s`: text, avatar, marks and the eight pictures alike) and as wide as that share of the list (`--av-w`, a grid of fixed tracks, `avFit`, redone by a ResizeObserver), so smaller entries stand side by side -- a
+  card at 50 % is a half-size copy and two stand in a row; a size that nearly fits one more column is nudged to fit. 100 is the list's width, as it was. Ctrl +/-/0 and Ctrl + wheel act on it in this view, on the gallery's pictures in the gallery.
 - **Browse's list** (`renderBrowseList`): the order (*Alphabetic | Latest activity | Favorites | Source*; the logo
   is part of Source's group heads) and the number beside a name (*Sources | Images | Downloads | Downloads (%)*, the
   second choice) are kept in localStorage; the numbers are never an order (the user's wish: two clean lists). **A group head folds its artists** (Source's sites, Favorites / Others; chevron,
