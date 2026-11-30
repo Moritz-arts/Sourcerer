@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Write the new version's entry into docs/CHANGELOG.md, from the commits behind it.
+"""Write the new version's lines into docs/CHANGELOG.md, from the commits behind it.
 
 "What happened between v0.3 and v0.9" is a question the repository can always
 answer -- the commits are right there -- but only if somebody writes it down
 while it is still one version's worth of work. So it is written here, by the
 same workflow that raises the number: every commit since the previous tag
-becomes one line under the new heading.
+becomes one line.
 
 One line, not a paragraph. The reasoning is in the commit, a click away and
 never stale; this file answers the other question, with a list you can read in
 ten seconds and paste into a release.
+
+One section per DAY (the user, 2026-11-30: 88 sections for 7 weeks were "so small-stepped"): the lines of
+a version join the section of today when the newest section is today's, and its heading grows to the
+versions it covers -- `## v0.89 – v0.91 -- 2026-11-30` -- otherwise a section of its own begins.
 
 Called as: changelog_entry.py <new-version>   writes the entry, prints its body
            changelog_entry.py --last-subject  prints the last real commit's subject
@@ -82,20 +86,45 @@ def entry_body(commits):
     return "\n".join(lines)
 
 
-def prepend(version, body):
-    """Put the entry directly under the file's heading, newest first."""
-    heading = "## v%s — %s" % (version, date.today().isoformat())
+#: A section's heading: one version (`## v0.72 -- 2026-11-25`) or the versions of a day (`## v0.85 - v0.88 -- 2026-11-29`).
+HEADING = re.compile(r"^## v(\d+(?:\.\d+)*)(?: – v(\d+(?:\.\d+)*))? — (\d{4}-\d{2}-\d{2})\s*$")
+
+
+def version_key(version):
+    """0.9 < 0.10: versions compare as numbers, not as text."""
+    return tuple(int(part) for part in version.lstrip("vV").split("."))
+
+
+def prepend(version, body, today=None):
+    """Put the version's lines into the file: into the newest section when that is today's (its heading then covers the new version too), else
+    as a section of its own directly under the file's heading, newest first. False when the version is already written."""
+    today = today or date.today().isoformat()
     CHANGELOG.parent.mkdir(parents=True, exist_ok=True)
     text = CHANGELOG.read_text(encoding="utf-8") if CHANGELOG.is_file() else \
-        "# Sourcerer — version history\n"
-    if ("## v%s " % version) in text or text.rstrip().endswith("## v%s" % version):
-        return False                      # already written; nothing to do
-    marker = "\n## "
-    at = text.find(marker)
-    if at < 0:
-        new = text.rstrip() + "\n\n" + heading + "\n\n" + body + "\n"
+        "# Sourcerer — what changed\n"
+    lines = text.splitlines()
+    want = version_key(version)
+    for line in lines:
+        m = HEADING.match(line)
+        if m and version_key(m.group(1)) <= want <= version_key(m.group(2) or m.group(1)):
+            return False                  # already written; nothing to do
+    starts = [i for i, line in enumerate(lines) if line.startswith("## ")]
+    top = HEADING.match(lines[starts[0]]) if starts else None
+    if top and top.group(3) == today:
+        end = starts[1] if len(starts) > 1 else len(lines)
+        have = [line.rstrip() for line in lines[starts[0] + 1:end] if line.strip()]
+        seen = {line.lower() for line in have}
+        added = [line for line in body.splitlines() if line.strip() and line.lower() not in seen]
+        heading = "## v%s – v%s — %s" % (top.group(1), version.lstrip("vV"), today)
+        lines[starts[0]:end] = [heading, ""] + have + added + [""]
+        new = "\n".join(lines).rstrip("\n") + "\n"
     else:
-        new = text[:at + 1] + heading + "\n\n" + body + "\n\n" + text[at + 1:]
+        heading = "## v%s — %s" % (version.lstrip("vV"), today)
+        if not starts:
+            new = text.rstrip() + "\n\n" + heading + "\n\n" + body + "\n"
+        else:
+            at = text.find("\n## ")
+            new = text[:at + 1] + heading + "\n\n" + body + "\n\n" + text[at + 1:]
     CHANGELOG.write_text(new, encoding="utf-8")
     return True
 

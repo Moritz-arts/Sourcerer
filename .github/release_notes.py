@@ -26,14 +26,20 @@ DOWNLOADS = [
 ]
 
 
+_SPAN = re.compile(r"^## v(\d+(?:\.\d+)*)(?: – v(\d+(?:\.\d+)*))?\b")
+
+
 def section(text, tag):
-    """The bullet lines under '## <tag> -- <date>', up to the next version."""
+    """The bullet lines of the section that covers the tag, up to the next section. A section is a day: '## v0.85 - v0.88 -- 2026-11-29' covers each of its
+    versions (a version alone has '## v0.72 -- <date>'), so a release made with others on its day lists the day."""
+    want = tuple(int(part) for part in tag.lstrip("vV").split("."))
     out, inside = [], False
     for line in text.splitlines():
         if line.startswith("## "):
             if inside:
                 break
-            inside = line.startswith("## %s " % tag) or line.strip() == "## %s" % tag
+            m = _SPAN.match(line)
+            inside = bool(m) and tuple(map(int, m.group(1).split("."))) <= want <= tuple(map(int, (m.group(2) or m.group(1)).split(".")))
             continue
         if inside and line.strip():
             out.append(line.rstrip())

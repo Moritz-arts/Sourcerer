@@ -3440,6 +3440,58 @@ def autostart_checks():
         db.set_setting("autostart", was)
 
 
+def changelog_checks():
+    """2026-11-30, the user: 88 sections for seven weeks were "so small-stepped". The changelog is one section per DAY with the versions it covers; the workflow's script puts a new
+    version's lines into today's section (and widens its heading) or begins a section, and a release's notes are the section that covers its tag."""
+    import importlib.util
+    mods = {}
+    for name in ("changelog_entry", "release_notes"):
+        spec = importlib.util.spec_from_file_location(name, REPO / ".github" / (name + ".py"))
+        mods[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mods[name])
+    entry, notes = mods["changelog_entry"], mods["release_notes"]
+    work = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-changelog-"))
+    real = entry.CHANGELOG
+    entry.CHANGELOG = work / "CHANGELOG.md"
+    try:
+        check(entry.version_key("0.9") < entry.version_key("0.10") and entry.version_key("v0.88") == (0, 88), "versions compare as numbers")
+        check(entry.prepend("0.1", "- First version", today="2026-10-09") and "## v0.1 — 2026-10-09\n\n- First version" in entry.CHANGELOG.read_text(encoding="utf-8"),
+              "the first version begins the file with a section of its own")
+        entry.prepend("0.2", "- Second", today="2026-10-10")
+        entry.prepend("0.3", "- Third\n- Second", today="2026-10-10")                  # (the same line twice in a day is written once)
+        text = entry.CHANGELOG.read_text(encoding="utf-8")
+        check(text.count("## ") == 2 and "## v0.2 – v0.3 — 2026-10-10\n\n- Second\n- Third\n\n## v0.1 — 2026-10-09" in text,
+              "a version of the same day joins the day's section: its heading covers both versions, a line is not written twice", text)
+        entry.prepend("0.4", "- Fourth", today="2026-10-11")
+        text = entry.CHANGELOG.read_text(encoding="utf-8")
+        check(text.index("## v0.4 — 2026-10-11") < text.index("## v0.2 – v0.3 — 2026-10-10") < text.index("## v0.1 — 2026-10-09"), "a new day begins a section on top, newest first")
+        before = entry.CHANGELOG.read_text(encoding="utf-8")
+        check(entry.prepend("0.3", "- again", today="2026-10-11") is False and entry.prepend("0.4", "- again", today="2026-10-11") is False
+              and entry.CHANGELOG.read_text(encoding="utf-8") == before, "a version already written, inside a day's range or alone, is not written again")
+        entry.prepend("0.10", "- Tenth", today="2026-10-11")
+        check("## v0.4 – v0.10 — 2026-10-11" in entry.CHANGELOG.read_text(encoding="utf-8"), "0.10 comes after 0.9, not after 0.1")
+
+        text = entry.CHANGELOG.read_text(encoding="utf-8")
+        check(notes.section(text, "v0.3") == ["- Second", "- Third"] and notes.section(text, "v0.2") == ["- Second", "- Third"] and notes.section(text, "v0.1") == ["- First version"]
+              and notes.section(text, "v0.10") == ["- Fourth", "- Tenth"] and notes.section(text, "v0.11") == [] and notes.section(text, "v7.0") == [],
+              "a release's notes are the section that covers its tag; a tag no section covers has none", [notes.section(text, t) for t in ("v0.3", "v0.10", "v0.11")])
+        out = notes.notes("v0.3", text)
+        check(out.startswith("### What's new\n\n- Second\n- Third") and "### Download" in out, "... above the download table")
+
+        # the real file: every heading parses, the days run newest first with no gap and no overlap from v0.1 to v0.88, and each day's section has a line
+        real_text = real.read_text(encoding="utf-8")
+        heads = [entry.HEADING.match(line) for line in real_text.splitlines() if line.startswith("## ")]
+        check(all(heads), "every heading of the real CHANGELOG.md is a day's section: ## v0.1 – v0.4 — date", [line for line in real_text.splitlines() if line.startswith("## ") and not entry.HEADING.match(line)])
+        spans = [(entry.version_key(m.group(1)), entry.version_key(m.group(2) or m.group(1)), m.group(3)) for m in heads if m]
+        check(all(lo <= hi for lo, hi, _ in spans) and all(a[2] >= b[2] for a, b in zip(spans, spans[1:])), "the sections are well formed and run newest first by date")
+        old = [sp for sp in spans if sp[1] <= (0, 88)]
+        check(old and old[-1][0] == (0, 1) and all(a[0][1] == b[1][1] + 1 for a, b in zip(old, old[1:])), "v0.1 to v0.88 are each in one section, none twice and none missing")
+        check(all(notes.section(real_text, "v0.%d" % n) for n in range(1, 89)), "every version up to v0.88 has a section to make its notes from")
+    finally:
+        entry.CHANGELOG = real
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def site_icon_checks():
     """2026-11-30, the user: "one of the two XenForos still has no logo". The icon was looked for at the host's root only -- /favicon.ico, the front page there -- and the first
     <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
@@ -3897,7 +3949,7 @@ def numbering_checks():
 
 
 def main():
-    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, tray_checks):
+    for group in (forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, changelog_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
