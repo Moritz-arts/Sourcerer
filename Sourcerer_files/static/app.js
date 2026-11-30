@@ -98,10 +98,6 @@ function bytes(n) {
 }
 function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
 function shortUrl(url) { return url.replace(/^https?:\/\/(www\.)?/, ""); }
-function hoursText(h) {
-  h = +h;
-  return h === 1 ? "hour" : h === 24 ? "day" : h === 168 ? "week" : h + " hours";
-}
 
 // Avatar colours from the mockups: a pale fill and a deep text of one hue.
 var PALETTE = [["#EEEDFE", "#3C3489", "#CECBF6", "#AFA9EC"], ["#E1F5EE", "#085041", "#9FE1CB", "#5DCAA5"],
@@ -253,10 +249,6 @@ function renderActivity() {
   (S.pauses || []).filter(function (p) { return p.until * 1000 > Date.now(); }).forEach(function (p) {
     html += '<span class="pill rest" title="' + esc(p.why) + '">' + icon("clock") + esc(p.name) + " rests until " + esc(restUntil(p.until)) + "</span>";
   });
-  if (+S.settings.refresh_hours) {
-    html += '<span class="pill" title="Settings › Auto-download › Automatic refresh">' + icon("clock") + "Auto-refresh every " +
-      esc(hoursText(S.settings.refresh_hours)) + "</span>";
-  }
   var open = !$("logpanel").classList.contains("hidden"), n = open ? 0 : problems();
   html += '<button id="btn-log" class="mini' + (open ? " open" : "") + '" data-act="log" title="Activity log (Ctrl+L)">' +
     icon("list") + " Activity" + (n ? '<span class="count">' + n + "</span>" : "") + icon("chevron-up", "chev") + "</button>";
@@ -1336,8 +1328,9 @@ function moreGallery() {
   if (g.sources && !g.sources.some(function (s) { return !g.hidden[s.label] && s.state === "more"; })) {
     if (!g.items.length) {
       var bad = g.sources.filter(function (s) { return s.error; })[0];
+      var sites = g.sources.map(function (s) { return s.label; }).filter(function (l, i, a) { return a.indexOf(l) === i; });
       $("gal-end").textContent = !g.sources.length ? "No source here that Sourcerer can read."
-        : g.sources.every(function (s) { return g.hidden[s.label]; }) ? "Every site is switched off."
+        : g.sources.every(function (s) { return g.hidden[s.label]; }) ? (sites.length === 1 ? sites[0] + " is switched off" : "Every site is switched off") + " -- click its mark above to show it."
         : bad ? "Could not read " + bad.label + ": " + bad.error : "Nothing found.";
     }
     return;
