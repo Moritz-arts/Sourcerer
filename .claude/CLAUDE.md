@@ -1210,7 +1210,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   **green auto-download cloud marks a card that downloads by itself, and only that** (no grey one
   for the others, and never a choice of the number); the switch *Auto-download* beside the head's
   Download button (`#br-auto`) and the artist's right-click menu (edit, auto-download, refresh,
-  download, open folder, put files in upload order, merge, delete -- the keys `Enter A U D O M Del`, the order has none) turn it on and off.
+  download, open folder, **Copy link** (v0.91: one entry per account of the artist, "Copy link: X" when there are several -- `menuLinks`, `copyText`), put files in upload order, merge, delete -- the keys `Enter A U D O M Del`, the order has none) turn it on and off.
   **There is no "Download all", and since v0.85 no "Refresh all" either** (the user's rule, 2026-11-29: the toolbar button is gone; its half that asked the follow lists is *Refresh follows* in Manage Accounts, its other half --
   reading the cards with auto-download -- is the automatic refresh and the one at every start). An artist is refreshed by its own Refresh (the head's button, the menu, `U`, and **F5 / Ctrl+R** for the open artist; in the Artists
   view and All artists those two keys only keep the page from reloading), by opening it when its last look is older than Automatic refresh's hours, and -- with auto-download -- by the sweeps. A sweep (`sync.enqueue(None)`) is the
@@ -1559,8 +1559,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   is counted (`new`: the posts before the first one the snapshot has -- by that post, not by
   position, so a deleted post or 70 new ones count right; a snapshot more than a page behind
   counts `SEED_PAGES` pages and then gives up) and **never slipped into the open
-  gallery** -- the pictures would jump; the page offers "N new posts - show", which
-  opens the gallery again from the refreshed snapshot. The live page is saved as the
+  gallery while somebody looks at it** -- the pictures would jump; the page offers "N new posts - show", which
+  opens the gallery again from the refreshed snapshot, **and does it itself when nobody has started to look** (v0.91, the user: "why are the new pictures not shown at once?":
+  `galAutoShow`, called by `galHead`: the grid is at its top (scroll under 120 px), no picture is open (`G.view`), nothing is ticked, once a minute per artist at most -- `GAL_AUTO` -- so a site that keeps finding new posts cannot open the gallery again and again). The live page is saved as the
   source's snapshot as soon as it arrives. **A fresh snapshot stands in for the live check** (v0.50, `gallery.FRESH` 5 minutes in All artists, `FRESH_LOGIN` an
   hour on a cookie login's site there; **an artist opened on its own: `gallery.fresh_artist()`, Automatic refresh's hours (twelve by default) on every site** since v0.70 -- the click reads it, then it is left
   alone, the twin of `sync._cooling`; `_Source.seed` sets `fresh` and `checked`, a look of any kind -- a sync, Refresh, an earlier opening -- stamps
@@ -1623,7 +1624,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   1.5 MB) parsed and redrawn -- the window stopped answering during "Refresh" of everything. The answer
   itself is one query for all sources, not one per card. A new per-card query in `server._artists` is a
   freeze waiting for a long list.
-- **Right-click on a picture**: the grid offers *Download this picture*, the viewer also *Copy picture*
+- **Right-click on a picture**: the grid offers *Download this picture* and **Copy link** (v0.91: the post's own address, `item.post`; not for a picture that has none), the viewer also *Copy picture*
   (`#picmenu`, `galCopy`: fetched through `/api/gallery/<g>/<n>/large` -- a CDN's own picture would taint the
   canvas -- converted to PNG, the one format every program takes from the clipboard). **The viewer's bar is at
   the top** and starts with the site's mark, then the artist's picture and name, the date, Open post,

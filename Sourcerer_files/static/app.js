@@ -858,9 +858,32 @@ function putInOrder(a) {
 // ---- the artist's menu, mouse and keyboard ------------------------------------
 
 function closeMenu() { $("menu").classList.add("hidden"); $("picmenu").classList.add("hidden"); S.menuFor = null; }
+// Text to the clipboard: the browser's own, else a selected field (a window that has no clipboard API).
+function copyText(text, done) {
+  function fallback() {
+    var t = document.createElement("textarea");
+    t.value = text; t.style.cssText = "position:fixed;top:-100px;opacity:0";
+    document.body.appendChild(t); t.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    t.remove();
+    toast(ok ? done : "Could not copy: " + text, !ok);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast(done); }, fallback);
+  else fallback();
+}
+// The links of an artist's accounts, one entry for each (the site's own address of the profile).
+function menuLinks(a) {
+  var links = a.sources.filter(function (s) { return s.url; });
+  $("menu-links").innerHTML = links.map(function (s) {
+    var name = s.site || s.label;
+    return '<button data-menu="link" data-url="' + esc(s.url) + '"><svg class="ic"><use href="#i-copy"/></svg> ' + (links.length > 1 ? "Copy link: " + esc(name) : "Copy link") + "</button>";
+  }).join("");
+}
 function openMenu(a, x, y) {
   var m = $("menu");
   S.menuFor = a.id;
+  menuLinks(a);
   $("menu-auto").textContent = a.auto_download ? "Turn auto-download off" : "Turn auto-download on";
   $("menu-favorite").textContent = a.favorite ? "Remove from favorites" : "Add to favorites";
   m.classList.remove("hidden");
@@ -900,6 +923,7 @@ $("menu").addEventListener("click", function (e) {
   if (!btn) return;
   var a = artistById(S.menuFor);
   closeMenu();
+  if (btn.dataset.menu === "link") return copyText(btn.dataset.url, "Link copied.");
   artistAct(btn.dataset.menu, a);
 });
 $("empty-add").addEventListener("click", function () { openCard(null); });
@@ -1249,6 +1273,18 @@ function galHead() {
   $("gal-spin").classList.toggle("hidden", !loading);
   $("gal-new").classList.toggle("hidden", !n);
   $("gal-new").textContent = n ? plural(n, "new post") + " · show" : "";
+  if (n) galAutoShow();
+}
+// What the live check found that the snapshot did not is shown at once when nobody has started to look -- the grid is at its top, no picture is open and nothing is
+// ticked: the new posts come in at the top, where they belong, and nothing jumps. Otherwise the button waits (the pictures one looks at must stay where they are).
+// Once a minute per artist at most, so a site that keeps finding "new" posts cannot open the gallery again and again.
+var GAL_AUTO = {};
+function galAutoShow() {
+  var g = G;
+  if (!g || !g.id || S.view !== "gallery" || g.view >= 0 || S.brSelect || (g.sel && g.sel.size)) return;
+  if ($("gal-body").scrollTop > 120 || Date.now() - (GAL_AUTO[g.key] || 0) < 60000) return;
+  GAL_AUTO[g.key] = Date.now();
+  browseOpen(S.brArtist, true);
 }
 
 // The state of the sources while the page waits for them: a spinner per site, green once asked.
@@ -2014,6 +2050,7 @@ function openPicMenu(i, viewer, x, y) {
   if (!it) return;
   picAt = i;
   m.querySelector('[data-pic="copy"]').classList.toggle("hidden", !!it.video);
+  m.querySelector('[data-pic="link"]').classList.toggle("hidden", !it.post);                 // (the post's own address on the site; a picture with none has no link)
   var d = m.querySelector('[data-pic="download"]');
   d.disabled = !!it.saved || !!G.downloading[it.id];
   d.querySelector("span").textContent = it.saved ? "Already downloaded" : "Download this picture";
@@ -2037,7 +2074,9 @@ $("picmenu").addEventListener("click", function (e) {
   if (!b || b.disabled) return;
   var i = picAt;
   closeMenu();
-  if (b.dataset.pic === "download") galDownload(i); else galCopy(i);
+  if (b.dataset.pic === "download") galDownload(i);
+  else if (b.dataset.pic === "link") { var at = G && G.items[i]; if (at && at.post) copyText(at.post, "Link copied."); }
+  else galCopy(i);
 });
 function galCopy(i) {
   var it = G && G.items[i];
