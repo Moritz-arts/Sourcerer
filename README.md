@@ -128,4 +128,4 @@ Sourcerer/
 └─ Sourcerer_files/   the program, its docs and your data
 ```
 
-[Folder map](Sourcerer_files/docs/FOLDER_MAP.md) · notes for contributors in `.claude/CLAUDE.md` (not in the download).
+Notes for contributors: `.claude/CLAUDE.md` (not in the download).

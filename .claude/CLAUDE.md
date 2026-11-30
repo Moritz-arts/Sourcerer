@@ -52,13 +52,12 @@ repository, never only in a chat:
 | File | What it holds | Who keeps it current |
 |---|---|---|
 | `.claude/CLAUDE.md` (this file) | rules, traps, house style, checks | whoever learns something |
-| `Sourcerer_files/docs/FOLDER_MAP.md` | the layout, file by file | whoever moves or adds a file |
 | `README.md` (*Planned*) | what is planned, in the user's words | whoever finishes or decides something |
 | `Sourcerer_files/docs/CHANGELOG.md` | one line per change, one section per day | **the workflow — never by hand** |
 | commit bodies | the reasoning behind each change | every commit |
 
 **Keep them honest in the same commit as the change.** A trap that cost time
-goes under *Traps* below; a new folder goes into the folder map; a decision goes
+goes under *Traps* below; a new folder goes into *Layout* below; a decision goes
 into the trap it belongs to (there is no roadmap file any more -- the user, 2026-11-30:
 its *Done* was the changelog and its *Decisions* are the traps), a plan into the README's
 *Planned* list. If it is only in a chat, it is lost.
@@ -191,8 +190,26 @@ Traps:
 
 ## Layout
 
-`Sourcerer_files/docs/FOLDER_MAP.md` describes it in full. Read it before
-moving anything.
+```
+Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
+├─ start-windows.bat · start-linux.sh · start-macos.command    find a Python 3.10+, hand over to launch.py
+├─ README.md
+└─ Sourcerer_files/         everything Sourcerer owns
+   ├─ launch.py, app.py     the environment, then the entry point (sourcerer.desktop.main)
+   ├─ VERSION               the one place the version is defined; requirements.txt: one list for all three systems
+   ├─ sourcerer/            the Python package (its layers: __init__.py); sources/ is one module per site
+   ├─ static/               the page: index.html, app.css, app.js, the brand's logos and icons
+   ├─ docs/                 CHANGELOG.md (the workflow writes it), brand/ (README banners, social preview, guide)
+   ├─ venv/                 NOT shipped: launch.py builds one environment per system (windows/ linux/ macos/, pip-cache/)
+   └─ Userdata/             NOT shipped, made at the first start: sourcerer.db, running.json (pid and port), Accounts/ (a file per
+                            login, readable by the user only), Logs/ (sourcerer, console, update, setup), gallery-dl/ (its cache),
+                            Avatars/, _update/ (a swap's new/ and old/), rebuild-venv (left by Repair), Library/ (the default downloads)
+```
+
+Only in the repository, never in the archive (`export-ignore`): `.claude/` (these notes, `design/`: the mockups the window follows),
+`.github/` (the workflows; `checks.py`, `release.py`, `window_test.py`, `measure_speed.py`; `exe/`: `build.py`, `smoke.py`, `Sourcerer.iss`
+and the icons the builds use), `.gitattributes`, `.gitignore`. The launchers stay thin -- finding Python differs per system, everything after
+that lives in `launch.py`, once. A file added, moved or dropped changes this section in the same commit.
 
 The root stays short on purpose, so that starting Sourcerer means picking one
 of three obvious files: README.md, the three launchers (`start-windows.bat`,
