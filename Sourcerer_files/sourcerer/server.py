@@ -718,12 +718,13 @@ def avatar(artist_id):
 
 
 _icons = collections.OrderedDict()       # host -> the site's icon as PNG: memory only, as the profile pictures are
-_icon_failed = {}                        # host -> when the site gave none: not asked again for an hour
+_icon_failed = {}                        # host -> until when the site's lookup is not repeated: an hour when it answered with no icon, ICON_FLAKY when it failed (down, busy)
 _icon_hosts = [0.0, {}]                  # host -> the places its sources sit at (a forum may sit in a folder), looked up at most once a minute
 _icon_locks = {}                         # host -> one lock: fifty tiles of one forum ask for its icon at once, and the site is asked once
 _icon_standin = {}                       # host -> when the host's root stood in for a forum's own icon (the root may be another site): looked for again after ICON_STANDIN
 ICONS_KEPT = 300
 ICON_STANDIN = 600
+ICON_MISS, ICON_FLAKY = 3600, 300
 _LINK_TAG = re.compile(r"<link\b[^>]*>", re.I)
 
 
@@ -754,18 +755,25 @@ def _icon_links(page, base):
     return [url for _kind, _size, url in sorted(found, key=lambda f: f[:2])]
 
 
+def _flaky(e):
+    """A failure that may pass -- the site is down or busy (5xx, 429, no answer) -- as against an answer that says there is no icon (404, 403, no picture)."""
+    code = getattr(getattr(e, "response", None), "status_code", None)
+    return code == 429 or (isinstance(code, int) and code >= 500) or isinstance(e, (net.requests.Timeout, net.requests.ConnectionError))
+
+
 def _site_icon_from(host, bases=()):
     """The icon of a site, as PNG bytes: at each place a source of it sits at -- a forum may sit in a folder, and then its own front page names its icon, where the host's
     root is another site or a bot check -- its /favicon.ico, else the icons that front page names, best first; the host's own root comes last. Only public https addresses.
-    Returns (icon, stand_in): stand_in is True when the host's root gave it although the host has places of its own -- the root may be another site, so the caller looks again later.
-    (None, False) when there is none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon). A resting site raises SlowDown."""
+    Returns (icon, stand_in, flaky): stand_in is True when the host's root gave it although the host has places of its own -- the root may be another site, so the caller looks again later;
+    flaky is True when there is none and a place failed (the site is down or busy) instead of answering, so the caller looks again soon.
+    (None, False, flaky) when there is none (said once, at the end: a missing favicon.ico is the usual case where the page names its icon). A resting site raises SlowDown."""
     root = "https://" + host
     places = list(bases) + ([root] if root not in bases else [])
     fallback = root not in bases
-    why, asked = "", set()
+    why, asked, flaky = "", set(), False
 
     def get(url):
-        nonlocal why
+        nonlocal why, flaky
         if url in asked or not net.public_https(url):
             return None
         asked.add(url)
@@ -775,27 +783,27 @@ def _site_icon_from(host, bases=()):
         except net.SlowDown:
             raise
         except Exception as e:
-            why = net.reason(e)
+            why, flaky = net.reason(e), flaky or _flaky(e)
             return None
     for base in places:
         stand_in = fallback and base == root
         icon = get(base + "/favicon.ico")
         if icon:
-            return icon, stand_in
+            return icon, stand_in, False
         try:                           # the page names its icon (a PNG, a sized one) when favicon.ico is not there
             page = net.fetch_bytes(base + "/", limit=300 << 10).decode("utf-8", "replace")
             urls = _icon_links(page, base)
         except net.SlowDown:
             raise
         except Exception as e:         # a page that cannot be read is no reason to end the lookup (the old code's blanket except)
-            why = net.reason(e)
+            why, flaky = net.reason(e), flaky or _flaky(e)
             continue
         for url in urls:
             icon = get(url)
             if icon:
-                return icon, stand_in
+                return icon, stand_in, False
     log.info("no icon for %s (%s): its mark stands in", host, why or "none named")
-    return None, False
+    return None, False, flaky
 
 
 def _icon_places():
@@ -836,14 +844,14 @@ def site_icon(host):
             if data is not None:
                 _icons.move_to_end(host)
         if data is None:
-            if time.monotonic() - _icon_failed.get(host, -1e9) < 3600:
+            if time.monotonic() < _icon_failed.get(host, 0):
                 abort(404)
             try:
-                data, stand_in = _site_icon_from(host, _icon_hosts[1].get(host, ()))
+                data, stand_in, flaky = _site_icon_from(host, _icon_hosts[1].get(host, ()))
             except net.SlowDown:
                 abort(503)                      # (the site rests: no line, and not "failed" for an hour; the page asks again after ICON_RETRY)
             if data is None:
-                _icon_failed[host] = time.monotonic()
+                _icon_failed[host] = time.monotonic() + (ICON_FLAKY if flaky else ICON_MISS)     # a site that was down for a moment gets its icon when it is back, not an hour later
                 abort(404)
             with _avatar_lock:
                 _icons[host] = data

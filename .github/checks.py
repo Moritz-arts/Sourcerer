@@ -3757,6 +3757,27 @@ def site_icon_checks():
         files.clear()
         files["https://social.example/favicon.ico"] = png
         check(client.get("/api/site-icon/social.example").status_code == 200 and "social.example" not in server._icon_standin, "a server's own root is its icon, no stand-in")
+
+        # a site that answered "no icon" is not asked again for an hour; one that failed (502: down or busy) for minutes only, so its icon comes when it is back
+        server._icons.clear()
+        server._icon_failed.clear()
+        files.clear()
+        asked.clear()
+        check(client.get("/api/site-icon/social.example").status_code == 404 and server._icon_failed["social.example"] - time.monotonic() > server.ICON_FLAKY,
+              "a server that answered with no icon is remembered for an hour")
+
+        def down(url, limit=0, allow_video=True, **kw):
+            asked.append(url)
+            import requests
+            raise requests.HTTPError("502", response=types.SimpleNamespace(status_code=502, url=url, headers={}))
+        net.fetch_picture, net.fetch_bytes = down, lambda url, limit=0, headers=None: down(url)
+        server._icon_failed.clear()
+        check(client.get("/api/site-icon/social.example").status_code == 404 and 0 < server._icon_failed["social.example"] - time.monotonic() <= server.ICON_FLAKY,
+              "a server that answers 502 is forgotten after minutes: its icon comes when it is back, not an hour later")
+        net.fetch_picture, net.fetch_bytes = fetch_picture, fetch_bytes
+        server._icon_failed["social.example"] = time.monotonic() - 1                          # (the minutes are over)
+        files["https://social.example/favicon.ico"] = png
+        check(client.get("/api/site-icon/social.example").status_code == 200, "... and the next look finds it")
     finally:
         net.fetch_picture, net.fetch_bytes, net.public_https = real[:3]
         server._icon_hosts[1], server._icon_hosts[0], server._site_icon_from = real[3], real[4], real[5]
