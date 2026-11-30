@@ -371,6 +371,10 @@ def main():
                 check(upd.get("manual") is (not installed) and info["updatable"] is installed,
                       "update check reaches GitHub (TLS); %s" % ("updates itself" if installed else "updated by hand"),
                       str(upd.get("version")))
+                if installed and info["updatable"] is not installed and sys.platform == "win32":      # (what the program saw: the installer's entry and the folder it runs from)
+                    shown = subprocess.run(["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F6B7A-5D0E-4B27-9C54-0D9A4A6E51B3}_is1"],
+                                           capture_output=True, text=True).stdout
+                    print("uninstall entry:", shown.replace("\r", "")[:1500], "program folder:", exe.parent)
             except urllib.error.HTTPError as e:
                 # GitHub's API rations an address, and a runner's is shared: "refused access (403)" is the
                 # site talking, so TLS works. "cannot connect" is what a missing certificate looks like.
