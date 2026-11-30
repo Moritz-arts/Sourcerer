@@ -2840,6 +2840,7 @@ function paintUsage() {
     var kinds = (u.kinds || []).slice(0, 3).map(function (k) { return k[0] + " " + k[1]; }).join(", ");
     var tip = open ? "Requests Sourcerer made with this login today. The daily limits are off (Settings > Speed & safety > Daily limits): nothing stops at a number."
       : "Requests Sourcerer made with this login today, against the daily limit you set (Settings > Speed & safety > Daily limits). At the limit the site rests until tomorrow.";
+    tip += "\nCounted: what the account itself asks the site (on X a profile and the pages of posts -- about three for an artist you open). Pictures and files come from the site's picture servers without the login and are not counted.";
     tip += kinds ? "\nMost: " + kinds : "";
     var fill = el.firstChild.firstChild, line = el.lastChild, cls = "acc-usage" + (tone ? " " + tone : "") + (open ? " open" : "");
     var width = u.used ? Math.max(2, Math.min(100, share * 100)).toFixed(1) + "%" : "0%";      // a sliver shows that something was asked

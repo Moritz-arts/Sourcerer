@@ -4196,8 +4196,48 @@ def installed_checks():
         check(updater.installed() is False, "a copy run from source is never an installed copy")
 
 
+def login_ua_checks():
+    """A Cloudflare pass (cf_clearance) is bound to the User-Agent it was given to, so a forum's and Patreon's go back with the login window's; Patreon's refusal log
+    names the cookies that went out (names, never values) and whose User-Agent it was -- the way to see what Cloudflare was sent."""
+    import logging
+    import requests
+    from sourcerer import accounts, config, net
+
+    def jar(*names):
+        return [{"name": n, "value": "SECRETVALUE", "domain": ".patreon.com", "path": "/", "expires": 0} for n in names]
+    url = "https://www.patreon.com/api/campaigns"
+    try:
+        accounts.save("patreon", jar("session_id", "cf_clearance"), "test", ua="Mozilla/5.0 (Window)")
+        check(accounts.headers_for(url).get("User-Agent") == "Mozilla/5.0 (Window)", "Patreon with a Cloudflare pass sends the login window's User-Agent")
+        accounts.save("patreon", jar("session_id"), "test", ua="Mozilla/5.0 (Window)")
+        check("User-Agent" not in accounts.headers_for(url), "... and without one Sourcerer's own")
+    finally:
+        accounts._path("patreon").unlink(missing_ok=True)
+    seen = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            seen.append(record.getMessage())
+    handler, logger = Grab(), logging.getLogger(net.__name__)
+    logger.addHandler(handler)
+    try:
+        for agent, want in ((config.USER_AGENT, "Sourcerer's own"), ("Mozilla/5.0 (Window)", "the login window's")):
+            resp = requests.Response()
+            resp.status_code = 403
+            resp.headers["Content-Type"] = "application/json"
+            resp._content = b'{"errors": [{"code_name": "Forbidden"}]}'
+            resp.request = requests.Request("GET", url, headers={"Cookie": "session_id=SECRETVALUE; cf_clearance=SECRETVALUE", "User-Agent": agent}).prepare()
+            net._refusals_said.clear()
+            net._say_refusal(url, resp)
+            line = seen[-1] if seen else ""
+            check("cookies sent: cf_clearance, session_id" in line and "User-Agent: " + want in line and "SECRETVALUE" not in line,
+                  "a refusal says which cookies went out and whose User-Agent (%s), never a value" % want, line)
+    finally:
+        logger.removeHandler(handler)
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

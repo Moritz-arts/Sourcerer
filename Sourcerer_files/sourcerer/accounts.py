@@ -339,16 +339,16 @@ def account_for(url):
 
 def headers_for(url):
     """What a request to url carries for a cookie login: its cookies, and for
-    a forum whose Cloudflare pass is bound to the login window, that window's
-    User-Agent. The big sites' APIs get Sourcerer's own."""
+    a forum (or Patreon) whose Cloudflare pass is bound to the login window, that window's
+    User-Agent. The other big sites' APIs get Sourcerer's own."""
     key = account_for(url)
     if not key:
         return {}
     data = load(key) or {}
     cookies = {c["name"]: c["value"] for c in data.get("cookies") or [] if _fresh(c)}
     out = {"Cookie": "; ".join("%s=%s" % kv for kv in cookies.items())} if cookies else {}
-    if key.startswith("xenforo:") and data.get("ua") and "cf_clearance" in cookies:
-        out["User-Agent"] = data["ua"]
+    if (key.startswith("xenforo:") or key == "patreon") and data.get("ua") and "cf_clearance" in cookies:
+        out["User-Agent"] = data["ua"]          # (a Cloudflare pass is bound to the User-Agent it was given to: the same one goes back with it -- no other identity is made up)
     return out
 
 

@@ -796,7 +796,11 @@ def _say_refusal(url, resp):
         if now - _refusals_said.get(key, 0) < 600:
             return
         _refusals_said[key] = now
-    log.warning("%s answered %d on %s: %s", urllib.parse.urlparse(url).hostname, resp.status_code, key[1], _describe(resp))
+    sent = (getattr(resp, "request", None) is not None and resp.request.headers.get("Cookie")) or ""
+    names = sorted({c.split("=", 1)[0].strip() for c in sent.split(";") if c.strip()})          # (names only, never a value)
+    agent = "Sourcerer's own" if not getattr(resp, "request", None) or resp.request.headers.get("User-Agent") == config.USER_AGENT else "the login window's"
+    log.warning("%s answered %d on %s: %s; cookies sent: %s; User-Agent: %s", urllib.parse.urlparse(url).hostname, resp.status_code, key[1], _describe(resp),
+                ", ".join(names) or "none", agent)
 
 
 _refused = {}               # site -> [pages, lists and API calls refused in a row, since, the files refused in a row]
