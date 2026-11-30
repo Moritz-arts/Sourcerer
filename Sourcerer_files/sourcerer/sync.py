@@ -771,8 +771,9 @@ def merge(into_id, other_id, auto=False):
                                 (other_id, other_id, other_id)).fetchall():
             if x != into_id:
                 con.execute("INSERT OR IGNORE INTO apart (a, b) VALUES (?, ?)", (min(x, into_id), max(x, into_id)))
+        gone = avatars.path(other_id)                       # (its file is found by the name: before the row goes)
         con.execute("DELETE FROM artists WHERE id = ?", (other_id,))
-    avatars.path(other_id).unlink(missing_ok=True)          # (the card that goes takes its kept profile picture with it)
+    gone.unlink(missing_ok=True)                            # (the card that goes takes its kept profile picture with it)
     if not auto:
         event("info", "%s is part of %s now" % (b["name"], a["name"]))
     return moved

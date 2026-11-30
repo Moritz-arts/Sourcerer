@@ -185,7 +185,7 @@ def wipe():
         _tokens.clear()
         _fails[0], _until[0] = 0, 0.0
     done.append("cards and settings")
-    for path in (config.AVATARS, config.PREVIEWS, config.USERDATA / "gallery-dl"):
+    for path in (config.ARTISTS, config.AVATARS, config.PREVIEWS, config.USERDATA / "gallery-dl"):
         _clear_dir(path)
     _clear_logs()
     done.append("pictures, caches and logs")

@@ -2619,7 +2619,7 @@ def avatar_checks():
     base = serve(Srv)
     server._avatar_hosts["127.0.0.1"] = True                         # (a made-up site on this machine: the public-address check would refuse it)
     with db.connect() as con:
-        con.execute("INSERT INTO artists (name, avatar_url) VALUES ('Artist A', ?)", (base + "/a.png",))
+        con.execute("INSERT INTO artists (name, avatar_url) VALUES ('Pictured A', ?)", (base + "/a.png",))
         aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
     client = server.app.test_client()
     first = client.get("/api/avatar/%d" % aid)
@@ -2644,8 +2644,34 @@ def avatar_checks():
     check(len(hits) == 3 and new.data != old.data and (time.time() - avatars.path(aid).stat().st_mtime) < 60,
           "... and replaced in the background: the next view shows the new one", (len(hits), new.data == old.data))
     check(avatars.read(aid, base + "/b.png", base + "/other.png") is None, "a file made from another address is no hit")
+    # v0.90: the file is named for the artist, not numbered; a renamed card keeps its picture (no new request); two cards of one name never share a file
+    check(avatars.path(aid).name == "Pictured A.jpg" and avatars.path(aid).parent.name == "Artists", "the file is named for the artist, in Userdata/Artists", avatars.path(aid))
+    before = len(hits)
+    with db.connect() as con:
+        con.execute("UPDATE artists SET name = 'Pictured B' WHERE id = ?", (aid,))
+    moved = client.get("/api/avatar/%d" % aid)
+    check(moved.status_code == 200 and avatars.path(aid).name == "Pictured B.jpg" and avatars.path(aid).exists() and not (avatars.path(aid).parent / "Pictured A.jpg").exists()
+          and len(hits) == before, "a renamed card's picture moves to its new name without asking the site again", (moved.status_code, len(hits) - before))
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (name) VALUES ('pictured b')")
+        twin = con.execute("SELECT max(id) FROM artists").fetchone()[0]
+    check(avatars.path(aid).name == "Pictured B (%d).jpg" % aid and avatars.path(twin).name == "pictured b (%d).jpg" % twin,
+          "two cards that share a name (case aside) get their id behind it: no file is shared", (avatars.path(aid).name, avatars.path(twin).name))
+    again2 = client.get("/api/avatar/%d" % aid)
+    check(again2.status_code == 200 and again2.data == moved.data and len(hits) == before and avatars.path(aid).exists(), "... and the picture follows its card", len(hits) - before)
+    check(client.delete("/api/artists/%d" % twin).status_code == 200 and avatars.path(aid).name == "Pictured B.jpg", "the name is free again when the other card goes")
+    again3 = client.get("/api/avatar/%d" % aid)
+    check(again3.data == moved.data and len(hits) == before and avatars.path(aid).exists(), "... the picture comes back to the plain name", len(hits) - before)
+    config_dir = avatars.config.ARTISTS
+    old_dir = avatars.config.USERDATA / "Avatars"                    # v0.89 and older: Avatars/<artist id>.jpg
+    old_dir.mkdir(parents=True, exist_ok=True)
+    kept = avatars.path(aid).read_bytes()
+    avatars.path(aid).unlink()
+    (old_dir / ("%d.jpg" % aid)).write_bytes(kept)
+    (old_dir / "98765.jpg").write_bytes(b"x")
+    avatars.prune()
+    check(avatars.path(aid).read_bytes() == kept and not old_dir.exists(), "the start moves the old numbered pictures to their artists' names and removes the old folder")
     check(client.delete("/api/artists/%d" % aid).status_code == 200 and not avatars.path(aid).exists(), "the picture goes with the card")
-    config_dir = avatars.config.AVATARS
     (config_dir / "98765.jpg").write_bytes(b"x")
     (config_dir / "5.tmp").write_bytes(b"x")
     avatars.prune()
@@ -4130,8 +4156,48 @@ def numbering_checks():
         shutil.rmtree(root, ignore_errors=True)
 
 
+def installed_checks():
+    """v0.90: the uninstaller sits in %LOCALAPPDATA%\\Sourcerer\\Uninstall, no longer beside the program, so an installed copy is told by the installer's own uninstall
+    entry (the folder it installed to); an install of v0.89 or older is still told by the uninstaller beside the program."""
+    import os
+    from unittest import mock
+    from sourcerer import config, updater
+    where = {}
+    reg = types.ModuleType("winreg")
+    reg.HKEY_CURRENT_USER = 1
+
+    class Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def open_key(root, path):
+        if path != updater.INNO_KEY or "App Path" not in where:
+            raise FileNotFoundError(path)
+        return Key()
+    reg.OpenKey = open_key
+    reg.QueryValueEx = lambda key, name: (where[name.split(": ")[-1]], 1)
+    folder = WORK / "installed"
+    folder.mkdir(parents=True, exist_ok=True)
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(config, "INSTALL", folder), mock.patch.object(sys, "platform", "win32"), \
+            mock.patch.dict(sys.modules, {"winreg": reg}):
+        check(updater.installed() is False, "no uninstall entry and no uninstaller: not an installed copy")
+        where["App Path"] = str(folder) + os.sep
+        check(updater.installed() is True, "the installer's uninstall entry names this folder: an installed copy")
+        where["App Path"] = str(folder.parent / "elsewhere")
+        check(updater.installed() is False, "an entry for another folder is no proof (an unpacked copy beside a real install)")
+        where.clear()
+        (folder / "unins000.exe").write_bytes(b"x")
+        check(updater.installed() is True, "an install of v0.89 or older is still told by the uninstaller beside the program")
+        (folder / "unins000.exe").unlink()
+    with mock.patch.object(config, "FROZEN", False):
+        check(updater.installed() is False, "a copy run from source is never an installed copy")
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

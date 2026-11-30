@@ -32,6 +32,10 @@ OutputDir={#OutputDir}
 OutputBaseFilename=Sourcerer-Windows
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\Sourcerer.exe
+; The uninstaller (unins000.exe and .dat, ~4.5 MB) is kept out of the install folder: the folder holds Sourcerer.exe and the user's Userdata and nothing else
+; (the user, 2026-11-30). Windows' own "Apps" list still finds it through the uninstall entry Setup writes, and the program finds its install there too
+; (updater.installed). Up to v0.89 it sat in {app}; [InstallDelete] below removes those.
+UninstallFilesDir={localappdata}\Sourcerer\Uninstall
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -48,6 +52,15 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+; The uninstaller of v0.89 and older sat beside the program. Exactly these two names -- never a wildcard: the folder is the user's, Userdata is in it.
+Type: files; Name: "{app}\unins000.exe"
+Type: files; Name: "{app}\unins000.dat"
+
+[UninstallDelete]
+Type: dirifempty; Name: "{localappdata}\Sourcerer\Uninstall"
+Type: dirifempty; Name: "{localappdata}\Sourcerer"
 
 [Icons]
 Name: "{autoprograms}\Sourcerer"; Filename: "{app}\Sourcerer.exe"
