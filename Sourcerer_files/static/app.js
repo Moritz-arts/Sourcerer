@@ -3598,21 +3598,14 @@ function avCard(a) {
     '</div><div class="av-sites">' + avSites(a) + '</div><div class="av-meta">' + avMeta(a) + "</div></div></div>" +
     '<div class="av-pics">' + new Array(AV_PICS + 1).join('<span class="av-pic"></span>') + "</div></article>";
 }
-// The size of the entries (their own slider, apart from the gallery's): the whole card is scaled (CSS zoom) and made as wide as that share of the list, so smaller
-// entries stand side by side and more artists and pictures are in sight -- the size only, the eight pictures stay a row. 100 = the list's width, as it was.
+// The height of the entries (their own slider, apart from the gallery's): the width is always the list's. The slider (30-100) is the pictures' share of their height
+// (--av-s: CSS gives each picture the aspect-ratio 1 / s, so 100 is the square it always was and smaller ones are wider than high) and the avatar, name and marks follow it
+// down to about half (--av-t, a zoom of the left part), so a smaller entry is a shorter one and more artists are in sight.
 var AV_SIZE = "sourcerer.artists.size", AV_DEFAULT = 100;
 function avFit() {
-  var list = $("av-list"), cs = getComputedStyle(list), s = +$("av-size").value / 100;
-  var w = list.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), gap = 10, track = w * s;
-  if (w > 0) {
-    // A size that nearly fits one column more (a half: two cards and the gap are a few pixels too wide) is nudged so that they do fit.
-    var more = Math.floor((w + gap) / (track + gap)) + 1, fit = (w - (more - 1) * gap) / more;
-    if (fit >= track * 0.96) track = fit;
-    track = Math.floor(track);
-    list.style.setProperty("--av-w", track + "px");
-    s = track / w;
-  }
+  var s = +$("av-size").value / 100, list = $("av-list");
   list.style.setProperty("--av-s", s);
+  list.style.setProperty("--av-t", (0.55 + 0.45 * Math.max(0, (s - 0.3) / 0.7)).toFixed(3));
 }
 function avSize(pct) {
   var r = $("av-size");
@@ -3627,7 +3620,6 @@ $("av-list").addEventListener("wheel", function (e) {
   e.preventDefault();
   avSize(+$("av-size").value + (e.deltaY < 0 ? 5 : -5));
 }, { passive: false });
-if (window.ResizeObserver) new ResizeObserver(avFit).observe($("av-list"));            // the width the entries are made from: the window, and the view when it is shown
 avFit();
 
 function renderArtists() {
