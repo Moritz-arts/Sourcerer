@@ -724,6 +724,10 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .av-pic { display: block; aspect-ratio: 1; border-radius: 8px; background: var(--border); overflow: hidden; }
 .av-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .av-pic.none { display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center; font-size: 11px; color: var(--text-muted); background: transparent; border: .5px dashed var(--border-strong); }
+.av-group { grid-column: 1 / -1; padding: 8px 2px 0; font-size: 13px; }
+.av-list > .av-group:first-child { padding-top: 0; }
+.br-note { padding: 18px 10px; text-align: center; color: var(--text-muted); font-size: 13px; }
+.br-note span { display: block; margin-top: 4px; font-size: 12px; }
 .av-empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; color: var(--text-muted); }
 @media (max-width: 1180px) { .av-pics { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .av-card { grid-template-columns: 1fr; } }

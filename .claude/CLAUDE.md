@@ -1181,7 +1181,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   accents and width are taken off, groups `0-9`, `A`-`Z`, `Other` for another script or nothing but symbols; **the order follows the group**: rank, then the name without its leading symbols, then the whole name --
   the same tie-break in every order). **Latest activity groups by the time of `activityKey` with the gallery's own labels** (`dayLabel`: Today, Yesterday, 2 days ago, 3+ days ago, 1-3 weeks, months, years; "No activity yet" last);
   `keyTime` turns the key into a number (the stores write "YYYY-MM-DD HH:MM:SS" in UTC, a site's post date is ISO, a bare date is that day here) and the order compares numbers -- strings of mixed forms
-  would put two groups of one label apart, and a head is written wherever the key changes.
+  would put two groups of one label apart, and a head is written wherever the key changes. **The Artists view has the same four orders, groups and folds** (v0.90, the user: "the same filters in the Artists view, with the same
+  settings"): `brArrange(found)` is the one place that orders and groups (Browse's list and `renderArtists` both call it), `brGroupHead` writes a head, `brFold` folds (`S.brFolded` is shared, so a letter folded in
+  one is folded in the other), and `brSortTo` is the one choice -- the two selects (`#br-sort`, `#av-sort`) always say the same (`sourcerer.artists.sort` is gone; the Artists view's own order, once *Latest activity*, is not read any more).
+  Source order puts an artist in every site's group, so the Artists view can hold several cards of one artist: update them with `querySelectorAll`, never `querySelector`. **Favorites with no favorite set shows nothing**
+  but "No favorites set yet" (`arr.none`; the user: an empty list, not everybody); with some set it is still Favorites first, then Others.
   **Latest activity** is `activityKey`: the newest post a look saw (`sources.latest`, set by
   `snapshots.save` from the posts' dates), else the last download or look; a card with nothing known goes
   last -- its `created` is the day it was imported, and as a sort key it put every imported follow first.
