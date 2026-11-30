@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.89 — 2026-11-30
+## v0.90 — 2026-11-30
 
 - Forums: a forum's icon is looked for on its own front page, in its folder, and every icon the page names is tried
 - The changelog is one section per day, with the versions that day made
@@ -12,6 +12,15 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - The release scripts are one file, and the check for names defined twice is part of checks.py
 - The folder map is gone: the layout is a short section of the notes
 - Forum icons: a broken link in a page is skipped, an icon is asked for again after a rest, and a root icon that stood in is replaced later
+- The changelog names each day by its newest version only, not by a range
+- A forum that was down for a moment gets its icon when it is back, not an hour later
+- The activity bar no longer shows the auto-refresh pill, and a switched-off site says how to switch it on
+- Artists: a size slider at the top right scales the entries, so more artists and pictures fit on the screen
+- Full layout: rows always fill the width and stay in line, the last row is balanced
+- Artist list: Alphabetic groups by letter and Latest activity by time, both fold like Source
+- Artists view has the same orders and foldable groups as the artist list; Favorites with none set says so
+- Profile pictures live in Userdata/Artists named for the artist; the uninstaller leaves the install folder
+- An installed copy is recognised by its install folder's identity, not its spelling
 
 ## v0.88 — 2026-11-29
 
