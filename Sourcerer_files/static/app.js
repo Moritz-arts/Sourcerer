@@ -3310,6 +3310,8 @@ $("dlg-accounts").addEventListener("close", function () {
   $("acc-grid").innerHTML = "";      // what was typed belongs to this visit: not put back into the next one
   if (S.accWaiting) loadAccounts(); else clearTimeout(accTimer);
   afterAccounts().then(function () {
+    // The open gallery shows a site's error (a chip with "refused access") from before the login was made again: it is opened afresh, from its snapshots.
+    if (S.view === "gallery" && G && G.id && G.sources && G.sources.some(function (s) { return s.error; })) browseOpen(S.brArtist, true);
     // Back from a login: the links that wanted one say what they get now.
     if ($("dlg-card").open && F) F.rows.forEach(function (r) { if (r.status === "login" || r.account) check(r, true); });
   });

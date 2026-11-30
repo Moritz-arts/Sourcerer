@@ -1517,7 +1517,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the card was edited or deleted, it is dropped and opens again from its snapshots. **A `more`
   or download that answers after its gallery was left must still be stored in it** (the server
   never hands the items out twice) -- only the drawing is skipped (`g !== G`). The picture
-  cache is per gallery id, which is why reopening a gallery refetched every proxied thumbnail.
+  cache is per gallery id, which is why reopening a gallery refetched every proxied thumbnail. **A login made, renewed or removed closes the galleries that read a source of its site** (v0.91, `gallery.close_for_login`,
+  called by `server._login_changed`; the user: Patreon logged in again, the artist opened, and the chip still said "refused access (403)" -- a gallery kept aside holds the old login's error for its fifteen minutes): the page opens it again from
+  the snapshots at the next look (the 410 of `galPoll`), and the *open* gallery -- nobody polls it -- is opened afresh when Manage Accounts closes while one of its chips shows an error. `checks.py` (`login_gallery_checks`).
 - **A gallery-dl listing of a source past the window is parked** (`_Source.fill`: `SERIAL` kinds in All artists once `enough()`):
   a suspended process stays alive (about 40 MB, still asking the site), a few hundred follows left that many. *Load older posts* reopens
   it and passes over `skip` pages. The pool's queue is a priority queue: an artist's own gallery goes before All artists' sources.

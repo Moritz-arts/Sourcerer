@@ -4236,8 +4236,31 @@ def login_ua_checks():
         logger.removeHandler(handler)
 
 
+def login_gallery_checks():
+    """A login made again closes the galleries that read a source of its site: their chips and kept pages are the old login's (the user, 2026-11-30: Patreon logged in
+    again, the artist opened, and its chip still said \"refused access (403)\")."""
+    from sourcerer import gallery, sources
+    closed = []
+
+    def fake(gid, *urls):
+        return types.SimpleNamespace(id=gid, sources=[types.SimpleNamespace(row={"url": u}) for u in urls], close=lambda: closed.append(gid))
+    mine, other = fake("lg-patreon", "https://www.patreon.com/artist_a", "https://bsky.app/profile/artist-a.test"), fake("lg-bsky", "https://bsky.app/profile/artist-b.test")
+    with gallery._lock:
+        gallery._galleries[mine.id] = mine
+        gallery._galleries[other.id] = other
+    try:
+        key = sources.account_key("https://www.patreon.com/artist_a")
+        n = gallery.close_for_login(key)
+        check(key == "patreon" and n == 1 and closed == ["lg-patreon"] and "lg-patreon" not in gallery._galleries and "lg-bsky" in gallery._galleries,
+              "a login made again closes the galleries that read its site and leaves the others", (key, n, closed))
+    finally:
+        with gallery._lock:
+            gallery._galleries.pop("lg-patreon", None)
+            gallery._galleries.pop("lg-bsky", None)
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
