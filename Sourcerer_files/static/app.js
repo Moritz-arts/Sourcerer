@@ -947,9 +947,10 @@ document.addEventListener("keydown", function (e) {
     if (!dialog && t === $("av-search")) { t.value = ""; t.blur(); renderArtists(); }
     return;                                   // an open dialog closes itself
   }
-  if (!dialog && ctrl && (k === "+" || k === "=")) { e.preventDefault(); return galSize(+$("gal-size").value + 20); }
-  if (!dialog && ctrl && k === "-") { e.preventDefault(); return galSize(+$("gal-size").value - 20); }
-  if (!dialog && ctrl && k === "0") { e.preventDefault(); return galSize(DEFAULT_GAL); }
+  // Ctrl +/-/0 size what the view shows: the gallery's pictures, or the Artists view's entries (a slider of its own).
+  if (!dialog && ctrl && (k === "+" || k === "=")) { e.preventDefault(); return S.view === "artists" ? avSize(+$("av-size").value + 10) : galSize(+$("gal-size").value + 20); }
+  if (!dialog && ctrl && k === "-") { e.preventDefault(); return S.view === "artists" ? avSize(+$("av-size").value - 10) : galSize(+$("gal-size").value - 20); }
+  if (!dialog && ctrl && k === "0") { e.preventDefault(); return S.view === "artists" ? avSize(AV_DEFAULT) : galSize(DEFAULT_GAL); }
   if (dialog) return;
   if (ctrl && low === "a" && !typing && G && S.view === "gallery" && $("gal-view").classList.contains("hidden")) { e.preventDefault(); return selAll(); }
   if ((ctrl && low === "n") || (!ctrl && !e.altKey && !typing && low === "n")) { e.preventDefault(); return openCard(null); }
@@ -3534,6 +3535,38 @@ function avCard(a) {
     '</div><div class="av-sites">' + avSites(a) + '</div><div class="av-meta">' + avMeta(a) + "</div></div></div>" +
     '<div class="av-pics">' + new Array(AV_PICS + 1).join('<span class="av-pic"></span>') + "</div></article>";
 }
+// The size of the entries (their own slider, apart from the gallery's): the whole card is scaled (CSS zoom) and made as wide as that share of the list, so smaller
+// entries stand side by side and more artists and pictures are in sight -- the size only, the eight pictures stay a row. 100 = the list's width, as it was.
+var AV_SIZE = "sourcerer.artists.size", AV_DEFAULT = 100;
+function avFit() {
+  var list = $("av-list"), cs = getComputedStyle(list), s = +$("av-size").value / 100;
+  var w = list.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), gap = 10, track = w * s;
+  if (w > 0) {
+    // A size that nearly fits one column more (a half: two cards and the gap are a few pixels too wide) is nudged so that they do fit.
+    var more = Math.floor((w + gap) / (track + gap)) + 1, fit = (w - (more - 1) * gap) / more;
+    if (fit >= track * 0.96) track = fit;
+    track = Math.floor(track);
+    list.style.setProperty("--av-w", track + "px");
+    s = track / w;
+  }
+  list.style.setProperty("--av-s", s);
+}
+function avSize(pct) {
+  var r = $("av-size");
+  r.value = Math.max(+r.min, Math.min(+r.max, Math.round(pct / 5) * 5));
+  try { localStorage.setItem(AV_SIZE, r.value); } catch (e) {}
+  avFit();
+}
+try { var avSaved = +localStorage.getItem(AV_SIZE); if (avSaved) $("av-size").value = avSaved; } catch (e) {}
+$("av-size").addEventListener("input", function () { avSize(+this.value); });
+$("av-list").addEventListener("wheel", function (e) {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  e.preventDefault();
+  avSize(+$("av-size").value + (e.deltaY < 0 ? 5 : -5));
+}, { passive: false });
+if (window.ResizeObserver) new ResizeObserver(avFit).observe($("av-list"));            // the width the entries are made from: the window, and the view when it is shown
+avFit();
+
 function renderArtists() {
   if (S.view !== "artists") return;
   var list = avOrder();
