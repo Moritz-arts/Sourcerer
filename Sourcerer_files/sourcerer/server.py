@@ -186,8 +186,8 @@ def _save(con, artist_id, data):
             con.execute("DELETE FROM sources WHERE id = ?", (sid,))
             removed = True
     if removed:                      # the kept profile picture may have been that account's: it goes, the next look takes one from what is left
-        con.execute("UPDATE artists SET avatar_url = NULL, avatar_headers = NULL, avatar_checked = NULL, avatar_for = NULL WHERE id = ?", (artist_id,))
-        avatars.path(artist_id).unlink(missing_ok=True)
+        con.execute("UPDATE artists SET avatar_url = NULL, avatar_headers = NULL, avatar_checked = NULL, avatar_for = NULL, avatar_file = NULL WHERE id = ?", (artist_id,))
+        avatars.drop(artist_id)
     for url in data["urls"]:
         if url not in current:
             con.execute("INSERT INTO sources (artist_id, url, kind, alias) VALUES (?, ?, ?, ?)",
@@ -635,13 +635,13 @@ def delete_artist(artist_id):
     # What Sourcerer knew about them goes to the archive, so a card made again
     # for this artist takes them over instead of downloading them once more.
     sync.cancel(artist_id)
+    avatars.forget(artist_id)                    # (the kept profile picture goes with the card -- first: the card's name is what finds the file)
     with db.connect() as con:
         con.execute("INSERT OR REPLACE INTO archive (remote_key, sha256, path, post_url, posted, "
                     "phash, width, height, size) SELECT remote_key, sha256, path, post_url, posted, "
                     "phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL",
                     (artist_id,))
         con.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
-    avatars.forget(artist_id)                    # (the kept profile picture goes with the card)
     return jsonify(ok=True)
 
 

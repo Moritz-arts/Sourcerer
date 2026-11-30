@@ -111,13 +111,17 @@ def update_over(asset, exe, data):
     (folder / "Userdata" / "mine.txt").write_text("my cards")
     neighbour = exe.parent / "somebody-elses-file.txt"        # an install folder may be anything
     neighbour.write_text("not ours")
-    check((exe.parent / "unins000.exe").is_file(), "the install has its uninstaller (that is what lets it update itself)")
+    check(not list(exe.parent.glob("unins*")), "the install folder holds no uninstaller files (they are kept in %LOCALAPPDATA%\\Sourcerer\\Uninstall)")
+    check((pathlib.Path(os.environ["LOCALAPPDATA"]) / "Sourcerer" / "Uninstall" / "unins000.exe").is_file(), "... the uninstaller is there")
+    (exe.parent / "unins000.exe").write_bytes(b"old")           # v0.89 and older left theirs beside the program: an update removes it
+    (exe.parent / "unins000.dat").write_bytes(b"old")
 
     def run_setup(tag):
         subprocess.check_call([str(asset), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER",
                                "/NOICONS", "/DIR=" + str(exe.parent), "/LOG=" + str(exe.parent.parent / (tag + ".log"))])
 
     run_setup("update-1")
+    check(not list(exe.parent.glob("unins*")), "an update removes the uninstaller an older version left beside the program")
     check(not stale_file.exists() and not stale_dir.exists(), "an update removes what the new version no longer has")
     check((data / "mine.txt").is_file() and (data / "mine.txt").read_text() == "my cards",
           "an update moves an old Userdata beside the executable and keeps it")

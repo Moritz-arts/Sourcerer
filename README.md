@@ -95,6 +95,10 @@ Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies 
 | Linux AppImage | `~/.local/share/Sourcerer` |
 | With Python | `Sourcerer_files/Userdata` |
 
+What is inside the data folder: `sourcerer.db` (cards, sources, what was downloaded, the newest posts of each source as text, settings; `-wal` and `-shm` are its journal), `Accounts/` (logins: cookies and
+tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per artist), `Logs/`, `gallery-dl/` (its login cache) and `Library/` (your downloads, unless you chose another folder).
+Thumbnails and previews of posts are never saved: they are fetched when you look and kept in memory only.
+
 *Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest `main`.
 Windows: **Install** does everything. macOS and the AppImage: replace the app or file — your data stays.
 Copy the data folder to back everything up.

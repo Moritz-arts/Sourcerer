@@ -52,8 +52,9 @@ LOG_FILES = (
 )
 # Sourcerer keeps no pictures of its own. These two folders were made by v0.32 and older (profile pictures, small copies
 # of the newest posts); db.init removes them, and security.wipe still names them.
-AVATARS = USERDATA / "Avatars"
+AVATARS = USERDATA / "Avatars"        # (the profile pictures were here until v0.89: avatars.py moves them)
 PREVIEWS = USERDATA / "Previews"
+ARTISTS = USERDATA / "Artists"          # the kept profile pictures, one file per artist, named for the artist (avatars.py)
 # An update is unpacked here: inside Userdata, which the update carries
 # across, so the install folder never shows a stray staging folder.
 UPDATE_DIR = USERDATA / "_update"

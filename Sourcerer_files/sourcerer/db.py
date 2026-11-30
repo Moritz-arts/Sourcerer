@@ -127,7 +127,8 @@ COLUMNS = {
         "avatar_url": "TEXT",             # where the site has the profile picture: the page shows it through /api/avatar
         "avatar_headers": "TEXT",         # JSON: what that address wants with the request (pixiv: a Referer)
         "avatar_checked": "TEXT",         # when the profile picture's address was last looked for
-        "avatar_for": "TEXT",             # the address the kept file Userdata/Avatars/<id>.jpg was made from (avatars.py); NULL: no file
+        "avatar_for": "TEXT",             # the address the kept file Userdata/Artists/<name>.jpg was made from (avatars.py); NULL: no file
+        "avatar_file": "TEXT",            # the file name it was last saved under: a renamed card finds its picture by it
         "previews_at": "TEXT",            # (v0.32 and older: previews; unused)
         # 1: a sync that finds new posts downloads them too (sync alone only refreshes: it looks at the
         # sources and counts what is new). Cards made before this setting keep downloading: see init().
@@ -408,7 +409,7 @@ def _forget_what_was_kept(con):
                 "avatar_checked = NULL WHERE avatar_url IS NULL")
     con.execute("UPDATE artists SET avatar_checked = datetime('now') WHERE avatar_url IS NOT NULL")
     con.execute("UPDATE artists SET avatar = NULL")
-    shutil.rmtree(config.AVATARS, ignore_errors=True)
+    shutil.rmtree(config.AVATARS, ignore_errors=True)       # (v0.32's folder, not the one avatars.py keeps now)
     con.execute("INSERT INTO settings (key, value) VALUES ('avatars_in_memory', '1')")
 
 

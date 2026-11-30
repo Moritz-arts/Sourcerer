@@ -119,14 +119,29 @@ def _detached(args, flags=0, **kwargs):
 INDEPENDENT = {"PYINSTALLER_RESET_ENVIRONMENT": "1"}
 
 
+INNO_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F6B7A-5D0E-4B27-9C54-0D9A4A6E51B3}_is1"      # (AppId in Sourcerer.iss, + "_is1")
+
+
 def installed():
-    """A copy that Sourcerer-Windows.exe put in place -- its uninstaller sits beside the program.
+    """A copy that Sourcerer-Windows.exe put in place: the installer's own uninstall entry names this folder as where it installed.
 
     Only such a copy updates itself: the installer does the swap (closes Sourcerer, clears the old
     program files, keeps Userdata, starts the new one). A macOS app and an AppImage are replaced
-    by hand -- the app, or the one file, as a whole.
+    by hand -- the app, or the one file, as a whole. Up to v0.89 the uninstaller sat beside the program
+    and that was the test; an install of that age is still told by it until its next update moves it.
     """
-    return config.FROZEN and sys.platform == "win32" and (config.INSTALL / "unins000.exe").is_file()
+    if not (config.FROZEN and sys.platform == "win32"):
+        return False
+    if (config.INSTALL / "unins000.exe").is_file():
+        return True
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, INNO_KEY) as key:
+            where = winreg.QueryValueEx(key, "Inno Setup: App Path")[0]
+    except (OSError, ImportError):
+        return False
+    same = lambda p: os.path.normcase(os.path.normpath(str(p)))
+    return bool(where) and same(where) == same(config.INSTALL)
 
 
 # Run by a hidden cmd, paths only through the environment (a user name may not survive the console's
