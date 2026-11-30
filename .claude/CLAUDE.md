@@ -1175,8 +1175,13 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   card at 50 % is a half-size copy and two stand in a row; a size that nearly fits one more column is nudged to fit. 100 is the list's width, as it was. Ctrl +/-/0 and Ctrl + wheel act on it in this view, on the gallery's pictures in the gallery.
 - **Browse's list** (`renderBrowseList`): the order (*Alphabetic | Latest activity | Favorites | Source*; the logo
   is part of Source's group heads) and the number beside a name (*Sources | Images | Downloads | Downloads (%)*, the
-  second choice) are kept in localStorage; the numbers are never an order (the user's wish: two clean lists). **A group head folds its artists** (Source's sites, Favorites / Others; chevron,
-  `data-grp`, kept in localStorage `sourcerer.browse.folded`; a search shows everything it finds, folded or not).
+  second choice) are kept in localStorage; the numbers are never an order (the user's wish: two clean lists). **A group head folds its artists** (Source's sites, **Alphabetic's letters**, **Latest activity's times**, Favorites / Others; chevron,
+  `data-grp`, kept in localStorage `sourcerer.browse.folded` under `s:` / `n:` / `t:` / `f:` keys; a search shows everything it finds, folded or not).
+  **Alphabetic groups by the first letter or digit** (v0.90, the user: "an a-z sorting that folds, like Source"; `nameLead`: a leading `_` or emoji does not count -- `_name` stands under N --,
+  accents and width are taken off, groups `0-9`, `A`-`Z`, `Other` for another script or nothing but symbols; **the order follows the group**: rank, then the name without its leading symbols, then the whole name --
+  the same tie-break in every order). **Latest activity groups by the time of `activityKey` with the gallery's own labels** (`dayLabel`: Today, Yesterday, 2 days ago, 3+ days ago, 1-3 weeks, months, years; "No activity yet" last);
+  `keyTime` turns the key into a number (the stores write "YYYY-MM-DD HH:MM:SS" in UTC, a site's post date is ISO, a bare date is that day here) and the order compares numbers -- strings of mixed forms
+  would put two groups of one label apart, and a head is written wherever the key changes.
   **Latest activity** is `activityKey`: the newest post a look saw (`sources.latest`, set by
   `snapshots.save` from the posts' dates), else the last download or look; a card with nothing known goes
   last -- its `created` is the day it was imported, and as a sort key it put every imported follow first.

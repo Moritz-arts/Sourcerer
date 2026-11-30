@@ -1127,10 +1127,25 @@ function allText() {
   if (S.brCount === "percent") return tot ? Math.round(100 * done / tot) + "%" : "";
   return S.artists.length || "";
 }
+// What an artist's name is sorted and grouped by: the first letter or digit (a leading "_" or emoji does not count), accents and width taken off.
+// rank 0 digits, 1 A-Z, 2 anything else (another script, nothing but symbols).
+function nameLead(name) {
+  var s = String(name).replace(/^[^\p{L}\p{N}]+/u, ""), c = (Array.from(s)[0] || "").normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase();
+  return /^[A-Z]$/.test(c) ? { rank: 1, label: c, sort: s } : /^\p{N}$/u.test(c) ? { rank: 0, label: "0\u20139", sort: s } : { rank: 2, label: "Other", sort: s };
+}
+// An activity key as a time: the stores write "YYYY-MM-DD HH:MM:SS" (UTC), a site's post date is ISO, a bare date is that day here. 0 is nothing known.
+function keyTime(k) {
+  if (!k) return 0;
+  if (/^\d{4}-\d\d-\d\d$/.test(k)) { var d = postedDate(k); return d ? d.getTime() : 0; }
+  var t = k.replace(" ", "T");
+  if (!/(Z|[+-]\d\d:?\d\d)$/.test(t)) t += "Z";
+  t = Date.parse(t);
+  return isNaN(t) ? 0 : t;
+}
 var BR_COLLATOR = new Intl.Collator();       // one collator: localeCompare builds one per call, and a sort makes tens of thousands of calls
 function renderBrowseList() {
-  var q = $("br-search").value.trim().toLowerCase(), bySite = S.brSort === "source", sites = {};
-  var byStar = S.brSort === "favorites", byTime = S.brSort === "activity", stars = 0, when = {};
+  var q = $("br-search").value.trim().toLowerCase(), bySite = S.brSort === "source", byName = S.brSort === "name";
+  var byStar = S.brSort === "favorites", byTime = S.brSort === "activity", stars = 0, when = {}, lead = {};
   var found = S.artists.filter(function (a) { return !q || nameHit(a, q); });
   // Source order: one entry per site an artist is on, so the artist stands in each group; every other order has one entry per artist.
   var list = [];
@@ -1138,17 +1153,18 @@ function renderBrowseList() {
     if (!bySite) return list.push({ a: a });
     siteSources(a).forEach(function (s) { list.push({ a: a, site: s ? s.site || s.label : "", src: s || {} }); });
   });
-  if (byTime) found.forEach(function (a) { when[a.id] = activityKey(a); });                 // (once per artist, not once per comparison)
+  found.forEach(function (a) { lead[a.id] = nameLead(a.name); });                           // (once per artist, not once per comparison)
+  if (byTime) found.forEach(function (a) { when[a.id] = keyTime(activityKey(a)); });
   list.sort(function (ex, ey) {
     var x = ex.a, y = ey.a;
     if (byStar && !x.favorite !== !y.favorite) return x.favorite ? -1 : 1;
-    if (byTime) { var tx = when[x.id], ty = when[y.id]; if (tx !== ty) return !tx ? 1 : !ty ? -1 : tx < ty ? 1 : -1; }
+    if (byTime) { var tx = when[x.id], ty = when[y.id]; if (tx !== ty) return !tx ? 1 : !ty ? -1 : ty - tx; }
     if (bySite && ex.site !== ey.site) return !ex.site ? 1 : !ey.site ? -1 : BR_COLLATOR.compare(ex.site, ey.site);
-    return BR_COLLATOR.compare(x.name, y.name);
+    var lx = lead[x.id], ly = lead[y.id];                                                   // (a name's letter is its group, so the order follows it)
+    return lx.rank - ly.rank || BR_COLLATOR.compare(lx.sort, ly.sort) || BR_COLLATOR.compare(x.name, y.name);
   });
   var mark = "";
   list.forEach(function (e) {
-    if (bySite) sites[e.site] = (sites[e.site] || 0) + 1;
     if (byStar && e.a.favorite) stars++;
     if (e.a.id === S.brArtist && (!mark || e.site === S.brAt)) mark = e.site;   // the open artist is marked once: in the group clicked last, else the first
   });
@@ -1158,9 +1174,14 @@ function renderBrowseList() {
     if (queue.has(a.id)) return '<i class="spin wait" title="Waiting in the queue"></i>';        // (a still, dashed ring: a card that waits is not a card that works)
     return countText(a);
   }
-  // A group (a site, or Favorites / Others) folds under its head; a search shows everything it finds.
-  var grouped = byStar && stars && stars < list.length;
-  function groupOf(e, i) { return bySite ? "s:" + e.site : grouped ? (i < stars ? "f:fav" : "f:rest") : ""; }
+  // A group folds under its head: a site (Source), a letter (Alphabetic), a time (Latest activity), Favorites / Others. A search shows everything it finds.
+  var grouped = byStar && stars && stars < list.length, tally = {};
+  function timeOf(a) { return when[a.id] ? dayLabel(new Date(when[a.id])) : "No activity yet"; }
+  function groupOf(e, i) {
+    return bySite ? "s:" + e.site : byName ? "n:" + lead[e.a.id].label : byTime ? "t:" + timeOf(e.a) : grouped ? (i < stars ? "f:fav" : "f:rest") : "";
+  }
+  var keys = list.map(groupOf);
+  keys.forEach(function (g) { tally[g] = (tally[g] || 0) + 1; });
   function groupHead(g, inner) {
     var open = q || !S.brFolded[g];
     return '<div class="br-group fold" role="button" data-grp="' + esc(g) + '" aria-expanded="' + open + '">' + icon("chevron-right", "fold-ic") + inner + "</div>";
@@ -1168,12 +1189,14 @@ function renderBrowseList() {
   var html = (q ? "" : '<button type="button" class="br-item all' + (!S.brArtist ? " selected" : "") +
     '" data-id="0">' + icon("photo") + '<span class="br-name">All artists</span><span class="br-n">' + allText() + "</span></button>") +
     list.map(function (e, i) {
-      var a = e.a, g = groupOf(e, i), head = "";
-      if (g && (!i || groupOf(list[i - 1], i - 1) !== g)) {
-        var site = e.site, src = e.src || {};
-        head = groupHead(g, bySite ? (siteLogo(site, src.kind, src.host) || "") + "<span>" + esc(site || "No source") + '</span><span class="num">' + sites[site] + "</span>"
-          : g === "f:fav" ? '<svg class="ic star"><use href="#i-star"/></svg><span>Favorites</span><span class="num">' + stars + "</span>"
-          : '<span>Others</span><span class="num">' + (list.length - stars) + "</span>");
+      var a = e.a, g = keys[i], head = "";
+      if (g && (!i || keys[i - 1] !== g)) {
+        var site = e.site, src = e.src || {}, num = '<span class="num">' + tally[g] + "</span>";
+        head = groupHead(g, bySite ? (siteLogo(site, src.kind, src.host) || "") + "<span>" + esc(site || "No source") + "</span>" + num
+          : byName ? "<span>" + esc(lead[a.id].label) + "</span>" + num
+          : byTime ? "<span>" + esc(timeOf(a)) + "</span>" + num
+          : g === "f:fav" ? '<svg class="ic star"><use href="#i-star"/></svg><span>Favorites</span>' + num
+          : "<span>Others</span>" + num);
       }
       if (g && !q && S.brFolded[g]) return head;
       return head + '<button type="button" class="br-item' + (S.brArtist === a.id && (!bySite || e.site === mark) ? " selected" : "") + '" data-id="' + a.id + '" data-site="' + esc(e.site || "") + '">' +
