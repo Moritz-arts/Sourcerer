@@ -40,7 +40,7 @@ STAGE_REL = "Userdata/_update/new"             # relative to Sourcerer_files
 REQUIRED = ("Sourcerer_files/VERSION", "Sourcerer_files/launch.py",
             "Sourcerer_files/app.py", "start-windows.bat")
 # The standalone builds are updated by hand (see install): the installer, disk image or AppImage
-# of this system -- a portable copy takes the same version from the same release.
+# of this system -- also a copy of an older, portable build, which this way finds its way to the installer.
 if not config.FROZEN:
     ASSET = "Sourcerer.zip"
 elif sys.platform == "win32":
@@ -48,7 +48,7 @@ elif sys.platform == "win32":
 elif sys.platform == "darwin":
     ASSET = "Sourcerer-macOS-%s.dmg" % ("arm64" if platform.machine() == "arm64" else "x86_64")
 else:
-    ASSET = "Sourcerer-Linux.AppImage" if config.APPIMAGE else "Sourcerer-Linux.tar.gz"
+    ASSET = "Sourcerer-Linux.AppImage"
 
 
 def version_tuple(v):
@@ -122,8 +122,8 @@ def installed():
     """A copy that Sourcerer-Windows.exe put in place -- its uninstaller sits beside the program.
 
     Only such a copy updates itself: the installer does the swap (closes Sourcerer, clears the old
-    program files, keeps Userdata, starts the new one). A portable copy, a macOS app and an
-    AppImage are replaced by hand -- the app, or the one file, as a whole.
+    program files, keeps Userdata, starts the new one). A macOS app and an AppImage are replaced
+    by hand -- the app, or the one file, as a whole.
     """
     return config.FROZEN and sys.platform == "win32" and (config.INSTALL / "unins000.exe").is_file()
 

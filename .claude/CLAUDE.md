@@ -1,6 +1,6 @@
 # Working on Sourcerer
 
-A portable app for Windows, Linux and macOS that keeps per-artist media
+An app for Windows, Linux and macOS that keeps per-artist media
 collections in sync across sites and drops every new file, de-duplicated across
 sources, into a [TrackImage](https://github.com/Moritz-arts/TrackImage) library. Sibling
 project of TrackImage, built the same way: the repository *is* the program —
@@ -65,11 +65,12 @@ its *Done* was the changelog and its *Decisions* are the traps), a plan into the
 
 ## The standalone downloads — Sourcerer-Windows.exe, .dmg, .AppImage
 
-Beside Sourcerer.zip, for people without Python (Pikura's way: an installer or app per system, plus a
-portable one): PyInstaller, one runner per system, `.github/workflows/build-exe.yml` +
+Beside Sourcerer.zip, for people without Python (Pikura's way: an installer or app per system). **No portable
+copies -- a zip or tar.gz of the one-file build: the user, 2026-11-30, "never again portable versions"; do not bring them back.**
+PyInstaller, one runner per system, `.github/workflows/build-exe.yml` +
 `.github/exe/build.py`. Output (`build-exe/assets/`): **Windows** `Sourcerer-Windows.exe` (Inno Setup,
-`Sourcerer.iss`, per user, no admin) and `Sourcerer-Windows.zip`; **macOS** `Sourcerer-macOS-arm64.dmg` /
-`-x86_64.dmg`; **Linux** `Sourcerer-Linux.AppImage` and `Sourcerer-Linux.tar.gz`. They are attached on a
+`Sourcerer.iss`, per user, no admin); **macOS** `Sourcerer-macOS-arm64.dmg` /
+`-x86_64.dmg`; **Linux** `Sourcerer-Linux.AppImage`. They are attached on a
 release (by hand, or `publish.yml` calls it for the release it made), and built and tested on pull
 requests -- never for the main branch: there is no beta download (below). `.github/exe/smoke.py` starts every
 file like a user *before* it is attached -- a failing check keeps that system's files off the release
@@ -77,7 +78,7 @@ file like a user *before* it is attached -- a failing check keeps that system's 
 program, and Sourcerer.zip (launchers, system Python, in-app updater) the main download. Nothing exe-only is
 added to the root; the build files live in `.github/exe/`, outside every archive.
 
-How the code knows (`config.FROZEN`): **Windows and the Linux tar.gz are ONE executable** (PyInstaller
+How the code knows (`config.FROZEN`): **Windows is ONE executable** (PyInstaller
 `--onefile`, as few files as Pikura's install folder): it unpacks itself to a temp folder on every start,
 so `config.ROOT` (= `sys._MEIPASS`) is that folder -- `static/` and `VERSION`, read only -- and `Userdata/`
 is made **beside the executable** (`config.INSTALL / "Userdata"`; an old `INSTALL/Sourcerer_files/Userdata`
@@ -92,7 +93,7 @@ Windows copy updates through its own installer** (`updater.installed()`: `unins0
 `_install_setup` downloads the latest `Sourcerer-Windows.exe`, checks GitHub's SHA-256 of the asset and runs
 it silently with `/START=1`; the new `Sourcerer.exe` replaces the old one and Userdata stays beside it) while every other standalone copy is **updated by hand** (`check` returns
 `manual`, the page shows *Download* for `updater.ASSET`, install / reinstall refuse; macOS: drag the app over
-the old one, AppImage: replace the file, portable zip / tar.gz: delete all but `Userdata`, unpack). The
+the old one, AppImage: replace the file; a copy of an old portable build on Windows or Linux is offered the installer / AppImage, whose `ASSET` the check always names). The
 *venv* and *reinstall* repairs and gallery-dl's row are hidden, and *Restart* starts the program with `--restart`, which waits until the old one stopped answering (an AppImage restarts through
 `$APPIMAGE`, its inner binary dies with the mount).
 
@@ -100,7 +101,7 @@ Traps:
 - **Every file is named for its system** (v0.57: the installer was `Sourcerer-Setup.exe`, the AppImage `Sourcerer-x86_64.AppImage`): `Sourcerer-<System>.<ext>`,
   `updater.ASSET`, `build.py`, `Sourcerer.iss`, `smoke.py`, `release_notes.py` and the README table all spell the name, so a new one changes them together.
   **An installed copy of v0.56 or older asks the latest release for the old name**, finds none and shows Install greyed for ever -- it is updated by hand once
-  (download `Sourcerer-Windows.exe`); `release_notes.py` still links the old names on releases that have them. A release holds seven files of ours;
+  (download `Sourcerer-Windows.exe`); `release_notes.py` still links the old names on releases that have them. A release holds five files of ours (Sourcerer.zip, the installer, two disk images, the AppImage);
   the two "Source code" archives are GitHub's own and cannot be turned off.
 - **The Install button shows as soon as a release is newer, greyed until its file is attached**
   (`showUpdate`, `u.newer` without `u.available`) and the page asks again every minute, 15 times: the
@@ -126,16 +127,15 @@ Traps:
   `app.py`) and falls back to the browser when it dies. **A minimal system lacks more than `libxcb-cursor0`** (checked on Ubuntu 24.04 with PyQt6
   6.12: `libEGL.so.1` fails the import of any Qt module; the xcb plugin wants `libxkbcommon-x11`, `libxcb-cursor`, `-icccm`, `-image`, `-keysyms`,
   `-render-util`, `-xkb` and `-util`): README lists the Debian/Ubuntu packages, and `QT_DEBUG_PLUGINS=1` in the child makes Qt name the library
-  it stopped at, which the activity log then says (`_QT_LIBS` maps the known ones to their package; the debug noise is why a failure that is not a Python error is asked once more without it -- the tar.gz has no Qt and one run says so) -- a browser tab that opens without a word looks
+  it stopped at, which the activity log then says (`_QT_LIBS` maps the known ones to their package; the debug noise is why a failure that is not a Python error is asked once more without it -- a system with no PyQt6 fails the import and one run says so) -- a browser tab that opens without a word looks
   like a program that has no window. `webview.start(gui="qt")` where `gi` is absent: without it pywebview tries GTK first and logs
   "GTK cannot be loaded" with a traceback at every start. Root needs `--no-sandbox` for QtWebEngine (set there).
   **On Windows pywebview does not fail without the WebView2 runtime** -- it opens the page in MSHTML (Internet Explorer's engine), which cannot run
   it, and the browser fallback never gets to replace it: `desktop._webview2_problem` makes pywebview's own registry look first.
   **`pywebview>=6.1`**: 5.3-6.0 bind the drag regions once, at injection, to the elements that carry the class at that moment (the page adds it later,
   never before an unlock), and have no `DRAG_REGION_DIRECT_TARGET_ONLY`. The AppImage bundles Qt (`build.py`:
-  ~600 MB unpacked, ~240 MB gzip); the **tar.gz (one file) excludes it** -- it would unpack that on
-  every start -- and stays browser-only (`SOURCERER_DETACHED`: the page's Quit, or 15 minutes
-  without a page). Checked: bundle under Xvfb reports `window: true`.
+  ~600 MB unpacked, ~240 MB gzip) -- a one-file Linux build would unpack that on every start, which is
+  why there is none. Checked: bundle under Xvfb reports `window: true`.
 - **A smoke test that stops an AppImage must kill its process group**: the runtime waits for the program
   as a child, so stopping only the runtime leaves the program and its port behind.
 - **The installer never clears the install folder.** A user may point it at any folder, so a wipe of

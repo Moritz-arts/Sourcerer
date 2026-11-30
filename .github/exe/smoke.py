@@ -2,8 +2,8 @@
 
     python .github/exe/smoke.py <asset> [--window]
 
-<asset> is what build.py made: Sourcerer-Windows.zip, Sourcerer-Windows.exe (installed silently),
-Sourcerer-Linux.tar.gz, Sourcerer-Linux.AppImage or Sourcerer-macOS-<arch>.dmg.
+<asset> is what build.py made: Sourcerer-Windows.exe (installed silently), Sourcerer-Linux.AppImage
+or Sourcerer-macOS-<arch>.dmg.
 
 What a source start never needed and the frozen one can get wrong: the static files and VERSION
 in the bundle, where Userdata lands, TLS certificates (the update check asks GitHub), gallery-dl
@@ -18,13 +18,11 @@ import shutil
 import signal
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
-import zipfile
 
 PORT = 8791
 failed = []
@@ -73,15 +71,6 @@ def unpack(asset, work, home):
     env = dict(os.environ, HOME=str(home))
     env.pop("XDG_DATA_HOME", None)
     name = asset.name
-    if name.endswith(".zip"):
-        with zipfile.ZipFile(asset) as z:
-            z.extractall(work / "app")
-        # One file; Userdata is made beside it on the first start.
-        return work / "app" / "Sourcerer.exe", work / "app" / "Userdata", env
-    if name.endswith(".tar.gz"):
-        with tarfile.open(asset) as t:
-            t.extractall(work / "app")
-        return work / "app" / "Sourcerer" / "Sourcerer", work / "app" / "Sourcerer" / "Userdata", env
     if name.endswith(".AppImage"):
         exe = work / name
         shutil.copy(asset, exe)

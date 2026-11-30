@@ -17,11 +17,11 @@ library works as it is) — each picture once, even if it is posted on several s
 
 ## Download
 
-| System | Installer | Portable |
-|---|---|---|
-| **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest) | [Sourcerer-Windows.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest) |
-| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Intel) | – |
-| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest) | [Sourcerer-Linux.tar.gz](https://github.com/Moritz-arts/Sourcerer/releases/latest) (browser only) |
+| System | Download |
+|---|---|
+| **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest) (installer) |
+| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Intel) |
+| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest) |
 
 Nothing else to install. The files are not signed, so the first start shows a warning once:
 **Windows** – *More info › Run anyway*. **macOS** – Control-click the app › *Open* (macOS 15: *System Settings ›
@@ -90,13 +90,13 @@ Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies 
 
 | Version | Your data (cards, logins, settings, library) |
 |---|---|
-| Windows, Linux tar.gz | the `Userdata` folder next to the program |
+| Windows | the `Userdata` folder next to the program |
 | macOS | `~/Library/Application Support/Sourcerer` (downloads: `~/Pictures/Sourcerer`) |
 | Linux AppImage | `~/.local/share/Sourcerer` |
 | With Python | `Sourcerer_files/Userdata` |
 
 *Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest `main`.
-Installed Windows copy: **Install** does everything. macOS, AppImage, portable: replace the app or file — your data stays.
+Windows: **Install** does everything. macOS and the AppImage: replace the app or file — your data stays.
 Copy the data folder to back everything up.
 
 ## Gentle with sites
@@ -114,7 +114,7 @@ allow — it keeps accounts out of trouble in practice. X, forums, pixivFanbox, 
 - The *Recommended* view: suggestions per login, each to follow, make a card of, or dismiss
 - pixivFanbox: Sourcerer's own listing as the main path, and edited posts picked up
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
-- macOS and Linux: in-app updates for the app, the AppImage and portable copies, starting in the background with an icon in the menu bar or tray; signed and notarised downloads
+- macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray; signed and notarised downloads
 - Handing files on to TrackImage: where they are passed on and how duplicates are matched
 - Resuming a long first sync where it stopped, quiet hours for logged-in sites, a date filter in the gallery
 - A licence for Sourcerer

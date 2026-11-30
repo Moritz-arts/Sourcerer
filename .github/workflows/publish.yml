@@ -8,7 +8,7 @@
 #             commit's subject stays one line of the changelog); a pull request with a failing
 #             check is not. Empty: nothing to merge.
 #   release   also publish the new version as a Stable release: Sourcerer.zip, then the installer,
-#             disk images, AppImage and portable files (build-exe.yml, tested before they are
+#             disk images and the AppImage (build-exe.yml, tested before they are
 #             attached). Becomes "releases/latest", which is what the Stable links and the
 #             in-app Stable channel read. Without a branch it releases the newest version as it is.
 #
