@@ -3,6 +3,10 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.93 — 2026-12-01
+
+- A failed follow list is asked again within hours whatever the guards say, and no message claims a rest that is not taken
+
 ## v0.92 — 2026-11-30
 
 - Forums: a forum's icon is looked for on its own front page, in its folder, and every icon the page names is tried
