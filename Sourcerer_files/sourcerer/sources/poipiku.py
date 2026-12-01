@@ -134,8 +134,7 @@ def _run(fn, *args):
         return fn(*args)
     except _gdl.Failed as e:
         if e.slow or "429" in str(e):
-            net.pause(HOME, random.uniform(1, 2) * 3600, "PoiPiku asked Sourcerer to slow down")
-            raise net.SlowDown("PoiPiku asked Sourcerer to slow down; it rests for a while") from e
+            net.stop(HOME, random.uniform(1, 2) * 3600, "PoiPiku asked Sourcerer to slow down", "PoiPiku asked Sourcerer to slow down; it rests for a while")
         raise
 
 

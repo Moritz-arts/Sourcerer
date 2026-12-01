@@ -2665,7 +2665,7 @@ function paintTune() {
     }).join("");
     host.dataset.built = "1";
   }
-  var worst = 0, own = sp.levels[sp.level], limited = sp.day_limits !== false, off = 0;
+  var worst = 0, own = sp.levels[sp.level], limited = sp.guards.some(function (g) { return g.key === "day_limits" && g.on; }), off = 0;
   sp.guards.forEach(function (g) { host.querySelector('[data-guard="' + g.key + '"]').checked = g.on; if (!g.on) off++; });
   host.classList.toggle("no-limits", !limited);
   sp.knobs.forEach(function (k) {

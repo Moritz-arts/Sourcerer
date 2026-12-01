@@ -1537,7 +1537,7 @@ def save_speed():
         if key not in net._GUARD_KEYS:
             return jsonify(error="Unknown guard: %s." % key), 400
     if changes:
-        on = set(net.clean_guards(json.loads(db.get_setting("guards") or "[]")))
+        on = set(net.stored_guards())
         for key, value in changes.items():
             if key == "day_limits":
                 db.set_setting("day_limits", "1" if value else "0")

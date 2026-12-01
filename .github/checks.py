@@ -961,6 +961,11 @@ def meter_checks():
         client.put("/api/speed", json={"reset": "limits"})
 
 
+def _day_on(speed):
+    """The daily limits' switch as Settings shows it: their entry in the guards."""
+    return next(g["on"] for g in speed["guards"] if g["key"] == "day_limits")
+
+
 def no_limit_checks():
     """2026-11-29, the user: "can I get rid of the request limits? ... if there is no need for a limit, I don't want one in Sourcerer either" (a forum's 3000 raised to 6k and 8k, a
     pixiv that would never say a day's limit was reached). The daily limits are Sourcerer's own caution, so they have a switch: off, requests are still counted (the bars in Manage
@@ -977,14 +982,14 @@ def no_limit_checks():
     try:
         login("x", cookies=cookies("x.com", auth_token="t", ct0="c"))
         speed = client.get("/api/state").get_json()["speed"]
-        check(speed["day_limits"] is True and net.limits_on() and net.day_limit("x") == 600, "the daily limits are on by default", speed.get("day_limits"))
+        check(_day_on(speed) is True and net.guard("day_limits") and net.day_limit("x") == 600, "the daily limits are on by default", _day_on(speed))
         client.put("/api/speed", json={"tune": {"limit_x": 150}})
         net.spend(x_url, 150)
         got = net.paused(x_url)
         check(got is not None and "today's 150 requests are done" in got[1], "with the limits on, a site that spent its day rests", got)
 
         resp = client.put("/api/settings", json={"day_limits": "0"})
-        check(resp.status_code == 200 and resp.get_json()["speed"]["day_limits"] is False and db.get_setting("day_limits") == "0", "the switch is a setting, kept in the database", resp.status_code)
+        check(resp.status_code == 200 and _day_on(resp.get_json()["speed"]) is False and db.get_setting("day_limits") == "0", "the switch is a setting, kept in the database", resp.status_code)
         check(net.paused(x_url) is None and not net.pauses(), "switching off ends a rest the budget began, at once", (net.paused(x_url), net.pauses()))
         check(net.day_limit("x") == 0 and net.day_limit("pixiv") == 0 and net.day_limit("forum.example") == 0, "no site has a limit now (0 is never)")
         check(resp.get_json()["speed"]["values"]["limit_x"] == 150, "the sliders keep their values for the day the switch goes on again", resp.get_json()["speed"]["values"].get("limit_x"))
@@ -1011,11 +1016,11 @@ def no_limit_checks():
 
         net._limits["limits"] = True
         net.apply_settings()
-        check(not net.limits_on(), "the choice is read back from the database at the next start")
+        check(not net.guard("day_limits"), "the choice is read back from the database at the next start")
         client.put("/api/settings", json={"day_limits": "1"})
         net.spend(x_url, 1)
         got = net.paused(x_url)
-        check(net.limits_on() and got is not None and "today's 150 requests are done" in got[1], "switched on again, the count that went on decides: the site rests at once", got)
+        check(net.guard("day_limits") and got is not None and "today's 150 requests are done" in got[1], "switched on again, the count that went on decides: the site rests at once", got)
         check(client.put("/api/settings", json={"day_limits": "maybe"}).status_code == 400, "no other word is taken")
     finally:
         accounts_path = accounts._path("x")
@@ -4364,12 +4369,12 @@ def guard_checks():
     check(config.DEFAULTS["day_limits"] == "0" and "guards" not in config.DEFAULTS and not net.clean_guards([]), "every guard is off by default, the daily limits included", config.DEFAULTS["day_limits"])
     try:
         state = client.put("/api/speed", json={"guards_all": False}).get_json()["speed"]
-        check([g["key"] for g in state["guards"]] == keys and not any(g["on"] for g in state["guards"]) and state["day_limits"] is False,
+        check([g["key"] for g in state["guards"]] == keys and not any(g["on"] for g in state["guards"]) and _day_on(state) is False,
               "Settings: all guards are listed, with their text, and all off after 'All off'", [g["key"] for g in state["guards"] if g["on"]])
         check(all(g["label"] and g["hint"] for g in state["guards"]) and len(set(keys)) == len(keys), "every guard has a label and a hint")
         one = client.put("/api/speed", json={"guards": {"rests": True, "day_limits": True}}).get_json()["speed"]
         on = {g["key"] for g in one["guards"] if g["on"]}
-        check(on == {"rests", "day_limits"} and one["day_limits"] is True and db.get_setting("day_limits") == "1" and net.guard("rests") and not net.guard("down"),
+        check(on == {"rests", "day_limits"} and _day_on(one) is True and db.get_setting("day_limits") == "1" and net.guard("rests") and not net.guard("down"),
               "a guard is switched on by itself (the daily limits through their own setting), the others stay off", on)
         check(client.put("/api/speed", json={"guards": {"nonsense": True}}).status_code == 400 and client.put("/api/speed", json={"guards": [1]}).status_code == 400,
               "an unknown guard and a wrong shape are refused")
@@ -4388,7 +4393,7 @@ def guard_checks():
             client.put("/api/speed", json={"guards": {guard_key: False}})
             check(net.paused(url) is None and not net._stored("paused"), "... and one that was running ends when the guard is switched off", net._stored("paused"))
         try:
-            net._stop(url, 3600, "it asked Sourcerer to slow down", "forum.example asked Sourcerer to slow down; it rests for a while")
+            net.stop(url, 3600, "it asked Sourcerer to slow down", "forum.example asked Sourcerer to slow down; it rests for a while")
             text = ""
         except net.SlowDown as e:
             text = str(e)
@@ -4458,9 +4463,9 @@ def guard_checks():
         client.put("/api/speed", json={"guards": {"gdl_sleep": False, "windows": False}})
         # an artist opened on its own is read live; the saved posts stand in only with the guard on
         db.set_setting("refresh_hours", "8")
-        check(gallery.fresh_artist() == 0, "an artist you open is always read live with the guard off (no hours to wait)", gallery.fresh_artist())
+        check(gallery.fresh_for(False, False) == 0 and gallery.fresh_for(True, True) == 0, "an artist you open, and All artists, are always read live with the guard off (no hours to wait)", gallery.fresh_for(False, False))
         client.put("/api/speed", json={"guards": {"reuse": True}})
-        check(gallery.fresh_artist() == 8 * 3600, "... and shown from its saved posts for Automatic refresh's hours with it on", gallery.fresh_artist())
+        check(gallery.fresh_for(False, False) == 8 * 3600 and gallery.fresh_for(True, True) == gallery.FRESH_LOGIN, "... and shown from its saved posts for Automatic refresh's hours with it on", gallery.fresh_for(False, False))
         db.set_setting("refresh_hours", "0")
         check(gallery.fresh_artist() == float("inf"), "... for as long as there is a snapshot when Automatic refresh is off", gallery.fresh_artist())
         db.set_setting("refresh_hours", "8")

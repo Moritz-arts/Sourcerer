@@ -107,9 +107,8 @@ def _run(fn, *args):
         if "blocked your account" in text or "tweets are protected" in text:
             raise RuntimeError("X: %s" % str(e).split(":", 1)[-1].strip()) from e
         if "temporarily locked" in text:       # gallery-dl: "Account temporarily locked"
-            net.pause("https://x.com", random.uniform(24, 48) * 3600,
-                      "X locked the account -- unlock it at x.com in your browser")
-            raise net.SlowDown("X locked the account; Sourcerer leaves X alone for a day or two") from e
+            net.stop("https://x.com", random.uniform(24, 48) * 3600, "X locked the account -- unlock it at x.com in your browser",
+                     "X locked the account; Sourcerer leaves X alone for a day or two")
         if e.slow:
             # gallery-dl stops by itself when X's window is nearly used up (below six requests left: "Rate limit exceeded") --
             # X refused nothing. The window says when it reopens (gdl_run.py hands over its headers); a random hour or two only
@@ -120,8 +119,7 @@ def _run(fn, *args):
                 net.pause("https://x.com", wait + random.uniform(30, 120),
                           "its rate-limit window is used up (gallery-dl stopped before X refused); it reopens then")
                 raise net.SlowDown("X's rate-limit window is used up; it reopens in %d minutes" % (wait // 60 + 1)) from e
-            net.pause("https://x.com", random.uniform(1, 2) * 3600, "X asked Sourcerer to slow down")
-            raise net.SlowDown("X asked Sourcerer to slow down; it rests for a while") from e
+            net.stop("https://x.com", random.uniform(1, 2) * 3600, "X asked Sourcerer to slow down", "X asked Sourcerer to slow down; it rests for a while")
         if e.auth:
             raise LoginRequired("X: log in" + (" again" if accounts.logged_in("x") else "")) from e
         raise

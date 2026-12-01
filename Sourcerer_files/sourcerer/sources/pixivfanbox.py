@@ -158,8 +158,7 @@ def _run(fn, *args):
         return fn(*args)
     except _gdl.Failed as e:
         if e.slow or "429" in str(e):
-            net.pause(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down")
-            raise net.SlowDown("pixivFanbox asked Sourcerer to slow down; it rests for a while") from e
+            net.stop(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down", "pixivFanbox asked Sourcerer to slow down; it rests for a while")
         if e.auth or "403" in str(e):
             raise LoginRequired("pixivFanbox: log in" + (" again" if accounts.logged_in(KIND) else "")) from e
         raise
@@ -366,8 +365,7 @@ def _unread(skipped):
     why = next(iter(skipped.values()))
     low = " ".join(skipped.values()).lower()
     if "429" in low or "rate limit" in low or "too many" in low:
-        net.pause(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down")
-        raise net.SlowDown("pixivFanbox asked Sourcerer to slow down; it rests for a while")
+        net.stop(HOME, random.uniform(1, 2) * 3600, "pixivFanbox asked Sourcerer to slow down", "pixivFanbox asked Sourcerer to slow down; it rests for a while")
     if "401" in low or "403" in low:
         found, said = _probe(next(iter(skipped)))
         if found == "login":

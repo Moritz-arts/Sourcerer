@@ -360,9 +360,10 @@ def _add(page, kind, public, twins=None, stats=None):
 def _retry_soon(site, key):
     """A costly list that did not come whole is looked at again after RETRY_HOURS, not at the next ten to fourteen hours."""
     global _retry
-    hours = getattr(site, "FOLLOWS_HOURS", 0) if net.guard("follow_gap") else 0
+    hours = getattr(site, "FOLLOWS_HOURS", 0)
     if hours:
-        _retry = True
+        _retry = True                       # (whatever the guard says: a failed costly list is asked again within hours, never later)
+    if hours and net.guard("follow_gap"):
         db.set_setting("follows_at:" + key, str(time.time() - max(0, hours - RETRY_HOURS) * 3600))
 
 
