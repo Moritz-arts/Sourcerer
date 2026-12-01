@@ -561,7 +561,6 @@ p.error:empty { display: none; }   /* p only: a status dot is .dot.error, and em
 .knob.r2 input[type=range] { accent-color: var(--dot-bad); }
 .knob.r2 .val { color: var(--text-danger); }
 .knob.moved label::after { content: " (changed)"; color: var(--text-muted); font-size: 11.5px; }
-.tune .limits-switch { border-bottom: 0; padding: 4px 0 8px; }
 .tune.no-limits .knob[data-knob^="limit_"] { opacity: .45; }
 .masterrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
 .masterrow select { flex: 1; }

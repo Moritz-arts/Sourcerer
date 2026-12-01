@@ -240,7 +240,7 @@ def speed_state():
     level and the values now, and the row the program runs by (the page says in words what the level does from it, so the text cannot drift)."""
     level, tune = _limits["speed"], tuning()
     names = [k["key"] for k in KNOBS]
-    return {"level": level, "tuned": any(k in _SPEED_KEYS for k in tune), "limits_changed": any(k not in _SPEED_KEYS for k in tune), "day_limits": limits_on(),
+    return {"level": level, "tuned": any(k in _SPEED_KEYS for k in tune), "limits_changed": any(k not in _SPEED_KEYS for k in tune),
             "guards": [dict(g, on=guard(g["key"])) for g in GUARDS], "groups": GROUPS, "knobs": KNOBS, "levels": {n: {k: _base_value(n, k) for k in names} for n in PROFILES},
             "values": {k: tune.get(k, _base_value(level, k)) for k in names}, "row": profile()}
 
@@ -288,14 +288,18 @@ def guard(key):
     return _limits["limits"] if key == "day_limits" else key in _limits["guards"]
 
 
+def stored_guards():
+    """The guards that are on, as the setting `guards` holds them (a JSON list); a damaged value is none."""
+    from . import db
+    try:
+        return clean_guards(json.loads(db.get_setting("guards") or "[]"))
+    except ValueError:
+        return frozenset()
+
+
 def clean_guards(raw):
     """The guards that are on, from what was stored: a list of known keys."""
     return frozenset(k for k in (raw if isinstance(raw, (list, tuple, set, frozenset)) else ()) if k in _GUARD_KEYS and k != "day_limits")
-
-
-def limits_on():
-    """Whether a site that spent its day's budget rests (Settings > Speed & safety > Daily limits, the setting `day_limits`). Off, requests are counted and shown, nothing stops."""
-    return _limits["limits"]
 
 
 def day_limit(site):
@@ -445,7 +449,7 @@ def pause(url, seconds, why, say=True):
     return True
 
 
-def _stop(url, seconds, why, text):
+def stop(url, seconds, why, text):
     """pause(), then SlowDown: this request is over either way; the site rests only while its guard is on."""
     if pause(url, seconds, why):
         raise SlowDown(text)
@@ -588,11 +592,18 @@ def _room_again(site):
     """Whether today's count is below the day's limit AS IT IS NOW. A rest the budget began was stored with the limit of that moment, and a user who raised the
     limit (Settings > Speed & safety > Daily limits) had a site that still rested until tomorrow: the manage-accounts row said so, the gallery's pictures failed with it.
     Only today's count decides: after midnight the rest runs out by itself (a random half hour to three more, as spend() drew it)."""
-    limit = day_limit(site)
-    if not limit:                                   # the limits were switched off: a rest of the budget has no reason left
-        return True
     entry = _stored("spent").get(site)
-    return bool(entry) and entry[0] == time.strftime("%Y-%m-%d") and entry[1] < limit
+    return bool(entry) and entry[0] == time.strftime("%Y-%m-%d") and entry[1] < day_limit(site)
+
+
+def _end_rest(site, entry):
+    """Forgets the stored rest `entry` of a site (unless another one took its place meanwhile)."""
+    with _lock:
+        pauses_ = _stored("paused")
+        if pauses_.get(site) is entry:
+            del pauses_[site]
+            _store("paused")
+    _flush()
 
 
 def _rest(site):
@@ -601,25 +612,11 @@ def _rest(site):
     if not entry or entry[0] <= time.time():
         return None
     if not guard(_pause_guard(entry[1])):             # a rest of a guard that is off (switched off while it ran, or begun before the guards were switches): forgotten
-        with _lock:
-            pauses_ = _stored("paused")
-            if pauses_.get(site) is entry:
-                del pauses_[site]
-                _store("paused")
-        _flush()
+        _end_rest(site, entry)
         return None
-    if BUDGET_REST in entry[1] and _room_again(site):
-        with _lock:
-            pauses_ = _stored("paused")
-            if pauses_.get(site) is entry:
-                del pauses_[site]
-                _store("paused")
-        _flush()
-        limit = day_limit(site)
-        if limit:
-            log.info("%s: the rest ends, the day's limit has room again (%d of %d requests)", site, _stored("spent").get(site, [0, 0])[1], limit)
-        else:
-            log.info("%s: the rest ends, the daily limits are off", site)
+    if BUDGET_REST in entry[1] and _room_again(site):  # (the daily limits are on here: with them off the guard check above ended it)
+        _end_rest(site, entry)
+        log.info("%s: the rest ends, the day's limit has room again (%d of %d requests)", site, _stored("spent").get(site, [0, 0])[1], day_limit(site))
         return None
     return entry
 
@@ -993,11 +990,7 @@ def apply_settings():
         tune = json.loads(db.get_setting("speed_tune") or "{}")
     except ValueError:
         tune = {}
-    try:
-        guards = json.loads(db.get_setting("guards") or "[]")
-    except ValueError:
-        guards = []
-    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {}, limits=db.get_setting("day_limits") == "1", guards=guards)
+    configure(speed=db.get_setting("speed"), tune=tune if isinstance(tune, dict) else {}, limits=db.get_setting("day_limits") == "1", guards=stored_guards())
 
 
 def _tls13():
@@ -1131,16 +1124,15 @@ class _Polite:
             speed = profile()
             limit, pace = min(speed["per_host"], own[0]), max(speed["pause"], own[1])
             every, rest = None, None
-            self.jitter = JITTER if guard("lane") else (1.0, 1.0)
+            own_lane = guard("lane")
+            self.jitter = JITTER if own_lane else (1.0, 1.0)
             if self.browse:                      # a browser's way; the host's own limits still hold
                 limit, pace = min(speed["browse"][0], limit), max(speed["browse"][1], pace)
-            elif self.login and not guard("lane"):
+            elif self.login and not own_lane:
                 # No lane of its own (Settings > Speed & safety > guards): a login's requests go like any other site's, at the sliders' pace -- a page every `pace`
                 # seconds, a file every `files`, as many at once as the level says -- with no jitter and no reading break.
                 limit = max(1, min(int(speed.get("login_files") or 1) if self.bulk else speed["per_host"], own[0]))
                 pace = max(pace, speed["files"] if self.bulk else speed["pace"])
-                if self.first:
-                    pace = max(speed["pause"], min(own[1], speed["look"]), speed["look"] / 2)
             elif self.login:                     # Settings can make this gentler, never faster
                 base, every, rest = _rhythm(self.url, self.bulk)
                 limit, pace = 1, max(pace, base)
@@ -1153,12 +1145,12 @@ class _Polite:
                     # seconds, the way a browser opens its connections to a site. A touchy host keeps its own limit; a site that said a
                     # word is read one file at a time (_calm).
                     limit = max(1, min(int(speed.get("login_files") or 1), own[0]))
-                if self.first:                   # somebody waits: the gap of a person browsing, not of a scan
-                    pace = max(speed["pause"], min(own[1], speed["look"]), speed["look"] / 2)
-            elif self.token and guard("lane"):
+            elif self.token and own_lane:
                 limit, pace = 1, max(pace, TOKEN_PACE if not self.first else 0.3)
             elif self.preview:
                 limit, pace = speed["preview"]
+            if self.login and not self.browse and self.first:   # somebody waits: the gap of a person browsing, not of a scan
+                pace = max(speed["pause"], min(own[1], speed["look"]), speed["look"] / 2)
             lane = (self.host, self.login, self.preview, self.token, self.browse, self.bulk)
             entry = _hosts.get(lane)
             if entry is None or entry["limit"] != limit:
@@ -1340,11 +1332,11 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
                     why = _describe(resp)
                     resp.close()
                     log.warning("%s answered 403 with a bot check page (%s)", host, why)
-                    _stop(url, _hours(*BOT_REST), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
+                    stop(url, _hours(*BOT_REST), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
                 _say_refusal(url, resp)
             if resp.headers.get("cf-mitigated") == "challenge":
                 resp.close()
-                _stop(url, _hours(6, 12), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
+                stop(url, _hours(6, 12), "it showed a bot check", "%s showed a bot check; Sourcerer leaves it alone for some hours" % host)
             if code == 409 or "is_suspected_bot" in resp.headers.get("Set-Cookie", ""):
                 pause(url, _hours(6, 12), "it took Sourcerer for a bot")
                 resp.raise_for_status()
@@ -1354,14 +1346,14 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
                 wait = _retry_after(resp)
                 if guard("rests") and (host in STOP_HOSTS or login or attempt == tries - 1 or (wait or 0) > CAP):
                     resp.close()
-                    _stop(url, (wait or (_hours(6, 12) if host in STOP_HOSTS else _hours(1, 3))) * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down",
+                    stop(url, (wait or (_hours(6, 12) if host in STOP_HOSTS else _hours(1, 3))) * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down",
                           "%s asked Sourcerer to slow down; it rests for a while" % host)
             if (code == 429 or code >= 500) and attempt < tries - 1:
                 wait = _retry_after(resp)
                 if (wait or 0) > CAP:               # a maintenance page's "come back in two hours"
                     if guard("rests"):
                         resp.close()
-                        _stop(url, wait * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down", "%s asked Sourcerer to slow down; it rests for a while" % host)
+                        stop(url, wait * random.uniform(1.05, 1.3), "it asked Sourcerer to slow down", "%s asked Sourcerer to slow down; it rests for a while" % host)
                     wait = CAP                      # (the guard is off: the longest wait there is, then it asks again)
                 resp.close()
                 delay = (wait if wait is not None else 5 * 2 ** attempt) * random.uniform(1.0, 1.25)

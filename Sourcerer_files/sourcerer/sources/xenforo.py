@@ -977,12 +977,10 @@ def pages(url):
             if status in ("502", "504"):
                 net.gateway(url, int(status))      # nothing behind the forum's gateway: the second answer in a row and it rests (SlowDown), for every reader of it
             if status == "429" or (e.slow and status != "409"):
-                net.pause(url, random.uniform(1, 3) * 3600, "it asked Sourcerer to slow down")
-                raise net.SlowDown("%s asked Sourcerer to slow down; it rests for a while" % host) from e
+                net.stop(url, random.uniform(1, 3) * 3600, "it asked Sourcerer to slow down", "%s asked Sourcerer to slow down; it rests for a while" % host)
             if e.slow or status == "409":
-                net.pause(url, 6 * 3600, "it let only a browser through")
-                raise net.SlowDown("%s let only a browser through: log in to it under Manage "
-                                   "Accounts, so Sourcerer can use your login window's pass" % host) from e
+                net.stop(url, 6 * 3600, "it let only a browser through", "%s let only a browser through: log in to it under Manage "
+                         "Accounts, so Sourcerer can use your login window's pass" % host)
             if status == "404" and not shown and _parts(url)[1].group(3).lower() in ("members", "media/users"):
                 # a member the Media Gallery does not know has no page there (the forum's front page answered, so it has the addon): nothing to list,
                 # not "could not be reached" at every sweep. NOT the attachment browser instead (v0.81 tried): its error page for such a member has no
