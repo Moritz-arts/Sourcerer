@@ -1239,7 +1239,7 @@ def tune_checks():
     state = client.get("/api/state").get_json()["speed"]
     names = {k["key"] for k in state["knobs"]}
     want = {"parallel", "per_host", "login_files", "pause", "pace", "files", "every", "rest", "gap_min", "gap_max", "look", "preview_n", "browse_n",
-            "limit_pixiv", "limit_patreon", "limit_x", "limit_pixivfanbox", "limit_fantia", "limit_poipiku", "limit_other"}
+            "limit_pixiv", "limit_patreon", "limit_x", "limit_pixivfanbox", "limit_fantia", "limit_poipiku", "limit_instagram", "limit_other"}
     check(names == want, "every important value has a slider, and every daily limit", sorted(names ^ want))
     check(state["level"] == "normal" and not state["tuned"] and state["values"]["parallel"] == 24 and state["values"]["limit_x"] == 600,
           "the sliders start at the level's own values and the default limits", state["values"])
@@ -4514,8 +4514,165 @@ def guard_checks():
         net._windows.clear()
 
 
+def social_checks():
+    """Follow, react and search as the user's login (social.py) against made-up Mastodon, Misskey and Bluesky answers: which server is
+    asked, what is sent, and that a read-only login is asked to log in again."""
+    from sourcerer import accounts, social
+    from sourcerer.sources import LoginRequired, bluesky, mastodon, misskey
+    import requests
+    sent = []
+    logins = {"mastodon:my.social": {"token": "t1", "user": "@me@my.social"}, "misskey:misskey.io": {"token": "t2", "user": "@me@misskey.io"},
+              "bluesky": {"did": "did:plc:me", "user": "@me.bsky.social", "pds": "https://pds.test", "access": "a", "refresh": "r", "access_until": 9e12}}
+    st = {"mastodon_fav": False, "follows": set(), "reaction": "", "bsky_like": ""}
+
+    def get_json(url, params=None, headers=None):
+        sent.append(("GET", url, dict(params or {})))
+        if "accounts/lookup" in url:
+            return {"id": "77"}
+        if "accounts/relationships" in url:
+            return [{"following": "77" in st["follows"]}]
+        if "/api/v1/statuses/" in url:
+            return {"id": url.rsplit("/", 1)[1], "favourited": st["mastodon_fav"], "favourites_count": 3}
+        if "/api/v2/search" in url:
+            if (params or {}).get("type") == "statuses":
+                return {"statuses": [{"id": "900", "favourited": st["mastodon_fav"], "favourites_count": 3}]}
+            return {"accounts": [{"url": "https://art.social/@artist", "display_name": "Artist", "acct": "artist@art.social"}]}
+        if "getProfile" in url:
+            return {"did": "did:plc:artist", "viewer": {"following": "at://did:plc:me/app.bsky.graph.follow/f1"} if "bsky" in st["follows"] else {}}
+        if "getPosts" in url:
+            return {"posts": [{"uri": "at://did:plc:artist/app.bsky.feed.post/p1", "cid": "c1", "likeCount": 5,
+                               "viewer": {"like": st["bsky_like"]} if st["bsky_like"] else {}}]}
+        if "searchActors" in url:
+            return {"actors": [{"handle": "artist.bsky.social", "displayName": "Artist"}]}
+        raise AssertionError(url)
+
+    def post_json(url, data=None, json=None, headers=None):
+        sent.append(("POST", url, dict(data or json or {})))
+        if url.endswith("/accounts/77/follow"):
+            st["follows"].add("77")
+            return {"following": True}
+        if url.endswith("/accounts/77/unfollow"):
+            st["follows"].discard("77")
+            return {"following": False}
+        if url.endswith("/favourite"):
+            if headers and headers.get("Authorization") == "Bearer readonly":
+                r = requests.Response(); r.status_code = 403
+                raise requests.HTTPError(response=r)
+            st["mastodon_fav"] = True
+            return {"id": "900", "favourited": True, "favourites_count": 4}
+        if "misskey.io/api/users/show" in url:
+            return {"id": "m77"}
+        if "misskey.io/api/users/relation" in url:
+            return [{"isFollowing": "m77" in st["follows"]}]
+        if "misskey.io/api/following/create" in url:
+            st["follows"].add("m77")
+            return {}
+        if "misskey.io/api/notes/show" in url:
+            return {"id": "n1", "reactions": {"❤": 2}, "myReaction": st["reaction"] or None}
+        if "misskey.io/api/ap/show" in url:
+            return {"type": "Note", "object": {"id": "n1", "reactions": {}, "myReaction": st["reaction"] or None}}
+        if "misskey.io/api/notes/reactions/create" in url:
+            st["reaction"] = json["reaction"]
+            return {}
+        if "misskey.io/api/notes/reactions/delete" in url:
+            st["reaction"] = ""
+            return {}
+        if "createRecord" in url:
+            if json["collection"] == "app.bsky.feed.like":
+                st["bsky_like"] = "at://did:plc:me/app.bsky.feed.like/l1"
+            else:
+                st["follows"].add("bsky")
+            return {"uri": "x"}
+        if "deleteRecord" in url:
+            return {}
+        raise AssertionError(url)
+
+    real = (net.get_json, net.post_json, accounts.secrets, accounts.load, accounts.accounts, accounts.logged_in)
+    net.get_json, net.post_json = get_json, post_json
+    accounts.secrets = accounts.load = lambda key: logins.get(key)
+    accounts.logged_in = lambda key: key in logins
+    accounts.accounts = lambda: [{"key": k, "logged_in": True} for k in logins]
+    try:
+        rel = social.follow("https://art.social/@artist", True)
+        check(rel["following"] and any(u == "https://my.social/api/v1/accounts/77/follow" for _m, u, _p in sent)
+              and any(p.get("acct") == "artist@art.social" for _m, _u, p in sent),
+              "Mastodon: an artist on another server is followed through the login's own server, by its id there", sent[-3:])
+        check(social.relation("https://art.social/@artist")["following"], "... and the relation says so")
+        sent.clear()
+        got = social.react("https://art.social/@artist/123", "like", True)
+        check(got[0]["on"] and got[0]["count"] == 4 and any("/api/v2/search" in u for _m, u, _p in sent) and any(u.endswith("/statuses/900/favourite") for _m, u, _p in sent),
+              "Mastodon: a post of another server is found on the login's server and favourited there", sent)
+        logins["mastodon:my.social"]["token"] = "readonly"
+        try:
+            social.react("https://art.social/@artist/123", "like", True)
+            check(False, "a read-only Mastodon login is asked to log in again")
+        except LoginRequired as e:
+            check("again" in str(e), "a read-only Mastodon login is asked to log in again", e)
+        logins["mastodon:my.social"]["token"] = "t1"
+        check(misskey.follow("https://misskey.io/@artist", True)["following"], "Misskey: follow through the login")
+        got = social.react("https://misskey.io/notes/n1", "👍", True, "misskey")
+        check(st["reaction"] == "👍" and any(r["id"] == "👍" and r["on"] for r in got), "Misskey: an emoji reaction is given", got)
+        got = social.react("https://misskey.io/notes/n1", "❤", True, "misskey")
+        check(st["reaction"] == "❤", "... and another one replaces it (one reaction per note)")
+        social.react("https://misskey.io/notes/n1", "❤", False, "misskey")
+        check(st["reaction"] == "", "... and is taken back")
+        bluesky._remembered = lambda kind, key, ask, ttl=3600: ask()
+        rel = social.follow("https://bsky.app/profile/artist.bsky.social", True)
+        check(rel["following"] and "bsky" in st["follows"], "Bluesky: a follow is a record in the login's repository")
+        got = social.react("https://bsky.app/profile/did:plc:artist/post/p1", "like", True)
+        check(got[0]["on"] and got[0]["count"] == 6, "Bluesky: a like is a record, and the count says it at once", got)
+        sent.clear()
+        social.react("https://bsky.app/profile/did:plc:artist/post/p1", "like", False)
+        check(any("deleteRecord" in u and p.get("rkey") == "l1" for _m, u, p in sent), "... and unliking deletes that record", sent)
+        found = social.search("artist")
+        check({f["site"] for f in found} >= {"Mastodon", "Bluesky"}, "the search asks every site with a login", found)
+        try:
+            social.follow("https://www.pixiv.net/users/1", True)
+            check(False, "a cookie site is never followed from here")
+        except social.Unsupported:
+            check(True, "a cookie site is never followed from here")
+    finally:
+        net.get_json, net.post_json, accounts.secrets, accounts.load, accounts.accounts, accounts.logged_in = real
+
+
+def instagram_checks():
+    """Instagram through a made-up gallery-dl listing: an account's address is told from a post's, the login is required, a pinned post that is
+    older than the rest goes to the end of the walk (a complete source's early stop must not end on it), a stream-only clip is left out."""
+    from sourcerer import accounts
+    from sourcerer.sources import LoginRequired, _gdl, instagram, site_for
+    check(site_for("https://www.instagram.com/artist.name/") is instagram and site_for("https://www.instagram.com/p/ABC123/") is None
+          and site_for("https://www.instagram.com/reel/ABC/") is None, "Instagram: an account's address is one, a post's or a clip's is not")
+    check(instagram.normalize("https://instagram.com/Artist_1/reels/?igsh=x") == "https://www.instagram.com/Artist_1/", "... and is normalised to the account")
+    real = (_gdl.items, _gdl.available, accounts.logged_in, accounts.jar)
+    asked = []
+
+    def items(url, section, options, fields, **kw):
+        asked.append((url, section, options.get("sleep-request"), kw.get("site")))
+        f = lambda media, date, pinned=(), url=None: {"url": url or "https://scontent.cdninstagram.com/%s.jpg" % media, "media": media, "post": "P" + media,
+                                                       "num": 1, "ext": "jpg", "name": media, "date": date, "post_url": "", "w": 1080, "h": 1350, "pinned": list(pinned), "video": None}
+        yield [f("1", "2025-01-01T00:00:00Z", [5]), f("2", "2026-11-30T00:00:00Z", [5]), f("3", "2026-11-29T00:00:00Z"), f("4", "2026-11-28T00:00:00Z", url="ytdl:x")]
+        yield [f("5", "2026-11-01T00:00:00Z")]
+    _gdl.items, _gdl.available, accounts.jar = items, lambda: True, lambda key, fresh=False: {}
+    try:
+        accounts.logged_in = lambda key: False
+        try:
+            next(instagram.pages("https://www.instagram.com/artist/"))
+            check(False, "Instagram without a login asks for one")
+        except LoginRequired:
+            check(True, "Instagram without a login asks for one, and asks Instagram nothing")
+        check(not asked, "... (nothing was listed)", asked)
+        accounts.logged_in = lambda key: key == "instagram"
+        order = [m.remote_key for page in instagram.pages("https://www.instagram.com/artist/") for m in page]
+        check(order == ["instagram:2", "instagram:3", "instagram:5", "instagram:1"],
+              "a pinned post newer than the rest stays first, an older one goes to the end, a stream-only clip is left out", order)
+        check(asked[-1][0] == "https://www.instagram.com/artist/posts/" and asked[-1][1] == "instagram" and asked[-1][3] == instagram.HOME
+              and asked[-1][2] == instagram.OPTIONS["sleep-request"], "the account's posts are listed at gallery-dl's own slow pace, counted against the day", asked[-1])
+    finally:
+        _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

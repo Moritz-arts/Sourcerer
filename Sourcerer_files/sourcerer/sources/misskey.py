@@ -25,7 +25,8 @@ from .. import accounts, db, net
 KIND = "misskey"
 LABEL = "Misskey"
 PAGE = 30           # notes a request (the API allows 100; a sync reads a few pages only)
-PERMISSION = "read:account"     # what MiAuth asks the user to allow: enough to tell the token works
+# what MiAuth asks the user to allow: reading, and since v0.94 following and reacting (a login made before is asked to log in again when one is used)
+PERMISSION = "read:account,read:following,write:following,read:reactions,write:reactions"
 
 HOSTS = {"misskey.io", "misskey.design", "nijimiss.moe", "sushi.ski", "misskey.gg"}
 _URL = re.compile(r"^https?://([^/\s]+)/@([^/@?#\s]+)(?:@([^/?#\s]+))?", re.I)
@@ -277,3 +278,107 @@ def _media(host, note, f):
                  thumb=f.get("thumbnailUrl") or "", large=f["url"],
                  video=(f.get("type") or "").startswith("video/"),
                  width=props.get("width") or 0, height=props.get("height") or 0)
+
+
+# ---- acting as the login: follow, react, search (v0.94) -----------------------------------------------
+# Only what the user clicks, sent once (net.post_json: a write is never retried like a read). The artist may live on another server than
+# the login: the login's server is asked for its own copy of the account or the note.
+
+REACTIONS = ["❤", "👍", "😆", "🎉", "😮"]      # Misskey's own first choices in its reaction picker
+
+
+def _mine(prefer=""):
+    keys = [a["key"].split(":", 1)[1] for a in accounts.accounts() if a["key"].startswith("misskey:") and a["logged_in"]]
+    return prefer.lower() if prefer.lower() in keys else (keys[0] if keys else None)
+
+
+def _call(host, endpoint, body):
+    from . import LoginRequired
+    token = _token(host, force=True)
+    if not token:
+        raise LoginRequired("log in to %s under Manage Accounts" % host)
+    try:
+        return net.post_json("https://%s/api/%s" % (host, endpoint), json=dict(body, i=token), headers={"Authorization": "Bearer " + token})
+    except requests.HTTPError as e:
+        r, code = e.response, ""
+        try:
+            code = (r.json().get("error") or {}).get("code") or ""
+        except Exception:
+            pass
+        if code in ("PERMISSION_DENIED", "AUTHENTICATION_FAILED") or (r is not None and r.status_code in (401, 403)):
+            raise LoginRequired("log in to %s again under Manage Accounts, so Sourcerer may follow and react as you" % host) from e
+        if code == "ALREADY_FOLLOWING" or code == "NOT_FOLLOWING" or code == "ALREADY_REACTED" or code == "NOT_REACTED":
+            return {}
+        raise
+
+
+def _their_id(host, url):
+    their, user = _parse(url)
+    try:
+        return _call(host, "users/show", {"username": user, "host": None if their.lower() == host else their})["id"]
+    except requests.HTTPError:
+        found = _call(host, "ap/show", {"uri": url})
+        if found.get("type") != "User":
+            raise LookupError("%s does not know this account" % host)
+        return found["object"]["id"]
+
+
+def relation(url):
+    host = _mine(_parse(url)[0])
+    if not host:
+        return None
+    rel = _call(host, "users/relation", {"userId": _their_id(host, url)})
+    rel = rel[0] if isinstance(rel, list) and rel else rel
+    return {"following": bool(rel.get("isFollowing") or rel.get("hasPendingFollowRequestFromYou")), "as": (accounts.load("misskey:" + host) or {}).get("user", "")}
+
+
+def follow(url, on):
+    host = _mine(_parse(url)[0])
+    if not host:
+        return None
+    _call(host, "following/create" if on else "following/delete", {"userId": _their_id(host, url)})
+    return relation(url)
+
+
+def _note(host, post_url):
+    m = re.match(r"^https?://([^/]+)/notes/([0-9a-z]+)", post_url or "", re.I)
+    if m and m.group(1).lower() == host:
+        return _call(host, "notes/show", {"noteId": m.group(2)})
+    found = _call(host, "ap/show", {"uri": post_url})
+    if found.get("type") != "Note":
+        raise LookupError("%s does not know this note" % host)
+    return found["object"]
+
+
+def _reactions(note):
+    counts, mine = note.get("reactions") or {}, note.get("myReaction") or ""
+    shown = REACTIONS + [r for r in sorted(counts, key=lambda r: -counts[r]) if r not in REACTIONS and not r.startswith(":")][:3]
+    return [{"id": r, "label": r, "emoji": r, "on": mine == r, "count": counts.get(r, 0)} for r in shown]
+
+
+def reactions(post_url):
+    host = _mine(urllib.parse.urlsplit(post_url).hostname or "")
+    return _reactions(_note(host, post_url)) if host else None
+
+
+def react(post_url, what, on):
+    host = _mine(urllib.parse.urlsplit(post_url).hostname or "")
+    if not host:
+        return None
+    note = _note(host, post_url)
+    if note.get("myReaction"):                       # one reaction per note: the old one goes first
+        _call(host, "notes/reactions/delete", {"noteId": note["id"]})
+    if on:
+        _call(host, "notes/reactions/create", {"noteId": note["id"], "reaction": what})
+    return _reactions(_call(host, "notes/show", {"noteId": note["id"]}))
+
+
+def search(query):
+    host = _mine()
+    if not host:
+        return []
+    found = _call(host, "users/search", {"query": query.lstrip("@"), "limit": 10, "origin": "combined"}) or []
+    return [{"url": "https://%s/@%s" % (u.get("host") or host, u["username"]),
+             "name": re.sub(r":[\w+-]+:", "", u.get("name") or "").strip() or u["username"],
+             "handle": "@%s@%s" % (u["username"], u.get("host") or host), "avatar": u.get("avatarUrl") or ""}
+            for u in found if u.get("username")]

@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 KIND = "mastodon"
 LABEL = "Mastodon"
 OOB = "urn:ietf:wg:oauth:2.0:oob"
-SCOPES = "read"
+# write:follows and write:favourites for Follow and Like (v0.94): a login made before can only read and is asked to log in again when one is used.
+SCOPES = "read write:follows write:favourites write:statuses"
 
 _URL = re.compile(r"^https?://([^/\s]+)/(?:@|users/)([^/@?#\s]+)(?:@([^/?#\s]+))?", re.I)
 # Sites whose profile links look like the fediverse's (/@name, /users/name)
@@ -306,3 +307,103 @@ def _media(server, status, media, src):
                  mime=kinds.type_of(url) or ("audio/mpeg" if media.get("type") == "audio" else ""),
                  width=((media.get("meta") or {}).get("original") or {}).get("width") or 0,
                  height=((media.get("meta") or {}).get("original") or {}).get("height") or 0)
+
+
+# ---- acting as the login: follow, like, boost, search (v0.94) ----------------------------------------
+# Only what the user clicks: one request each, through the login's own lane. The artist's account may live on another server
+# than the login; the login's server is asked for its own copy (its id there) by name or, failing that, by the address.
+
+def _mine(prefer=""):
+    """The server of a Mastodon login, the artist's own server first; None without one."""
+    keys = [a["key"].split(":", 1)[1] for a in accounts.accounts() if a["key"].startswith("mastodon:") and a["logged_in"]]
+    return prefer.lower() if prefer.lower() in keys else (keys[0] if keys else None)
+
+
+def _call(server, method, path, params=None, version="v1"):
+    """A request as the login. A login made for reading only answers 403 'outside the authorized scopes': it is asked to log in again."""
+    from . import LoginRequired
+    auth = _auth(server, force=True)
+    if not auth:
+        raise LoginRequired("log in to %s under Manage Accounts" % server)
+    url = "https://%s/api/%s/%s" % (server, version, path)
+    try:
+        return net.post_json(url, data=params, headers=auth) if method == "POST" else net.get_json(url, params, headers=auth)
+    except requests.HTTPError as e:
+        r = e.response
+        if r is not None and r.status_code in (401, 403):
+            raise LoginRequired("log in to %s again under Manage Accounts, so Sourcerer may follow and like as you" % server) from e
+        raise
+
+
+def _their_id(server, url):
+    """The artist's account id on the login's server."""
+    host, user = _parse(url)
+    acct = user if host.lower() == server else "%s@%s" % (user, host)
+    try:
+        return _call(server, "GET", "accounts/lookup", {"acct": acct})["id"]
+    except requests.HTTPError:
+        found = _call(server, "GET", "search", {"q": "@" + acct, "type": "accounts", "resolve": "true", "limit": 1}, version="v2").get("accounts") or []
+        if not found:
+            raise LookupError("%s does not know this account" % server)
+        return found[0]["id"]
+
+
+def relation(url):
+    server = _mine(_parse(url)[0])
+    if not server:
+        return None
+    rel = (_call(server, "GET", "accounts/relationships", {"id[]": _their_id(server, url)}) or [{}])[0]
+    return {"following": bool(rel.get("following") or rel.get("requested")), "as": (accounts.load("mastodon:" + server) or {}).get("user", "")}
+
+
+def follow(url, on):
+    server = _mine(_parse(url)[0])
+    if not server:
+        return None
+    rel = _call(server, "POST", "accounts/%s/%s" % (_their_id(server, url), "follow" if on else "unfollow"))
+    return {"following": bool(rel.get("following") or rel.get("requested")), "as": (accounts.load("mastodon:" + server) or {}).get("user", "")}
+
+
+_POST_ID = re.compile(r"^https?://([^/]+)/@[^/]+/(\d+)")
+
+
+def _status(server, post_url):
+    """The post as the login's server knows it (its own id, favourited, reblogged, the counts)."""
+    m = _POST_ID.match(post_url or "")
+    if m and m.group(1).lower() == server:
+        return _call(server, "GET", "statuses/" + m.group(2))
+    found = _call(server, "GET", "search", {"q": post_url, "type": "statuses", "resolve": "true", "limit": 1}, version="v2").get("statuses") or []
+    if not found:
+        raise LookupError("%s does not know this post" % server)
+    return found[0]
+
+
+def _reactions(st):
+    return [{"id": "like", "label": "Favourite", "icon": "star", "on": bool(st.get("favourited")), "count": st.get("favourites_count") or 0},
+            {"id": "boost", "label": "Boost", "icon": "repeat", "on": bool(st.get("reblogged")), "count": st.get("reblogs_count") or 0}]
+
+
+def reactions(post_url):
+    server = _mine(urllib.parse.urlsplit(post_url).hostname or "")
+    return _reactions(_status(server, post_url)) if server else None
+
+
+def react(post_url, what, on):
+    server = _mine(urllib.parse.urlsplit(post_url).hostname or "")
+    if not server:
+        return None
+    st = _status(server, post_url)
+    verb = {"like": ("favourite", "unfavourite"), "boost": ("reblog", "unreblog")}[what][0 if on else 1]
+    st = _call(server, "POST", "statuses/%s/%s" % (st["id"], verb))
+    return _reactions(st.get("reblog") or st if what == "boost" and on else st)
+
+
+def search(query):
+    server = _mine()
+    if not server:
+        return []
+    found = _call(server, "GET", "search", {"q": query, "type": "accounts", "resolve": "true", "limit": 10}, version="v2").get("accounts") or []
+    return [{"url": a["url"], "name": re.sub(r":[\w+-]+:", "", a.get("display_name") or "").strip() or a.get("username", ""),
+             "handle": "@" + a.get("acct", "") + ("" if "@" in a.get("acct", "") else "@" + server),
+             "avatar": "" if (a.get("avatar_static") or "").endswith("/missing.png") else a.get("avatar_static") or ""}
+            for a in found if a.get("url")]

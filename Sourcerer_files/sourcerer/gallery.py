@@ -80,7 +80,7 @@ SEED_AGE = 7 * 86400         # a snapshot older than this is not shown (its link
 OFFLINE_AGE = 30 * 86400     # ... except in All artists on a login site, which is nothing BUT snapshots (see _Source.offline): its links stay good
 AHEAD = 24                   # a source with fewer pictures waiting than this is asked for its next page already
 POOL = 6                     # listings running at once, all galleries together
-SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
+SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku", "instagram")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
 LIBRARY_ROWS = 120           # posts one read of the library hands out: one artist's gallery ...
 LIBRARY_ROWS_ALL = 60        # ... and All artists', which reads many sources at once (and only needs what its window holds)
 # The time a files row sorts by: the time its saved file was given (files.stamp: the post's date, or its place in the listing), else the post's own
@@ -776,6 +776,12 @@ def info(gallery_id, number):
     if data.get("posted"):
         m.posted = data["posted"]                    # the date is known now (the picture's own page: it wins over an estimate): the viewer and the item say so
     return data
+
+
+def post_of(gallery_id, number):
+    """(site kind, post address) of an item a listing handed out (the reactions act on it: never on an address the page names)."""
+    s, m = _get(gallery_id).items[number]
+    return s.kind, m.post_url or ""
 
 
 def progress(gallery_id):

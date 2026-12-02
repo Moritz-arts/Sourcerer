@@ -660,8 +660,8 @@ $("merge-go").addEventListener("click", function () {
 // site (two pixiv accounts are more likely two people, whatever their names say) are offered too, with that said, because a main and
 // a second account of one artist look exactly so. *Open* shows an artist in Sourcerer to compare with your own eyes (the dialog waits
 // behind a button), *Not the same* is kept for good.
-var ONE_PER_SITE = ["bluesky", "x", "pixiv", "patreon", "pixivfanbox", "fantia", "poipiku"];
-var KIND_NAMES = { bluesky: "Bluesky", x: "X", pixiv: "pixiv", patreon: "Patreon", pixivfanbox: "pixivFanbox", fantia: "Fantia", poipiku: "PoiPiku" };
+var ONE_PER_SITE = ["bluesky", "x", "pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "instagram"];
+var KIND_NAMES = { bluesky: "Bluesky", x: "X", pixiv: "pixiv", patreon: "Patreon", pixivfanbox: "pixivFanbox", fantia: "Fantia", poipiku: "PoiPiku", instagram: "Instagram" };
 var MAX_SHARERS = 8;
 var C = { groups: [], parked: false };
 function oneKinds(a) { return a.sources.map(function (s) { return s.kind; }).filter(function (k) { return ONE_PER_SITE.indexOf(k) >= 0; }); }
@@ -1066,6 +1066,10 @@ $("br-sort").value = S.brSort; $("br-count").value = S.brCount;
 try { S.brHidden = JSON.parse(localStorage.getItem(BR_HIDDEN) || "{}"); } catch (e) { S.brHidden = {}; }
 try { S.brFolded = JSON.parse(localStorage.getItem(BR_FOLDED) || "{}"); } catch (e) { S.brFolded = {}; }      // the list's folded groups
 try { S.brFit = localStorage.getItem(BR_FIT) === "full" ? "full" : "square"; } catch (e) {}
+// The gallery's order: by date (newest first, the days as groups) or by source (a group per site, newest first in each); a group folds.
+var GAL_GROUP = "sourcerer.gallery.group", GAL_FOLDED = "sourcerer.gallery.folded";
+S.galGroup = "date"; S.galFolded = {};
+try { S.galGroup = localStorage.getItem(GAL_GROUP) === "source" ? "source" : "date"; S.galFolded = JSON.parse(localStorage.getItem(GAL_FOLDED) || "{}") || {}; } catch (e) {}
 
 // A gallery the user has left stays: it keeps loading on the server, its posts stay here, and picking the artist
 // again shows it at once, where it was -- no new request to any site. (The filter never asks a site: it only hides.)
@@ -1314,6 +1318,7 @@ function galPoll(g) {
 // Opens an artist's gallery -- or shows the one kept aside, as it was. fresh: open it again whatever is kept.
 function browseOpen(id, fresh) {
   closeMenu();
+  brFollows(id);
   var a = id ? artistById(id) : null;
   if (id && !a) id = 0;                         // the artist is gone: All artists
   S.brArtist = id || 0;
@@ -1441,8 +1446,8 @@ function proxyOf(it, size) {
 }
 
 // A site's mark instead of its name; "" for a site without one (the caller writes the name then).
-var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", XenForo: "xenforo", Booru: "booru" };
-var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, xenforo: 1, booru: 1 };
+var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", Instagram: "instagram", XenForo: "xenforo", Booru: "booru" };
+var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, instagram: 1, xenforo: 1, booru: 1 };
 var MANY_KINDS = { mastodon: 1, misskey: 1, xenforo: 1, booru: 1 };      // software many sites run: each wears its own icon (sources.MANY)
 var ICON_FAILED = {};                                                     // host -> when its icon last failed to load: the software's mark stands in, and the icon is asked for again after ICON_RETRY
 var ICON_RETRY = 10 * 60 * 1000;                                          // a forum that rested (503) when its tiles were first drawn gets its icon once the rest is over; a 404 costs the server nothing (kept for an hour)
@@ -1493,14 +1498,14 @@ function dayLabel(at) {
 }
 // The tiles newest first (stable: tiles of one time keep their places; an undated one takes the time of the one before it). Only the tiles from the first
 // one out of place are moved, so a page that adds to the end leaves the rest alone.
-function galOrder(grid, byNumber) {
+function galOrder(grid, bySource) {
   var tiles = Array.prototype.slice.call(grid.children).filter(function (t) { return !t.classList.contains("gal-day"); });
   var time = Infinity, keyed = tiles.map(function (t, n) {
     var it = G.items[+t.dataset.i], at = it && itemDate(it);
     if (at) time = at.getTime();
-    return { t: t, k: byNumber ? -(+t.dataset.i) : time, n: n };
+    return { t: t, k: time, s: bySource && it ? it.source.toLowerCase() : "", n: n };
   });
-  keyed.sort(function (a, b) { return (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
+  keyed.sort(function (a, b) { return (a.s > b.s) - (a.s < b.s) || (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
   var from = 0;
   while (from < tiles.length && keyed[from].t === tiles[from]) from++;
   for (var n = from; n < keyed.length; n++) grid.appendChild(keyed[n].t);
@@ -1510,7 +1515,7 @@ function galNeighbour(i, by) {
   var t = $("gal-grid").querySelector('.gal-tile[data-i="' + i + '"]');
   while (t) {
     t = by > 0 ? t.nextElementSibling : t.previousElementSibling;
-    if (t && t.classList.contains("gal-tile") && !t.classList.contains("hidden")) return +t.dataset.i;
+    if (t && t.classList.contains("gal-tile") && !t.classList.contains("hidden") && !t.classList.contains("folded")) return +t.dataset.i;
   }
   return -1;
 }
@@ -1519,17 +1524,42 @@ function galDays() {
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
   if (!G) return;
   // Newest on top whatever the lines say: the server hands posts out newest first only per source (a slow source's later page brings newer
-  // posts below older ones), and testers read that as "the gallery is random". The days' lines are only drawn when asked for.
-  galOrder(grid);
-  if (S.settings.show_days !== "1") return;
-  var last = "";
-  Array.prototype.slice.call(grid.children).forEach(function (t) {
+  // posts below older ones), and testers read that as "the gallery is random". By source: a group per site, newest first in each.
+  var bySource = S.galGroup === "source";
+  galOrder(grid, bySource);
+  var tiles = Array.prototype.slice.call(grid.children);
+  if (!bySource && S.settings.show_days !== "1") {
+    tiles.forEach(function (t) { t.classList.toggle("folded", false); });
+    return;
+  }
+  // Two passes: which group each tile is in (an undated post stays with the one before it), then the heads with their counts.
+  var cur = "", groups = [], count = {};
+  tiles.forEach(function (t) {
     if (t.classList.contains("hidden")) return;
-    var it = G.items[+t.dataset.i], at = it && itemDate(it), label = at ? dayLabel(at) : "";
-    if (!label || label === last) return;
-    last = label;
-    t.insertAdjacentHTML("beforebegin", '<div class="gal-day"><span>' + esc(label) + "</span></div>");
+    var it = G.items[+t.dataset.i], at = it && itemDate(it);
+    var label = bySource ? (it ? it.source : "") : (at ? dayLabel(at) : cur);
+    if (label && label !== cur) { cur = label; groups.push({ t: t, label: label }); }
+    var key = (bySource ? "s:" : "d:") + cur;
+    count[key] = (count[key] || 0) + 1;
+    t.classList.toggle("folded", !!cur && !!S.galFolded[key]);
   });
+  groups.forEach(function (g) {
+    var key = (bySource ? "s:" : "d:") + g.label, it = G.items[+g.t.dataset.i];
+    var mark = bySource && it ? siteLogo(it.source, it.kind, it.host) : "";
+    g.t.insertAdjacentHTML("beforebegin", '<div class="gal-day fold" role="button" data-grp="' + esc(key) + '" aria-expanded="' + !S.galFolded[key] + '">' +
+      icon("chevron-right", "fold-ic") + mark + "<span>" + esc(g.label) + "</span><small>" + count[key] + "</small></div>");
+  });
+}
+function galGroupBy(mode, keep) {
+  S.galGroup = mode;
+  if (keep) { try { localStorage.setItem(GAL_GROUP, mode); } catch (e) {} }
+  $$("#gal-group [data-group]").forEach(function (b) { b.classList.toggle("selected", b.dataset.group === mode); });
+  if (G) { galDays(); galLayout(); }
+}
+function galFoldGroup(key) {
+  if (S.galFolded[key]) delete S.galFolded[key]; else S.galFolded[key] = 1;
+  try { localStorage.setItem(GAL_FOLDED, JSON.stringify(S.galFolded)); } catch (e) {}
+  galDays(); galLayout();
 }
 
 function tileHtml(it, i) {
@@ -1651,9 +1681,9 @@ function viewItem(i) {
   // Top left the site's mark; bottom left who it is -- picture and name -- and what is known of the file.
   $("gal-source").innerHTML = siteLogo(it.source, it.kind, it.host) || '<b>' + esc(it.source) + "</b>";
   $("gal-source").title = it.source;
-  $("gal-who").innerHTML = avatarHtml(artistById(it.artist_id) || { name: it.artist }) + "<span>" + esc(it.artist) + "</span>";
   galInfoLine(i);
   galAbout(it);
+  galReactions(it);
   galDlState(it);
   $("gal-view").classList.remove("hidden");
   // Near the end of what is listed: the next page, before it is needed.
@@ -1674,10 +1704,16 @@ function galUnplayable(it) {
   toast("This file cannot be shown here" + (it.post ? " - press O to open its post." : "."), true);
 }
 
+// The same three things on every site, in the same place: the file's name, then the artist and the date (testers: "a uniform full size bar --
+// name, artist, date"); after them what is known of the file itself.
 function galInfoLine(i) {
-  var it = G.items[i];
-  $("gal-info").textContent = [it.posted ? new Date(it.posted).toLocaleString() : "",
-    it.w ? it.w + " × " + it.h : "", it.fname || "", (i + 1) + " / " + G.items.length + (G.done ? "" : "+")].filter(Boolean).join(" · ");
+  var it = G.items[i], a = it.about || {};
+  var w = it.w || a.width, h = it.h || a.height;
+  $("gal-who").innerHTML = avatarHtml(artistById(it.artist_id) || { name: it.artist }) +
+    '<span class="gal-id"><b>' + esc(it.fname || a.title || "Untitled") + "</b><small>" +
+    esc([it.artist, it.posted ? new Date(it.posted).toLocaleString() : "No date"].join(" · ")) + "</small></span>";
+  $("gal-who").title = it.fname || "";
+  $("gal-info").textContent = [w ? w + " × " + h : "", a.size || "", (i + 1) + " / " + G.items.length + (G.done ? "" : "+")].filter(Boolean).join(" · ");
 }
 
 // What the site knows of the picture beyond its listing -- a forum's title, description, who and when, size, views -- asked when the
@@ -1696,10 +1732,7 @@ function galAbout(it) {
 }
 function galAboutShow(it) {
   var a = it.about || {}, bits = [];
-  if (a.author) bits.push("by " + a.author);
-  if (a.posted) bits.push(new Date(a.posted).toLocaleString());
-  if (a.width) bits.push(a.width + " × " + a.height);
-  if (a.size) bits.push(a.size);
+  if (a.author && a.author !== it.artist) bits.push("by " + a.author);      // (name, artist, date, size: the bar says them)
   ["views", "likes", "comments"].forEach(function (k) { if (a[k]) bits.push(a[k] + " " + k); });
   var box = $("gal-about");
   box.innerHTML = (a.title ? "<b>" + esc(a.title) + "</b>" : "") + (a.description ? "<p>" + esc(a.description) + "</p>" : "") +
@@ -1748,6 +1781,8 @@ function closeView() {
 }
 
 $("gal-grid").addEventListener("click", function (e) {
+  var head = e.target.closest(".gal-day[data-grp]");
+  if (head) return void galFoldGroup(head.dataset.grp);
   var tile = e.target.closest(".gal-tile");
   if (!tile) return;
   var i = +tile.dataset.i;
@@ -2217,7 +2252,7 @@ function galLayout() {
   }
   var tiles = [];
   Array.prototype.forEach.call(grid.children, function (t) {
-    if (t.classList.contains("hidden")) return;
+    if (t.classList.contains("hidden") || t.classList.contains("folded")) return;
     if (t.classList.contains("gal-day")) { run(tiles); tiles = []; return; }          // a day's line ends the row before it
     tiles.push(t);
   });
@@ -2256,6 +2291,11 @@ $("gal-fit").addEventListener("click", function (e) {
   if (b && b.dataset.fit !== S.brFit) galFit(b.dataset.fit, true);
 });
 galFit(S.brFit, false);
+$("gal-group").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-group]");
+  if (b && b.dataset.group !== S.galGroup) galGroupBy(b.dataset.group, true);
+});
+galGroupBy(S.galGroup, false);
 $("br-edit").addEventListener("click", function () { artistAct("edit", G && G.artist); });
 $("br-refresh").addEventListener("click", function () { artistAct("sync", G && G.artist); });
 $("br-folder").addEventListener("click", function () { artistAct("folder", G && G.artist); });
@@ -2276,6 +2316,120 @@ document.addEventListener("keydown", function (e) {
 }, true);
 $("br-search").addEventListener("input", renderBrowseList);
 $("br-add").addEventListener("click", function () { openCard(null); });
+
+// ---- following, reactions, finding an artist (v0.94; Mastodon, Misskey, Bluesky through the user's own logins: social.py) ----
+var SOCIAL = { mastodon: 1, misskey: 1, bluesky: 1 };
+var FOLLOWS = {};                                 // artist id -> {at, list}: asked when the artist is opened, kept two minutes
+function brFollows(id) {
+  var box = $("br-follows");
+  box.innerHTML = "";
+  var a = id ? artistById(id) : null;
+  if (!a || !(a.sources || []).some(function (s) { return SOCIAL[(s.kind || "").toLowerCase()] || /^(Mastodon|Misskey|Bluesky)$/.test(s.label); })) return;
+  var kept = FOLLOWS[id];
+  if (kept && Date.now() - kept.at < 120000) return brFollowsDraw(id, kept.list);
+  api("POST", "/api/artists/" + id + "/follows", {}).then(function (list) {
+    FOLLOWS[id] = { at: Date.now(), list: list };
+    if (S.brArtist === id) brFollowsDraw(id, list);
+  }).catch(function () {});
+}
+function brFollowsDraw(id, list) {
+  var several = list.filter(function (f) { return !f.error; }).length > 1;
+  $("br-follows").innerHTML = list.filter(function (f) { return !f.error; }).map(function (f) {
+    return '<button type="button" data-follow="' + f.source + '" class="' + (f.following ? "on" : "") + '" title="' +
+      esc((f.following ? "You follow this account as " : "Follow it as ") + (f.as || "your login") + " on " + f.site + (f.following ? " -- click to unfollow" : "")) + '">' +
+      icon(f.following ? "user-check" : "user-plus") + (f.following ? "Following" : "Follow") + (several ? " · " + esc(f.site) : "") + "</button>";
+  }).join("");
+}
+$("br-follows").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-follow]"), id = S.brArtist;
+  if (!b || !FOLLOWS[id]) return;
+  var f = FOLLOWS[id].list.filter(function (x) { return String(x.source) === b.dataset.follow; })[0];
+  if (!f) return;
+  b.disabled = true;
+  api("POST", "/api/artists/" + id + "/follows", { source: f.source, on: !f.following }).then(function (d) {
+    f.following = d.following;
+    toast((d.following ? "Following " : "Unfollowed ") + f.site);
+    if (S.brArtist === id) brFollowsDraw(id, FOLLOWS[id].list);
+  }).catch(function (err) { b.disabled = false; fail(err); });
+});
+
+// The post's reactions as the login sees them, under the viewer's bar: the site's own (Mastodon: favourite and boost, Bluesky: like and
+// repost, Misskey: emoji). Asked once per picture opened; a site without a login shows none.
+function galReactions(it) {
+  var box = $("gal-react");
+  box.innerHTML = "";
+  if (!SOCIAL[it.kind] || !it.post || !G || !G.id) return;
+  if (it.reactions) return galReactDraw(it);
+  var g = G;
+  api("POST", "/api/gallery/reactions", { gallery: g.id, n: it.id }).then(function (d) {
+    it.reactions = d.reactions || [];
+    if (g === G && G.items[G.view] === it) galReactDraw(it);
+  }).catch(function () { it.reactions = []; });
+}
+function galReactDraw(it) {
+  $("gal-react").innerHTML = (it.reactions || []).map(function (r) {
+    return '<button type="button" data-react="' + esc(r.id) + '" class="' + (r.on ? "on" : "") + '" title="' + esc(r.label + (r.on ? " (click to take it back)" : "")) + '">' +
+      (r.icon ? icon(r.icon) : "<span>" + esc(r.emoji || r.label) + "</span>") + (r.count ? "<small>" + r.count + "</small>" : "") + "</button>";
+  }).join("");
+}
+$("gal-react").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-react]");
+  if (!b || !G || G.view < 0) return;
+  e.stopPropagation();
+  var it = G.items[G.view], r = (it.reactions || []).filter(function (x) { return x.id === b.dataset.react; })[0], g = G;
+  if (!r) return;
+  b.disabled = true;
+  api("POST", "/api/gallery/reactions", { gallery: g.id, n: it.id, what: r.id, on: !r.on }).then(function (d) {
+    it.reactions = d.reactions || it.reactions;
+    if (g === G && G.items[G.view] === it) galReactDraw(it);
+  }).catch(function (err) { b.disabled = false; fail(err); });
+});
+
+// Find an artist: the user's logins search their sites; a result is followed, or made a card, from here.
+var FIND = [];
+$("br-find").addEventListener("click", function () {
+  $("find-list").innerHTML = "";
+  $("dlg-find").showModal();
+  $("find-q").focus();
+});
+$("form-find").addEventListener("submit", function (e) {
+  e.preventDefault();
+  var q = $("find-q").value.trim();
+  if (q.length < 2) return;
+  $("find-list").innerHTML = '<p class="hint">Searching…</p>';
+  api("POST", "/api/search", { q: q }).then(function (d) {
+    FIND = d.found || [];
+    var known = {};
+    S.artists.forEach(function (a) { (a.sources || []).forEach(function (s) { known[(s.url || "").toLowerCase()] = a; }); });
+    $("find-list").innerHTML = FIND.length ? FIND.map(function (f, n) {
+      var have = known[f.url.toLowerCase()];
+      return '<div class="find-item">' + (f.avatar ? '<img src="' + esc(f.avatar) + '" alt="" referrerpolicy="no-referrer">' : avatarHtml({ name: f.name })) +
+        '<span class="who"><b>' + esc(f.name) + "</b><small>" + esc(f.handle + " · " + f.site) + "</small></span>" +
+        '<button type="button" data-find-follow="' + n + '">' + icon("user-plus") + " Follow</button>" +
+        (have ? '<button type="button" data-find-open="' + have.id + '">Open card</button>'
+              : '<button type="button" class="primary" data-find-add="' + n + '">' + icon("plus") + " Add card</button>") + "</div>";
+    }).join("") : '<p class="hint">Nothing found -- or no login of Mastodon, Misskey or Bluesky is saved (Manage Accounts).</p>';
+  }).catch(function (err) { $("find-list").innerHTML = ""; fail(err); });
+});
+$("find-list").addEventListener("click", function (e) {
+  var b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.findOpen) { $("dlg-find").close(); return void browseOpen(+b.dataset.findOpen); }
+  var f = FIND[+(b.dataset.findFollow || b.dataset.findAdd)];
+  if (!f) return;
+  b.disabled = true;
+  if (b.dataset.findFollow) {
+    return api("POST", "/api/follow", { url: f.url, on: true }).then(function () {
+      b.innerHTML = icon("user-check") + " Following"; toast("Following " + f.handle);
+    }).catch(function (err) { b.disabled = false; fail(err); });
+  }
+  api("POST", "/api/artists", { name: f.name, folder: "", sources: [f.url], passwords: {}, layout: "together", dedupe: "best", master: "",
+                               auto_download: false, download_now: false }).then(function (d) {
+    b.textContent = "Added"; toast("Card made for " + f.name);
+    lastKey = ""; galDrop(0);
+    load();
+  }).catch(function (err) { b.disabled = false; fail(err); });
+});
 function brSortTo(v) {                         // one order for both lists: Browse's and the Artists view's selects say the same
   S.brSort = brOrder(v);
   $("br-sort").value = $("av-sort").value = S.brSort;
@@ -2965,7 +3119,7 @@ var ACC_DOT = { ok: "Works", warn: "Works, but needs attention", error: "Ran out
 
 // A login's site mark with its status dot in the corner (the same as Browse's chips); the bare dot for a
 // type without a mark. The account types are the sites' own names.
-var ACC_LOGOS = { bluesky: "bluesky", mastodon: "mastodon", misskey: "misskey", pixiv: "pixiv", pixivfanbox: "pixivfanbox", fantia: "fantia", poipiku: "poipiku", patreon: "patreon", x: "x", xenforo: "xenforo", booru: "booru" };
+var ACC_LOGOS = { bluesky: "bluesky", mastodon: "mastodon", misskey: "misskey", pixiv: "pixiv", pixivfanbox: "pixivfanbox", fantia: "fantia", poipiku: "poipiku", instagram: "instagram", patreon: "patreon", x: "x", xenforo: "xenforo", booru: "booru" };
 function accMark(type, dot) {
   var d = '<i class="dot ' + dot + '" title="' + ACC_DOT[dot] + '"></i>';
   return ACC_LOGOS[type] ? '<span class="mark"><svg class="ic logo" aria-hidden="true"><use href="#l-' + ACC_LOGOS[type] + '"/></svg>' + d + "</span>" : d;
