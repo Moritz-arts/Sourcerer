@@ -79,7 +79,9 @@ HOSTS = {"www.pixiv.net": (1, 1.5), "i.pximg.net": (2, 0.4), "www.patreon.com": 
          "downloads.fanbox.cc": (2, 0.6), "api.fanbox.cc": (1, 1.5), "fantia.jp": (1, 1.5), "c.fantia.jp": (2, 0.6),
          # PoiPiku's robots.txt asks for a crawl delay of 5 s on its pages; its picture hosts (cdn., img.) are a public CDN and keep the speed chosen:
          # at 2 at once and 0.6 s apart a page of 60 thumbnails took 18 s.
-         "poipiku.com": (1, 5.0)}
+         "poipiku.com": (1, 5.0),
+         # Instagram locks accounts that read like a program: its pages one at a time, 6 s apart (gallery-dl's own pace); its CDN keeps the speed chosen.
+         "www.instagram.com": (1, 6.0), "i.instagram.com": (1, 6.0)}
 # Not retried on a 429 or a bot check. pixiv's terms forbid "large numbers of
 # actions within a short period"; tools that kept retrying there had accounts restricted.
 STOP_HOSTS = {"www.pixiv.net"}
@@ -167,7 +169,7 @@ KNOBS = [
     _knob("browse_n", "browse", "Pictures at once, sites with your login", "", 1, 12, 1, "high", 6, 10, True),
 ] + [_knob("limit_" + key, "limits", label, "requests", low, high, 50, "high", default, default * 2, True, default=default)
      for key, label, default, low, high in (("pixiv", "pixiv", 1500, 200, 6000), ("patreon", "Patreon", 1500, 200, 6000), ("x", "X", 600, 100, 3000),
-                                            ("pixivfanbox", "pixivFanbox", 300, 50, 1500), ("fantia", "Fantia", 300, 50, 1500), ("poipiku", "PoiPiku", 1000, 100, 4000),
+                                            ("pixivfanbox", "pixivFanbox", 300, 50, 1500), ("fantia", "Fantia", 300, 50, 1500), ("poipiku", "PoiPiku", 1000, 100, 4000), ("instagram", "Instagram", 200, 50, 1500),
                                             ("other", "Forums and other sites with a login", 3000, 200, 10000))]
 _BY_KEY = {k["key"]: k for k in KNOBS}
 _SPEED_KEYS = {k["key"] for k in KNOBS if k["group"] != "limits"}
@@ -317,7 +319,7 @@ def day_limit(site):
 # these web endpoints: the figures are guesses (the research of 2026-10-21 put X at 300-500 and the feeds' sites far lower),
 # kept where users were not locked so far, and tuned by what the tally says (note(), the log's "requests today" lines).
 # pixiv's terms name no number; Pikura's users saw 24-72 h suspensions after long batch runs.
-BUDGETS = {"pixiv": 1500, "patreon": 1500, "x": 600, "pixivfanbox": 300, "fantia": 300, "poipiku": 1000}
+BUDGETS = {"pixiv": 1500, "patreon": 1500, "x": 600, "pixivfanbox": 300, "fantia": 300, "poipiku": 1000, "instagram": 200}
 BUDGET = 3000
 BOT_REST = (12, 24)         # hours a site rests after it answered with a block page (not a challenge that passes)
 FILE_REFUSALS = 8           # different files in a row a site may refuse before it rests (a page, a list or an API call: three)
@@ -334,9 +336,9 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
           "patreonusercontent.com": "patreon", "x.com": "x", "twitter.com": "x", "twimg.com": "x",
           "bsky.app": "bluesky", "bsky.network": "bluesky", "bsky.social": "bluesky",
           "misskey.io": "misskey", "misskeyusercontent.jp": "misskey", "fanbox.cc": "pixivfanbox", "fantia.jp": "fantia",
-          "poipiku.com": "poipiku"}
+          "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram"}
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
-         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku"}
+         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
 NOTICES = []                # callbacks(site, text): something that is no rest but the activity log should say, once a day (_keep_for_browse)
 _noticed = set()            # (site, day) of the notices said
