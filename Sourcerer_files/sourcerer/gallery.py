@@ -531,7 +531,7 @@ class _Gallery:
             chunk = todo[i:i + 150]
             marks = ",".join("(?, ?)" for _ in chunk)
             with db.connect() as con:
-                for r in con.execute("SELECT id, artist_id, remote_key, sha256, path, width FROM files WHERE "
+                for r in con.execute("SELECT id, artist_id, remote_key, sha256, path, width, height FROM files WHERE "
                                      "(artist_id, remote_key) IN (VALUES %s)" % marks,
                                      [v for p in chunk for v in p]):
                     self.saved[(r["artist_id"], r["remote_key"])] = dict(r)
@@ -647,6 +647,8 @@ class _Gallery:
         self.told[number] = bool(mine)
         if mine:
             d["saved"] = True
+            if not d["w"] and mine.get("width"):     # a listing that says no size (a forum's attachment browser): the library's copy knows it
+                d["w"], d["h"] = mine["width"], mine.get("height") or 0
             if mine["path"]:                         # the library's copy: no request at all
                 d["large"] = "/api/gallery/file/%d" % mine["id"]
                 if gif:
@@ -1003,7 +1005,7 @@ def download(gallery_id, number):
     if not done:
         raise RuntimeError("the download did not go through -- see the activity log")
     with db.connect() as con:
-        row = con.execute("SELECT id, artist_id, remote_key, sha256, path, width FROM files WHERE artist_id = ? "
+        row = con.execute("SELECT id, artist_id, remote_key, sha256, path, width, height FROM files WHERE artist_id = ? "
                           "AND remote_key = ?", (artist["id"], m.remote_key)).fetchone()
     if row:
         g.saved[(artist["id"], m.remote_key)] = dict(row)
