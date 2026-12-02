@@ -10,7 +10,7 @@ what people download and unpack is these folders, unchanged.
 `launch.py` behind them; the program — a window that is Browse (the artists
 on the left, their posts on the right), a card dialog (sources with a live dot each, own folder, master source, folder
 layout, what to do with the same picture from two sources), a queued
-background sync that downloads from Bluesky, Mastodon, Misskey, Pixiv, pixivFanbox, Fantia, Patreon, X,
+background sync that downloads from Bluesky, Mastodon, Misskey, Pixiv, pixivFanbox, Fantia, Patreon, X, Instagram,
 XenForo forums and boorus, a gallery per card (all its sources, straight from
 the sites), a login for every site (Manage Accounts, checked at each start),
 settings like TrackImage's, and an
@@ -1057,6 +1057,23 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the closed posts of a listing, keeps the number (`poipiku_locked`: exact after a listing that went to its end, only ever more after an early stop, cleared by a new password) for the card
   dialog -- under the PoiPiku link "3 posts protected by a password are skipped. The artist's password: [ ]" (`passNote` in app.js; the password lives in `F.pass`, keyed by link) -- and says it
   once in the activity log (`sync.event`, under the card's name) for as long as it does not change.
+- **Following, reactions and "Find artist" act as the user's login on Mastodon, Misskey and Bluesky only** (v0.94, `social.py`; each site module has `relation`,
+  `follow`, `reactions`, `react`, `search`): their APIs are made for clients with a token and publish their limits. **Never on a cookie login** (X, pixiv, Patreon,
+  Instagram, forums): a write through a browser's session is what gets an account flagged -- `social.Unsupported`, and `checks.py` (`social_checks`) says so. Every call
+  is one click of the user's, nothing runs by itself; a write goes through `net.post_json` (sent once, never retried like a read). **The artist may live on another
+  server than the login**: the login's server is asked for its own copy (Mastodon `accounts/lookup` with `user@host`, else `/api/v2/search?resolve=true`; Misskey
+  `users/show` with `host`, else `ap/show`), and a post likewise (Mastodon search by the post's address, Misskey `ap/show`). **Logins made before v0.94 can only read**
+  (Mastodon `SCOPES` was `read`, Misskey `PERMISSION` `read:account`): a 401/403 on a write is `LoginRequired("log in ... again")`, nothing else breaks. Mastodon's
+  scope now includes `write:statuses` -- Boost needs it, and it would also allow posting: nothing here posts. Bluesky writes records into the login's own repository
+  (`createRecord` / `deleteRecord`), and its app view counts a new like a moment late, so `react` says the result itself. The reactions endpoint takes a gallery item
+  (`gallery.post_of`: kind and post address), never an address from the page -- a Misskey note's address (`/notes/<id>`) names no account, so the kind comes from the source.
+  The viewer asks the reactions of every picture opened on these sites (one request, `it.reactions`), the gallery head asks the follow state when an artist opens (one per such
+  account, kept two minutes: `FOLLOWS`). **Not tried against a real login** (none here): the made-up servers of `social_checks` follow the APIs' documentation.
+- **Instagram is a gallery-dl listing with a required cookie login** (v0.94, `sources/instagram.py`): a visitor sees nothing. gallery-dl's own pace (6-12 s, `ratelimit: abort`),
+  `net.HOSTS` keeps `www.instagram.com` at one request per 6 s, a day's budget of 200 (`BUDGETS`), a challenge or 429 rests the site 3-6 h -- Instagram locks accounts more readily than any
+  other site here. Files come from its CDN (signed public addresses, no login). **Pinned posts (up to three) stand first whatever their date**: one older than the first unpinned post is held
+  to the end of the walk (the pixivFanbox trap). A clip that plays only from a stream manifest (`ytdl:`) is left out. `remote_key` is `instagram:<media id>`. **Not run against a real login.**
+  **Aethy (aethy.com) and Pawoo need nothing of their own**: both answer the Mastodon API (Aethy runs "Ruffy", a Mastodon fork; checked: a public account lists its media).
 - **pywebview 6 turned `FOLDER_DIALOG` into a deprecated function.** Passing it
   as the dialog type opens nothing; use `FileDialog.FOLDER` (with a fallback
   for 5.x), as `server.pick_folder` does.
@@ -1624,7 +1641,8 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`siteLogo`, a 64 px square `<img>`), and it loads long before a proxied thumbnail -- it was heard first, `data-ar` became 1 for every tile and
   **Full looked exactly like Squares** on those sites (the user, 2026-11-03: "I change the view and nothing happens"). A test of the layout needs
   thumbnails that arrive later than the icon (proxied: `/api/gallery/<g>/<n>/thumb`, delayed) -- with data URLs the thumbnail wins the race and the bug hides.
-- **Show days** (v0.79, Settings > Appearance, `show_days`, default **on since v0.94** -- and the tiles are put in date order whether it is on or not: testers read the server's order as "the gallery is random"; `galDays` / `galOrder` / `galNeighbour` / `dayLabel` in app.js): a line with a label between the groups of the gallery -- Today, Yesterday,
+- **Show days** (v0.79, Settings > Appearance, `show_days`, default **on since v0.94** -- and the tiles are put in date order whether it is on or not: testers read the server's order as "the gallery is random"; **v0.94: *By date | By source*** (`#gal-group`, `S.galGroup`, localStorage `sourcerer.gallery.group`): by source sorts the tiles by site name, newest first in each, with a head per site; every head
+  (a day's or a site's) **folds** (`S.galFolded`, `sourcerer.gallery.folded`, keys `d:<label>` / `s:<site>`; a folded tile has the class `folded` -- `galLayout`, `galNeighbour` skip it like `hidden`); `galDays` / `galOrder` / `galNeighbour` / `dayLabel` in app.js): a line with a label between the groups of the gallery -- Today, Yesterday,
   2 days ago, 3+ days ago (3-6), 1 / 2 / 3 weeks ago (to 29 days), 1 month ago ... 11 months ago, 1 year ago ... -- in one artist's gallery and in "All artists". **It only draws, but it puts the tiles in order first**:
   the server hands posts out newest first, not strictly (All artists lets a slow source come with a later page, whose newest posts would stand below older ones and bring "Today" back after "1 week ago"),
   so `galOrder` sorts the TILES (DOM only, stable, from the first one out of place; the items keep their numbers; an undated post takes its predecessor's time) and the viewer's previous / next follow

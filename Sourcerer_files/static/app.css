@@ -224,6 +224,14 @@ img.ic.logo.fav { object-fit: contain; border-radius: 3px; }          /* a site'
 /* Show days: a line between the groups of posts, across the whole width in the grid and in Full's rows alike. */
 .gal-day { grid-column: 1 / -1; flex: 0 0 100%; display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
 .gal-day:first-child { margin-top: 0; }
+.gal-day.fold { cursor: pointer; user-select: none; }
+.gal-day.fold:hover { color: var(--text-primary); }
+.gal-day .fold-ic { width: 14px; height: 14px; flex: none; margin-right: -6px; transition: transform .12s; }
+.gal-day[aria-expanded="true"] .fold-ic { transform: rotate(90deg); }
+.gal-day .logo, .gal-day img { width: 16px; height: 16px; }
+.gal-day small { font-weight: 400; order: 3; }
+.gal-day::after { order: 2; }
+.gal-tile.folded { display: none; }
 .gal-day::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
 .gal-tile { position: relative; aspect-ratio: 1; padding: 0; border: none; border-radius: var(--radius); overflow: hidden;
   background: var(--surface-1); cursor: zoom-in; display: block; }
@@ -296,6 +304,11 @@ img.ic.logo.fav { object-fit: contain; border-radius: 3px; }          /* a site'
 .gal-source .ic.logo { width: 24px; height: 24px; }
 .gal-who { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; margin-right: 4px; }
 .gal-who .avatar { width: 26px; height: 26px; font-size: 10px; }
+.gal-id { display: flex; flex-direction: column; min-width: 0; max-width: 42vw; line-height: 1.25; }
+.gal-id b, .gal-id small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gal-id b { font-weight: 600; }
+.gal-id small { font-weight: 400; color: #b9b8b0; font-size: 12px; }
+#gal-info { color: #b9b8b0; font-size: 12px; white-space: nowrap; }
 .gal-bar button.primary.done, .gal-bar button.primary.done:disabled { background: var(--fill-ok); color: #fff; opacity: 1; }
 .gal-nav .ic { width: 32px; height: 32px; }
 .gal-bar { position: absolute; left: 0; right: 0; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 10px 16px;
@@ -743,3 +756,22 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .tune .guard .switch { flex: 0 0 auto; margin-top: 2px; }
 .tune .guard-all { float: right; font-weight: 400; }
 .tune .guard-all .linkish { margin-left: 8px; }
+
+/* v0.94: following, reactions, finding an artist (Mastodon, Misskey, Bluesky) */
+.br-follows { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.br-follows button { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 3px 10px; border-radius: 12px; }
+.br-follows button.on { background: var(--bg-accent); color: var(--text-accent); border-color: transparent; }
+.gal-react { display: inline-flex; gap: 6px; }
+.gal-react button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; }
+.gal-react button.on { background: rgba(255, 154, 46, .25) !important; color: #ffdc7a !important; }
+.gal-react button.on .ic { fill: currentColor; }
+.gal-react small { font-size: 12px; opacity: .85; }
+#form-find.find-row { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 8px; }
+#form-find.find-row input { flex: 1; width: auto; }
+#form-find.find-row button { width: auto; flex: none; }
+.find-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.find-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.find-item img, .find-item .avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; object-fit: cover; }
+.find-item .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.find-item .who b, .find-item .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.find-item .who small { color: var(--text-secondary); }

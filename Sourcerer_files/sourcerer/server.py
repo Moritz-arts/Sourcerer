@@ -20,7 +20,7 @@ import urllib.parse
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, sources, sync, tray, updater
+from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, social, sources, sync, tray, updater
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
@@ -915,6 +915,83 @@ def set_favorite(artist_id):
     return jsonify(ok=True, favorite=on)
 
 
+# ---- acting as the user's login: follow, react, search (social.py; Mastodon, Misskey, Bluesky) ----
+
+def _social(fn):
+    """A social call's answer, or what kept it from happening, said so the page can show it."""
+    try:
+        return jsonify(fn())
+    except social.Unsupported as e:
+        return jsonify(error=str(e)), 400
+    except sources.LoginRequired as e:
+        return jsonify(error=str(e), login=True), 401
+    except LookupError as e:
+        return jsonify(error=str(e)), 404
+    except net.SlowDown as e:
+        return jsonify(error=str(e)), 503
+    except Exception as e:
+        log.warning("social: %s", net.reason(e))
+        return jsonify(error=net.reason(e)), 502
+
+
+@app.post("/api/artists/<int:artist_id>/follows")
+def artist_follows(artist_id):
+    """Whether the login follows each of the card's accounts on a site that can be followed from here. One request per such account,
+    asked when the artist is opened. With "source" and "on": follow or unfollow that one account."""
+    body = _body()
+    with db.connect() as con:
+        rows = [dict(r) for r in con.execute("SELECT id, url FROM sources WHERE artist_id = ?", (artist_id,))]
+    rows = [r for r in rows if social.supported(r["url"])]
+    if "source" in body:
+        row = next((r for r in rows if r["id"] == body.get("source")), None)
+        if not row:
+            abort(404)
+        return _social(lambda: dict(social.follow(row["url"], bool(body.get("on"))), source=row["id"], site=sources.site_name(row["url"])))
+
+    def each():
+        out = []
+        for r in rows:
+            entry = {"source": r["id"], "site": sources.site_name(r["url"]), "url": r["url"]}
+            try:
+                entry.update(social.relation(r["url"]))
+            except Exception as e:
+                entry["error"] = str(e) if isinstance(e, (social.Unsupported, sources.LoginRequired, LookupError)) else net.reason(e)
+            out.append(entry)
+        return out
+    return _social(each)
+
+
+@app.post("/api/follow")
+def follow_url():
+    """Follow (or with on: false unfollow) an account a search found, as the user's login on its site."""
+    body = _body()
+    url = str(body.get("url") or "")
+    if not url.startswith("https://"):
+        abort(400)
+    return _social(lambda: social.follow(url, body.get("on", True) is not False))
+
+
+@app.post("/api/gallery/reactions")
+def gallery_reactions():
+    """The reactions of an item's post as the login sees them; with "what" and "on", one is given or taken back."""
+    body = _body()
+    try:
+        kind, post = gallery.post_of(body.get("gallery") if isinstance(body.get("gallery"), str) else "", int(body.get("n") or 0))
+    except KeyError:
+        return jsonify(error="This gallery was closed; open it again."), 410
+    except (TypeError, ValueError, IndexError):
+        abort(400)
+    if not body.get("what"):
+        return _social(lambda: {"reactions": social.reactions(post, kind)})
+    return _social(lambda: {"reactions": social.react(post, str(body["what"]), bool(body.get("on")), kind)})
+
+
+@app.post("/api/search")
+def search_artists():
+    """Accounts by name on Mastodon, Misskey and Bluesky, through the user's logins: for "Find an artist"."""
+    return _social(lambda: {"found": social.search(str(_body().get("q") or ""))})
+
+
 @app.post("/api/artists/<int:artist_id>/merge")
 def merge_artist(artist_id):
     """The card becomes part of the card named in "into": its sources and files move over."""
@@ -1670,7 +1747,7 @@ def info():
 
 # Sites where a login shows posts a visitor never sees: R-18 works, a patron's
 # posts, a forum's members-only media, followers-only posts, a booru's hidden files.
-REVEALS = ("pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "xenforo:", "mastodon:", "misskey:", "booru:")
+REVEALS = ("pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "instagram", "xenforo:", "mastodon:", "misskey:", "booru:")
 
 
 def _login_changed(key, how="new"):

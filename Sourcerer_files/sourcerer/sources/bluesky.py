@@ -346,3 +346,109 @@ def pages(url):
         cursor = feed.get("cursor")
         if not cursor or not feed.get("feed"):
             return
+
+
+# ---- acting as the login: follow, like, repost, search (v0.94) ----------------------------------------
+# An app password may write: records in the login's own repository (a follow, a like, a repost) and deleting them again.
+
+def _now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+
+def _write(method, body):
+    from . import LoginRequired
+    session = _session()
+    if not session:
+        raise LoginRequired("log in to Bluesky under Manage Accounts")
+    for renew in (False, True):
+        pds, headers = session
+        try:
+            return net.post_json("%s/xrpc/%s" % (pds, method), json=body, headers=headers)
+        except requests.HTTPError as e:
+            if renew or _error(e) != "ExpiredToken":
+                raise
+            session = _session(renew=True)
+
+
+def _me():
+    return (accounts.secrets("bluesky") or {}).get("did")
+
+
+def _record(collection, record):
+    return _write("com.atproto.repo.createRecord", {"repo": _me(), "collection": collection, "record": dict(record, **{"$type": collection, "createdAt": _now_iso()})})
+
+
+def _unrecord(collection, uri):
+    _write("com.atproto.repo.deleteRecord", {"repo": _me(), "collection": collection, "rkey": uri.rsplit("/", 1)[-1]})
+
+
+def _relation(url):
+    p = _get("app.bsky.actor.getProfile", {"actor": _URL.match(url.strip()).group(1)})
+    return {"following": bool((p.get("viewer") or {}).get("following")), "as": (accounts.load("bluesky") or {}).get("user", "")}, p
+
+
+def relation(url):
+    return _relation(url)[0] if _me() else None
+
+
+def follow(url, on):
+    if not _me():
+        return None
+    rel, p = _relation(url)
+    uri = (p.get("viewer") or {}).get("following")
+    if on and not uri:
+        _record("app.bsky.graph.follow", {"subject": p["did"]})
+    elif not on and uri:
+        _unrecord("app.bsky.graph.follow", uri)
+    rel["following"] = on
+    return rel
+
+
+_POST = re.compile(r"^https?://(?:www\.)?bsky\.app/profile/([^/?#\s]+)/post/([^/?#\s]+)", re.I)
+
+
+def _post(post_url):
+    m = _POST.match(post_url or "")
+    if not m:
+        raise LookupError("not a Bluesky post")
+    did = m.group(1) if m.group(1).startswith("did:") else _get("app.bsky.actor.getProfile", {"actor": m.group(1)})["did"]
+    posts = _get("app.bsky.feed.getPosts", {"uris": "at://%s/app.bsky.feed.post/%s" % (did, m.group(2))}).get("posts") or []
+    if not posts:
+        raise LookupError("Bluesky does not know this post any more")
+    return posts[0]
+
+
+def _reactions(post):
+    v = post.get("viewer") or {}
+    return [{"id": "like", "label": "Like", "icon": "heart", "on": bool(v.get("like")), "count": post.get("likeCount") or 0},
+            {"id": "repost", "label": "Repost", "icon": "repeat", "on": bool(v.get("repost")), "count": post.get("repostCount") or 0}]
+
+
+def reactions(post_url):
+    return _reactions(_post(post_url)) if _me() else None
+
+
+def react(post_url, what, on):
+    if not _me():
+        return None
+    post = _post(post_url)
+    collection, had = {"like": ("app.bsky.feed.like", "like"), "repost": ("app.bsky.feed.repost", "repost")}[what]
+    uri = (post.get("viewer") or {}).get(had)
+    if on and not uri:
+        _record(collection, {"subject": {"uri": post["uri"], "cid": post["cid"]}})
+    elif not on and uri:
+        _unrecord(collection, uri)
+    # what was done, said at once: the app view takes a moment to count a new record
+    out = _reactions(post)
+    for r in out:
+        if r["id"] == what and r["on"] != on:
+            r["on"], r["count"] = on, max(0, r["count"] + (1 if on else -1))
+    return out
+
+
+def search(query):
+    if not _me():
+        return []
+    found = _get("app.bsky.actor.searchActors", {"q": query.lstrip("@"), "limit": 10}).get("actors") or []
+    return [{"url": "https://bsky.app/profile/%s" % a["handle"], "name": a.get("displayName") or a["handle"],
+             "handle": "@" + a["handle"], "avatar": a.get("avatar") or ""} for a in found if a.get("handle")]
