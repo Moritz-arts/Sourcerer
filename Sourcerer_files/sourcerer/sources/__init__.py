@@ -23,11 +23,11 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
-from . import bluesky, booru, fantia, mastodon, misskey, patreon, pixiv, pixivfanbox, poipiku, x, xenforo
+from . import bluesky, booru, fantia, instagram, mastodon, misskey, patreon, pixiv, pixivfanbox, poipiku, x, xenforo
 
 # booru before mastodon: a booru's /users/ pages look like the fediverse's. misskey too: its profile
 # links are Mastodon's, told apart by the server (known or learned).
-SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, xenforo, booru, misskey, mastodon]
+SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, instagram, xenforo, booru, misskey, mastodon]
 log = logging.getLogger(__name__)
 
 
@@ -98,7 +98,7 @@ def kind_of(url):
 # Any other link -- a second account, another site -- goes into a row below.
 FIELDS = [("Bluesky", "bsky.app/profile/name"), ("Mastodon", "mastodon.social/@name"), ("Misskey", "misskey.io/@name"),
           ("XenForo", "forum.example/media/users/name.123"), ("Patreon", "patreon.com/name"),
-          ("X", "x.com/name"), ("Pixiv", "pixiv.net/users/12345"), ("pixivFanbox", "name.fanbox.cc"), ("Fantia", "fantia.jp/fanclubs/12345"), ("PoiPiku", "poipiku.com/12345"),
+          ("X", "x.com/name"), ("Pixiv", "pixiv.net/users/12345"), ("pixivFanbox", "name.fanbox.cc"), ("Fantia", "fantia.jp/fanclubs/12345"), ("PoiPiku", "poipiku.com/12345"), ("Instagram", "instagram.com/name"),
           ("Booru", "danbooru.donmai.us/posts?tags=artist_name")]
 
 

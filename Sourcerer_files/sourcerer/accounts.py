@@ -60,13 +60,15 @@ SITES = {
     # Fantia hands a visitor a session cookie too: only the page says who is in (_PAGE_SAYS).
     "fantia": ("Fantia", "https://fantia.jp/sessions/signin", ("fantia.jp",), lambda c: False),
     # PoiPiku sets POIPIKU_LK for a visitor too, with no value; a member's has one. The page offers e-mail, Twitter and Facebook.
+    # Instagram: the session cookie; a visitor gets a csrftoken and nothing else.
+    "instagram": ("Instagram", "https://www.instagram.com/accounts/login/", ("instagram.com",), lambda c: bool(c.get("sessionid"))),
     "poipiku": ("PoiPiku", "https://poipiku.com/LoginFormEmailPcV.jsp", ("poipiku.com",), lambda c: bool(c.get("POIPIKU_LK"))),
 }
 # What "Add account" offers, in the order the rows are shown: (type, label, how it logs in).
 # Bluesky, Pixiv, X and Patreon are one login each; a Mastodon server, a forum or a booru is
 # as many as the user has. A site is listed here when Sourcerer can download from it.
 TYPES = [("bluesky", "Bluesky", "password"), ("mastodon", "Mastodon", "oauth"), ("misskey", "Misskey", "oauth"),
-         ("pixiv", "Pixiv", "window"), ("pixivfanbox", "pixivFanbox", "window"), ("fantia", "Fantia", "window"), ("poipiku", "PoiPiku", "window"),
+         ("pixiv", "Pixiv", "window"), ("pixivfanbox", "pixivFanbox", "window"), ("fantia", "Fantia", "window"), ("poipiku", "PoiPiku", "window"), ("instagram", "Instagram", "window"),
          ("x", "X (Twitter)", "window"), ("patreon", "Patreon", "window"),
          ("xenforo", "XenForo forum", "window"), ("booru", "Booru", "api_key")]
 ORDER = [t[0] for t in TYPES]
