@@ -437,9 +437,9 @@ def _work():
         if artist_id is None:
             if cooled:
                 hours = db.refresh_hours()
-            event("info", "%d sources were left alone, read lately (%s) -- a sweep reads one again %s; a card asked for by name is always looked at" % (
-                sum(cooled.values()), ", ".join("%s %d" % (net.name_of(k), n) for k, n in sorted(cooled.items(), key=lambda kv: -kv[1])[:5]),
-                "after %s (Settings > Auto-download)" % hours_text(hours) if hours else "never (Automatic refresh is off)"))
+                event("info", "%d sources were left alone, read lately (%s) -- a sweep reads one again %s; a card asked for by name is always looked at" % (
+                    sum(cooled.values()), ", ".join("%s %d" % (net.name_of(k), n) for k, n in sorted(cooled.items(), key=lambda kv: -kv[1])[:5]),
+                    "after %s (Settings > Auto-download)" % hours_text(hours) if hours else "never (Automatic refresh is off)"))
             return
         try:
             _sync_artist(artist_id, auto, only, mode)
