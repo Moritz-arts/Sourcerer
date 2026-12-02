@@ -1329,10 +1329,10 @@ def settings_checks():
     check(client.put("/api/settings", json={"speed": "careful"}).status_code == 200 and net.profile() is net.PROFILES["careful"], "choosing careful reaches net at once")
     check(client.put("/api/settings", json={"speed": "warp"}).status_code == 400, "an unknown level is refused")
     check(client.put("/api/settings", json={"parallel": "8"}).status_code == 400, "the old keys are gone")
-    check(client.get("/api/settings").get_json()["settings"]["show_days"] == "0" and client.put("/api/settings", json={"show_days": "1"}).status_code == 200
-          and client.get("/api/settings").get_json()["settings"]["show_days"] == "1" and client.put("/api/settings", json={"show_days": "yes"}).status_code == 400,
-          "Show days is off by default, switches on, and takes no other word")
-    client.put("/api/settings", json={"show_days": "0"})
+    check(client.get("/api/settings").get_json()["settings"]["show_days"] == "1" and client.put("/api/settings", json={"show_days": "0"}).status_code == 200
+          and client.get("/api/settings").get_json()["settings"]["show_days"] == "0" and client.put("/api/settings", json={"show_days": "yes"}).status_code == 400,
+          "Show days is on by default, switches off, and takes no other word")
+    client.put("/api/settings", json={"show_days": "1"})
     state = client.get("/api/state").get_json()
     check(bool(state.get("speed", {}).get("knobs")) and state["settings"]["speed"] == "careful", "/api/state carries them for the page")
     client.put("/api/settings", json={"speed": "normal"})

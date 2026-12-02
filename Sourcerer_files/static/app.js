@@ -1507,10 +1507,6 @@ function galOrder(grid, byNumber) {
 }
 // The tile after or before this one as the grid shows them (the viewer steps on in that order), -1 at the end.
 function galNeighbour(i, by) {
-  if (S.settings.show_days !== "1") {
-    do { i += by; } while (G.items[i] && G.hidden[G.items[i].source]);
-    return G.items[i] ? i : -1;
-  }
   var t = $("gal-grid").querySelector('.gal-tile[data-i="' + i + '"]');
   while (t) {
     t = by > 0 ? t.nextElementSibling : t.previousElementSibling;
@@ -1522,8 +1518,10 @@ function galDays() {
   var grid = $("gal-grid");
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
   if (!G) return;
-  if (S.settings.show_days !== "1") return void galOrder(grid, true);          // (off again: the tiles go back to the order the server gave)
+  // Newest on top whatever the lines say: the server hands posts out newest first only per source (a slow source's later page brings newer
+  // posts below older ones), and testers read that as "the gallery is random". The days' lines are only drawn when asked for.
   galOrder(grid);
+  if (S.settings.show_days !== "1") return;
   var last = "";
   Array.prototype.slice.call(grid.children).forEach(function (t) {
     if (t.classList.contains("hidden")) return;
