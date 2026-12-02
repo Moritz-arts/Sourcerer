@@ -3,6 +3,14 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.94 — 2026-12-02
+
+- The note about sources a sweep left alone no longer crashes the queue when none was left alone
+- Forum members without a gallery page are read from their attachment browser, and the viewer shows a forum file's post details
+- The gallery is always in date order, and its day lines are on by default
+- Instagram accounts can be added to a card and downloaded with an Instagram login
+- Artists on Mastodon, Misskey and Bluesky can be followed, found by name and reacted to, and the gallery groups by date or by source
+
 ## v0.93 — 2026-12-01
 
 - A failed follow list is asked again within hours whatever the guards say, and no message claims a rest that is not taken
