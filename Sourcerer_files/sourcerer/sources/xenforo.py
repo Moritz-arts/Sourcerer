@@ -325,23 +325,48 @@ def following(key):
 def info(media):
     """What the forum knows of one picture -- its title, description, who and when, size, views -- from the picture's own page: one
     request, asked when the viewer opens it (a listing page holds a title only; gallery-dl's `metadata` would ask for every
-    picture of it). {} when the page says nothing. A file of an attachment browser sits in a post of someone's thread, whose title,
-    author and counts are not the file's: only the post's own time is given -- from the forum's clock when that post was read
-    already, else from one read of its page, which dates its neighbours too."""
+    picture of it). {} when the page says nothing. A file of an attachment browser sits in a post of a thread: one read of the post's
+    page gives the post's own time (and dates its neighbours) -- and the page's schema block (title, author, views, likes, replies) only
+    where it is THIS file's: the block describes the thread's opening post, so it is given when that post is the file's (its time is the
+    post's) and the post holds this one file alone. A post with several files gets its date only: its counts are the post's, not one picture's."""
     if not _is_attachment(media):
         return _page_info(media.post_url)
     clock, post = _post_clock(_host(media.post_url)), int(_POST_ID.search(media.post_url).group(1))
-    known = _anchors(clock)
-    if post not in known:
-        told = {k: t for k, v in _read_times(_get(media.post_url)[0]).items() if (t := _epoch(v)) is not None}
-        if told:
-            _learn(clock, told)
-        known = told
-    return {"posted": _iso(known[post])} if post in known else {}
+    text = _get(media.post_url)[0]
+    told = {k: t for k, v in _read_times(text).items() if (t := _epoch(v)) is not None}
+    if told:
+        _learn(clock, told)
+    when = told.get(post) or _anchors(clock).get(post)
+    if when is None:
+        return {}
+    out = {"posted": _iso(when)}
+    if _own_files(text, str(post)) == 1:
+        page = _page_info(media.post_url, text)
+        opened = _epoch(page.get("posted") or "")
+        if opened is not None and abs(opened - when) < 120:          # the schema block is this post's
+            page.pop("width", None), page.pop("height", None), page.pop("size", None)   # (a thread's, never the file's)
+            out.update(page, posted=out["posted"])
+    return out
 
 
-def _page_info(post_url):
-    text, _final = net.get_text(post_url)
+def _own_files(text, post_id):
+    """How many files a post's OWN part of its page shows: the part from its anchor to the next post's. A thread page also carries the
+    neighbours' files, so counting the whole page read a post of one picture as a dozen."""
+    anchors = [(m.start(), m.group(1)) for m in _ANCHOR.finditer(text)]
+    start = next((at for at, pid in anchors if pid == post_id), None)
+    if start is None:
+        return 0
+    part = text[start:next((at for at, pid in anchors if at > start and pid != post_id), len(text))]
+    routed = {m.group(1) for v in re.findall(r'(?:href|src)="([^"]*)"', part, re.I) if (m := _ROUTE.search(html.unescape(v)))}
+    data = set(re.findall(r'/attachments/\d+/(\d+)-', part))
+    return max(len(routed), len(data))
+
+
+def _page_info(post_url, text=None):
+    """The schema block of a media page (name, dateCreated) or of a post's page (a DiscussionForumPosting: headline, datePublished).
+    text: the page already read, so the answer costs no request."""
+    if text is None:
+        text, _final = net.get_text(post_url)
     schema = _jsonld(text)
     main = schema.get("mainEntity") or schema
 
@@ -356,9 +381,9 @@ def _page_info(post_url):
             if word in kind:
                 stats[key] = st.get("userInteractionCount")
     author = main.get("author")
-    out = {"title": html.unescape(main.get("name") or ""), "description": html.unescape(main.get("description") or ""),
+    out = {"title": html.unescape(main.get("name") or main.get("headline") or ""), "description": html.unescape(main.get("description") or ""),
            # (+0000 is not an ISO offset to every parser)
-           "posted": re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", main.get("dateCreated") or ""), "author": html.unescape((author.get("name") if isinstance(author, dict) else author) or ""),
+           "posted": re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", main.get("dateCreated") or main.get("datePublished") or ""), "author": html.unescape((author.get("name") if isinstance(author, dict) else author) or ""),
            "size": main.get("contentSize") or "", "width": number(main.get("width")), "height": number(main.get("height"))}
     out.update(stats)
     return {k: v for k, v in out.items() if v not in ("", 0, None)}
@@ -828,6 +853,19 @@ def _uses_media_gallery(url):
     return _gallery_route[host]
 
 
+def _has_attachment_browser(url):
+    """Whether a member's own profile page links to their attachment browser. A profile that cannot be read, or a page that is not the
+    forum's (an error page, a guard's), is a no -- never a rest: that was v0.81's six hours."""
+    p, m = _parts(url)
+    page = "%s%smembers/%s/" % (_base(url), "/" + (m.group(2) or ""), m.group(4))
+    try:
+        text = _get(page)[0]
+    except requests.HTTPError as e:
+        log.info("%s: the member's profile could not be read (%s)", _host(url), _status(e))
+        return False
+    return bool(_FORUM.search(text) and _own_links(text, m.group(4)))
+
+
 def _read_times(text):
     """{post id: time} of a thread or post page. XenForo prints each post twice -- an anchor and the message itself -- and the
     post's own time after the first; the datetime a page opens with dates the thread and belongs to no post, and the times
@@ -984,7 +1022,12 @@ def pages(url):
             if status == "404" and not shown and _parts(url)[1].group(3).lower() in ("members", "media/users"):
                 # a member the Media Gallery does not know has no page there (the forum's front page answered, so it has the addon): nothing to list,
                 # not "could not be reached" at every sweep. NOT the attachment browser instead (v0.81 tried): its error page for such a member has no
-                # forum markup, `_wall` read it as a bot check and the whole forum rested for six hours.
+                # forum markup, `_wall` read it as a bot check and the whole forum rested for six hours. Only a member whose own profile page -- a forum
+                # page, checked -- links to their attachment browser is read from it (a forum whose gallery holds nobody's pictures: their posts do).
+                if _has_attachment_browser(url):
+                    log.info("%s: no gallery page for this member (404): read from their attachment browser", host)
+                    yield from _attachment_pages(url)
+                    return
                 log.info("%s: no gallery page for this member (404): nothing to list", host)
                 return
             if e.auth or status == "403":
