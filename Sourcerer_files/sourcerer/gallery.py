@@ -139,8 +139,13 @@ _pool = _Workers()
 
 def _when(posted):
     """A post's time as a number to sort by, or None when it has none."""
+    text = (posted or "").strip().replace("Z", "+00:00")
+    # Python 3.10 reads only 3 or 6 digits of a second's fraction and an offset with a colon; a site may write others, and an unread date
+    # put the post among the others by its neighbour's time.
+    text = re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", text)
+    text = re.sub(r"(\.\d+)", lambda f: (f.group(1) + "000000")[:7], text, count=1)
     try:
-        dt = datetime.datetime.fromisoformat((posted or "").replace("Z", "+00:00"))
+        dt = datetime.datetime.fromisoformat(text)
     except ValueError:
         return None
     return (dt if dt.tzinfo else dt.replace(tzinfo=datetime.timezone.utc)).timestamp()
@@ -337,7 +342,8 @@ class _Source:
                 if at:
                     self.met = True
                     self.new += at[0]
-                    page = [m for m in page[at[-1] + 1:] if m.remote_key not in self.known]
+                    # After the first post it has, everything it lacks is shown (one between two it has too: the snapshot missed it).
+                    page = [m for m in page[at[0] + 1:] if m.remote_key not in self.known]
                 elif self.pages <= SEED_PAGES:
                     self.new += len(page)        # nothing shared yet: the snapshot is behind by more than a page
                     page = []

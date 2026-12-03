@@ -4066,6 +4066,36 @@ def login_ua_checks():
         logger.removeHandler(handler)
 
 
+def gallery_order_checks():
+    """The gallery is newest first, always (the user, 2026-12-03: "two users saw it mixed"): v0.97 left galOrder's call at the end of a comment line, and nothing sorted.
+    The page sorts the tiles by date (galOrder, called by galDays); the server reads every ISO form a site writes, and a seeded source loses no post of its first live page."""
+    from sourcerer import gallery, snapshots
+    js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+    body = js[js.index("function galDays()"):]
+    body = body[:body.index("\n}\n")]
+    check(re.search(r"^\s*galOrder\(grid\);", body, re.M) is not None, "galDays puts the tiles in date order (a call of its own, not inside a comment)")
+    check("time = Infinity" not in js[js.index("function galOrder"):js.index("function galNeighbour")], "galOrder: an undated tile at the start is not kept above every later post")
+    base = gallery._when("2026-11-03T12:00:00+00:00")
+    for text in ("2026-11-03T12:00:00Z", "2026-11-03T12:00:00.12Z", "2026-11-03T12:00:00.1234567Z", "2026-11-03T12:00:00+0000", "2026-11-03T21:00:00+09:00"):
+        check(gallery._when(text) is not None and abs(gallery._when(text) - base) < 1, "the server reads the date %s" % text, gallery._when(text))
+    check(gallery._when("") is None and gallery._when("soon") is None, "... and no date is no date")
+
+    def media(n):
+        return Media(remote_key="t:%d" % n, url="https://x.test/%d" % n, post_url="", posted="2026-11-%02dT12:00:00Z" % n, name=str(n))
+    s = gallery._Source.__new__(gallery._Source)
+    s.__dict__.update(row={"id": -1, "url": "https://order.test/@a"}, offline=False, fresh=False, seeded=True, known={"t:20", "t:18", "t:15"}, met=False, live={}, pages=0,
+                      new=0, listing=iter([[media(n) for n in (21, 20, 19, 18, 17, 15, 14)]]), skip=0, buffer=gallery.collections.deque(), done=False, error="", last=None,
+                      closed=False, spaced=False, kind="", since=None, checked=False)
+    real = snapshots.save
+    snapshots.save = lambda *a, **k: None
+    try:
+        s.fill()
+    finally:
+        snapshots.save = real
+    got = [m.remote_key for _, m in s.buffer]
+    check(s.new == 1 and got == ["t:19", "t:17", "t:14"], "a seeded source counts the post before the first it has as new and shows the ones between those it has", (s.new, got))
+
+
 def login_gallery_checks():
     """A login made again closes the galleries that read a source of its site: their chips and kept pages are the old login's (the user, 2026-11-30: Patreon logged in
     again, the artist opened, and its chip still said \"refused access (403)\")."""
@@ -4561,7 +4591,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, logout_follows_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
