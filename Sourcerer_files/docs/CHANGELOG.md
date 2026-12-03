@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.97 — 2026-12-03
+## v0.98 — 2026-12-03
 
 - Forums: a refused member page says whether the login did not take or the forum refuses the account
 - Removing a login also removes the artists its follow list added, unless they were edited or downloaded
@@ -11,6 +11,10 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - Gallery: the "By source" order and "Older posts from your library" are gone; posts are always by date and listed from the site
 - Removing a login removes all cards of its follow list that have no downloads; cards of logins removed earlier go once at the start
 - Artist list: Source order with the sites' logos is the default; the Sources count is gone and "Source (Logo)" is called "Logo"
+- Gallery: the newest posts stand on top again, in one artist and in All artists
+- Instagram: the accounts the login follows become artists in the list
+- Builds: the macOS disk image is made again when hdiutil says the folder is busy
+- Builds: the smoke test mounts the macOS disk image again when hdiutil is busy
 
 ## v0.94 — 2026-12-02
 
