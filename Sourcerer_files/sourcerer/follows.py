@@ -72,8 +72,12 @@ def _name(f, url):
 
 
 def _who(url):
-    """What tells two accounts of one name apart: their handle."""
+    """What tells two accounts of one name apart: their handle -- on a forum the forum (and the member's name, where the address has one): a member
+    number said nothing ("Artist (12117@forum.example)")."""
     parts = urllib.parse.urlsplit(url)
+    if sources.kind_of(url) == "xenforo":
+        member = handle_text(url)
+        return "%s on %s" % (member, parts.hostname) if member else parts.hostname
     last = urllib.parse.unquote(parts.path.rstrip("/").rsplit("/", 1)[-1]).lstrip("@")
     if parts.hostname in ("bsky.app", "bsky.social"):
         return last
