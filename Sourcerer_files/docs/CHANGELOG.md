@@ -3,6 +3,10 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.95 — 2026-12-03
+
+- Forums: a refused member page says whether the login did not take or the forum refuses the account
+
 ## v0.94 — 2026-12-02
 
 - The note about sources a sweep left alone no longer crashes the queue when none was left alone
