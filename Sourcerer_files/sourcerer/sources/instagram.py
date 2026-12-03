@@ -9,11 +9,14 @@ An account's pinned posts (up to three) stand first in its list, whatever their 
 posts after it is held to the end of the walk, or a complete source's early stop would end on a pinned post that is known.
 """
 import html
+import logging
 import random
 import re
 
 from . import _gdl, kinds
 from .. import accounts, net
+
+log = logging.getLogger(__name__)
 
 KIND = "instagram"
 LABEL = "Instagram"
@@ -25,6 +28,9 @@ _URL = re.compile(r"^https?://(?:www\.)?instagram\.com/([A-Za-z0-9_.]{1,30})(?=[
 # gallery-dl's own pace for Instagram is 6-12 s between requests; a gallery somebody waits for goes a little faster, never under 3 s.
 OPTIONS = {"sleep-request": "6.0-12.0", "ratelimit": "abort", "videos": True, "previews": False}
 OPEN_SLEEP = "3.0-6.0"
+FOLLOWS_HOURS = 23       # follows.py reads the list of followed accounts at most this often: twelve accounts a request, 6-12 s apart
+FOLLOW_TIMEOUT = 3600    # seconds: a list of a thousand is ~85 requests at gallery-dl's pace
+PER_REQUEST = 12         # accounts Instagram's friendships list gives per request (gallery-dl asks count=12)
 FIELDS = {"url": "{_url!j}", "post": "{post_shortcode!j}", "media": "{media_id!j}", "num": "{num!j}",
           "ext": "{extension!j}", "name": "{filename!j}", "date": '"{date:%Y-%m-%dT%H:%M:%SZ}"', "post_url": "{post_url!j}",
           "w": "{width!j}", "h": "{height!j}", "pinned": "{pinned!j}", "video": "{video_url!j}"}
@@ -87,6 +93,54 @@ def _run(fn, *args):
             from . import LoginRequired
             raise LoginRequired("Instagram: log in under Manage Accounts") from e
         raise
+
+
+def _followed(messages):
+    """The accounts of gallery-dl's list of followed users (messages of type 6, one user each: Instagram's own user record)."""
+    out, seen = [], set()
+    for m in messages:
+        user = m[-1] if m and m[0] == 6 and isinstance(m[-1], dict) else None
+        name = str((user or {}).get("username") or "")
+        url = "%s/%s/" % (HOME, name)
+        if not name or not match(url) or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        out.append({"url": url, "name": user.get("full_name") or name, "avatar": user.get("profile_pic_url") or ""})
+    return out
+
+
+def following(key):
+    """(list name, pages[, note]) of the accounts the login follows: [{"url", "name", "avatar"}].
+
+    gallery-dl's `/id:<number>/following/` (the number is the login's own `ds_user_id` cookie) reads Instagram's friendships list,
+    twelve accounts a request at its own pace, and prints them at the end (-j) -- one go, once a day at most (FOLLOWS_HOURS).
+    Not run against a real login (none here): the user records are what gallery-dl's REST API hands out (username, full_name,
+    profile_pic_url); an answer with none is said in the log by gallery-dl's own words (verbose)."""
+    from . import LoginRequired
+    jar = accounts.jar("instagram")
+    me = re.sub(r"\D", "", str(jar.get("ds_user_id") or ""))
+    if not accounts.logged_in("instagram"):
+        raise LoginRequired("Instagram: log in under Manage Accounts")
+    if not me:                                                   # (no cookie of that name: the front page names the viewer)
+        hit = re.search(r'"viewerId":"(\d+)"', net.get_text(HOME + "/")[0])
+        me = hit.group(1) if hit else ""
+    if not me:
+        raise RuntimeError("the saved Instagram login has no ds_user_id cookie, so its own account is unknown -- log in again")
+    if not _gdl.available():
+        raise RuntimeError("Instagram's list needs gallery-dl, which did not install: Settings > Repair")
+    net._stopped(HOME)
+    _gdl.LAST.pop("cut", None)
+    messages = _run(_gdl.info, "%s/id:%s/following/" % (HOME, me), "instagram", dict(OPTIONS, cookies=accounts.jar("instagram", fresh=True)),
+                    FOLLOW_TIMEOUT, True, True)
+    out = _followed(messages)
+    net.spend(HOME, 2 + len(out) // PER_REQUEST)                 # the account's own record, then a request per twelve
+    note = ""
+    cut = _gdl.LAST.pop("cut", None)
+    if cut:                                                      # an error after some accounts: what came is kept, the look is not "done"
+        note = "Instagram's list was cut off after %d accounts (%s: %s) -- the rest comes with the next look" % (cut["n"], cut["error"], cut["message"][:80])
+    if not out and not cut:
+        log.info("Instagram follows: gallery-dl read no account (%d messages)", len(messages))
+    yield "", [out[i:i + 100] for i in range(0, len(out), 100)], note
 
 
 def _media(f):

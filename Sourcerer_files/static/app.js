@@ -429,7 +429,7 @@ function shortUrl(u) { var t = String(u).replace(/^https?:\/\/(www\.)?/i, "").re
 // foo.fanbox.cc -- what a display name is not (an artist known as "Mew" is @artist). Numbers (pixiv's ids) and short ones
 // say nothing. (`follows.handle_key` does the same for the automatic combining, with a longer minimum.) `at` (when given)
 // keeps the address each came from.
-var HANDLE_KINDS = ["bluesky", "mastodon", "misskey", "x", "patreon", "pixivfanbox", "xenforo"];
+var HANDLE_KINDS = ["bluesky", "mastodon", "misskey", "x", "instagram", "patreon", "pixivfanbox", "xenforo"];
 var NOT_NAMES = ["index", "user", "users", "profile", "profiles", "members", "member", "u", "c", "media", "m", "creator"];     // follows._NOT_NAMES
 function handlesOf(a, at) {
   var out = [];
@@ -442,7 +442,8 @@ function handlesOf(a, at) {
       var where = s.kind === "xenforo" && u.search.indexOf("/") >= 0 ? u.search.slice(1) : u.pathname;
       last = /\.fanbox\.cc$/i.test(u.hostname) ? u.hostname.split(".")[0] : decodeURIComponent(where.replace(/\/+$/, "").split("/").pop());
     } catch (e) { return; }
-    var h = nameKey(last.replace(/^@/, "").split("@")[0].split(".")[0]);
+    last = last.replace(/^@/, "").split("@")[0];
+    var h = nameKey(s.kind === "instagram" ? last : last.split(".")[0]);      // (an Instagram name may hold a dot: follows.handle_text)
     if (h.length >= 3 && !/^\d+$/.test(h) && NOT_NAMES.indexOf(h) < 0 && out.indexOf(h) < 0) { out.push(h); if (at) at[h] = shortUrl(s.url); }
   });
   return out;

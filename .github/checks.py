@@ -4499,6 +4499,35 @@ def instagram_checks():
               "a pinned post newer than the rest stays first, an older one goes to the end, a stream-only clip is left out", order)
         check(asked[-1][0] == "https://www.instagram.com/artist/posts/" and asked[-1][1] == "instagram" and asked[-1][3] == instagram.HOME
               and asked[-1][2] == instagram.OPTIONS["sleep-request"], "the account's posts are listed at gallery-dl's own slow pace, counted against the day", asked[-1])
+        # The follow list (the user, 2026-12-03: "logged in, but no card and no follower read" -- there was no `following` at all)
+        from sourcerer import follows
+        check(follows._site("instagram") is instagram and callable(getattr(instagram, "following", None)), "Instagram has a list of followed accounts")
+        check(follows.handle_text("https://www.instagram.com/artist.name/") == "artist.name", "an Instagram name with a dot is the whole name, not the part before it")
+        info_real, spend_real, read = _gdl.info, net.spend, []
+        user = lambda name, full="": [6, "https://www.instagram.com/" + name, {"username": name, "full_name": full, "profile_pic_url": "https://scontent.cdninstagram.com/%s.jpg" % name}]
+        _gdl.info = lambda url, section, options, *a: read.append((url, section, options.get("cookies"))) or [
+            user("artist.one", "Artist One"), user("artist_two"), user("artist.one"), user("p"), [6, "x", "nothing"]]
+        net.spend = lambda *a, **k: None
+        accounts.jar = lambda key, fresh=False: {"sessionid": "s", "ds_user_id": "4711"}
+        try:
+            got = list(instagram.following("instagram"))
+        finally:
+            _gdl.info, net.spend = info_real, spend_real
+        check(read and read[0][0] == "https://www.instagram.com/id:4711/following/" and read[0][1] == "instagram" and read[0][2] == {"sessionid": "s", "ds_user_id": "4711"},
+              "the list is the login's own (its ds_user_id), read by gallery-dl with the login", read)
+        accs = got[0][1][0] if got and got[0][1] else []
+        check([a["url"] for a in accs] == ["https://www.instagram.com/artist.one/", "https://www.instagram.com/artist_two/"] and accs[0]["name"] == "Artist One"
+              and accs[1]["name"] == "artist_two" and accs[0]["avatar"].endswith("artist.one.jpg"),
+              "every followed account once, with its name (the account name where none is shown) and picture; a reserved address is none", accs)
+        accounts.jar = lambda key, fresh=False: {"sessionid": "s"}
+        get_real = net.get_text
+        net.get_text = lambda url, **k: ('{"viewerId":"815"}', url)
+        _gdl.info = lambda url, section, options, *a: read.append((url,)) or []
+        try:
+            list(instagram.following("instagram"))
+        finally:
+            _gdl.info, net.get_text = info_real, get_real
+        check(read[-1][0] == "https://www.instagram.com/id:815/following/", "... without a ds_user_id cookie the front page names the viewer", read[-1])
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
 
