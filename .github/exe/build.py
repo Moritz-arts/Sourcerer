@@ -22,6 +22,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 import PyInstaller.__main__
@@ -112,8 +113,18 @@ def macos(out, assets, version):
         # symlinks=True: a bundle's frameworks are links; copying them as files breaks the signature.
         shutil.copytree(app, stage / "Sourcerer.app", symlinks=True)
         (stage / "Applications").symlink_to("/Applications")
-        subprocess.check_call(["hdiutil", "create", "-volname", "Sourcerer", "-srcfolder", str(stage),
-                               "-ov", "-format", "UDZO", str(assets / ("Sourcerer-macOS-%s.dmg" % arch))])
+        # hdiutil fails now and then with "Resource busy" on GitHub's macOS runners (a scanner holds the fresh files; seen on the Intel runner,
+        # 2026-12-03): asked again a few seconds later it goes through. Anything else fails at the last try as before.
+        for attempt in range(4):
+            try:
+                subprocess.check_call(["hdiutil", "create", "-volname", "Sourcerer", "-srcfolder", str(stage),
+                                       "-ov", "-format", "UDZO", str(assets / ("Sourcerer-macOS-%s.dmg" % arch))])
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 3:
+                    raise
+                print("hdiutil failed, trying again in %d s" % (10 * (attempt + 1)), flush=True)
+                time.sleep(10 * (attempt + 1))
 
 
 def linux(out, assets, version):
