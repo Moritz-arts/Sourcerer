@@ -175,10 +175,6 @@
         <button type="button" id="br-auto" class="hidden" role="switch" aria-checked="false" title="Auto-download: a refresh of this artist also downloads what it finds (A)"><svg class="ic"><use href="#i-cloud-down"/></svg><span>Auto-download</span><i class="track"></i></button>
         <button type="button" id="br-download" class="primary" title="Download everything of this artist that is not in the library yet, from the sources that are switched on (D)"><svg class="ic"><use href="#i-download"/></svg> Download whole artist</button>
         <div class="br-view">
-          <div class="seg" id="gal-group" role="group" aria-label="Order">
-            <button type="button" data-group="date" title="Newest first, grouped by day (click a day to fold it)">By date</button>
-            <button type="button" data-group="source" title="A group per site, newest first in each (click a site to fold it)">By source</button>
-          </div>
           <div class="seg" id="gal-fit" role="group" aria-label="Pictures">
             <button type="button" data-fit="square" title="Square tiles, cropped to fill">Squares</button>
             <button type="button" data-fit="full" title="Whole pictures in rows, as they are">Full</button>
@@ -569,13 +565,6 @@
           <p class="hint">All artists asks every card, so it reaches back only this far at first: a source whose posts are older
              is not paged any deeper, which spares the sites. At the end of the grid, <em>Load older posts</em> moves the window
              back by the same length. One artist is read as far as you scroll. Reopen All artists to apply.</p>
-        </div>
-        <div class="row">
-          <div><div class="row-title">Older posts from your library</div>
-            <p class="hint">Once an artist's download is complete, the posts beyond the newest page are listed from your own files, and the site is asked
-               only for what is new: no request is spent on what you already have. Turn it off to list every post from the site again (a file you deleted
-               shows again then, to download). Reopen the artist to apply.</p></div>
-          <label class="switch"><input type="checkbox" id="set-browselib"><span></span></label>
         </div>
         <div class="row">
           <div><div class="row-title">Site mark on the pictures</div>

@@ -1064,10 +1064,10 @@ $("br-sort").value = S.brSort; $("br-count").value = S.brCount;
 try { S.brHidden = JSON.parse(localStorage.getItem(BR_HIDDEN) || "{}"); } catch (e) { S.brHidden = {}; }
 try { S.brFolded = JSON.parse(localStorage.getItem(BR_FOLDED) || "{}"); } catch (e) { S.brFolded = {}; }      // the list's folded groups
 try { S.brFit = localStorage.getItem(BR_FIT) === "full" ? "full" : "square"; } catch (e) {}
-// The gallery's order: by date (newest first, the days as groups) or by source (a group per site, newest first in each); a group folds.
-var GAL_GROUP = "sourcerer.gallery.group", GAL_FOLDED = "sourcerer.gallery.folded";
-S.galGroup = "date"; S.galFolded = {};
-try { S.galGroup = localStorage.getItem(GAL_GROUP) === "source" ? "source" : "date"; S.galFolded = JSON.parse(localStorage.getItem(GAL_FOLDED) || "{}") || {}; } catch (e) {}
+// The gallery is newest first, the days as groups; a day folds.
+var GAL_FOLDED = "sourcerer.gallery.folded";
+S.galFolded = {};
+try { S.galFolded = JSON.parse(localStorage.getItem(GAL_FOLDED) || "{}") || {}; localStorage.removeItem("sourcerer.gallery.group"); } catch (e) {}
 
 // A gallery the user has left stays: it keeps loading on the server, its posts stay here, and picking the artist
 // again shows it at once, where it was -- no new request to any site. (The filter never asks a site: it only hides.)
@@ -1496,14 +1496,14 @@ function dayLabel(at) {
 }
 // The tiles newest first (stable: tiles of one time keep their places; an undated one takes the time of the one before it). Only the tiles from the first
 // one out of place are moved, so a page that adds to the end leaves the rest alone.
-function galOrder(grid, bySource) {
+function galOrder(grid) {
   var tiles = Array.prototype.slice.call(grid.children).filter(function (t) { return !t.classList.contains("gal-day"); });
   var time = Infinity, keyed = tiles.map(function (t, n) {
     var it = G.items[+t.dataset.i], at = it && itemDate(it);
     if (at) time = at.getTime();
-    return { t: t, k: time, s: bySource && it ? it.source.toLowerCase() : "", n: n };
+    return { t: t, k: time, n: n };
   });
-  keyed.sort(function (a, b) { return (a.s > b.s) - (a.s < b.s) || (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
+  keyed.sort(function (a, b) { return (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
   var from = 0;
   while (from < tiles.length && keyed[from].t === tiles[from]) from++;
   for (var n = from; n < keyed.length; n++) grid.appendChild(keyed[n].t);
@@ -1522,33 +1522,24 @@ function galDays() {
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
   if (!G) return;
   // Newest on top whatever the lines say: the server hands posts out newest first only per source (a slow source's later page brings newer
-  // posts below older ones), and testers read that as "the gallery is random". By source: a group per site, newest first in each.
-  var bySource = S.galGroup === "source";
-  galOrder(grid, bySource);
+  // posts below older ones), and testers read that as "the gallery is random".  galOrder(grid);
   var tiles = Array.prototype.slice.call(grid.children);
   // Two passes: which group each tile is in (an undated post stays with the one before it), then the heads with their counts.
   var cur = "", groups = [], count = {};
   tiles.forEach(function (t) {
     if (t.classList.contains("hidden")) return;
     var it = G.items[+t.dataset.i], at = it && itemDate(it);
-    var label = bySource ? (it ? it.source : "") : (at ? dayLabel(at) : cur);
+    var label = at ? dayLabel(at) : cur;
     if (label && label !== cur) { cur = label; groups.push({ t: t, label: label }); }
-    var key = (bySource ? "s:" : "d:") + cur;
+    var key = "d:" + cur;
     count[key] = (count[key] || 0) + 1;
     t.classList.toggle("folded", !!cur && !!S.galFolded[key]);
   });
   groups.forEach(function (g) {
-    var key = (bySource ? "s:" : "d:") + g.label, it = G.items[+g.t.dataset.i];
-    var mark = bySource && it ? siteLogo(it.source, it.kind, it.host) : "";
+    var key = "d:" + g.label;
     g.t.insertAdjacentHTML("beforebegin", '<div class="gal-day fold" role="button" data-grp="' + esc(key) + '" aria-expanded="' + !S.galFolded[key] + '">' +
-      icon("chevron-right", "fold-ic") + mark + "<span>" + esc(g.label) + "</span><small>" + count[key] + "</small></div>");
+      icon("chevron-right", "fold-ic") + "<span>" + esc(g.label) + "</span><small>" + count[key] + "</small></div>");
   });
-}
-function galGroupBy(mode, keep) {
-  S.galGroup = mode;
-  if (keep) { try { localStorage.setItem(GAL_GROUP, mode); } catch (e) {} }
-  $$("#gal-group [data-group]").forEach(function (b) { b.classList.toggle("selected", b.dataset.group === mode); });
-  if (G) { galDays(); galLayout(); }
 }
 function galFoldGroup(key) {
   if (S.galFolded[key]) delete S.galFolded[key]; else S.galFolded[key] = 1;
@@ -1596,7 +1587,6 @@ function galSources(list) {
         (unlooked ? " · " + plural(unlooked, "account") + " not looked at yet" : "")
       : busy ? label + ": asking the site…" + (of.length > 1 ? " (" + of.filter(function (s) { return !s.loading; }).length + " of " + of.length + " accounts answered)" : "") : "Hide " + label + (G.all ? " (" + plural(of.length, "source") + ")" : "") +
         (of.every(function (s) { return s.fresh; }) ? " · from a recent look, asked again at the end of what is shown (the artist's Refresh reads it at once)" : "") +
-        (of.every(function (s) { return s.library; }) ? " · older posts from your library: the site is asked for what is new only" : "") +
         (news ? " · " + plural(news, "new post") : "");
     // A spinner while the site is asked, green when it answered, orange when it did not.
     var state = busy ? '<i class="spin"></i>' : '<i class="dot ' + (bad.length ? "warn" : ready ? "ok" : "blank") + '"></i>';
@@ -2285,11 +2275,6 @@ $("gal-fit").addEventListener("click", function (e) {
   if (b && b.dataset.fit !== S.brFit) galFit(b.dataset.fit, true);
 });
 galFit(S.brFit, false);
-$("gal-group").addEventListener("click", function (e) {
-  var b = e.target.closest("[data-group]");
-  if (b && b.dataset.group !== S.galGroup) galGroupBy(b.dataset.group, true);
-});
-galGroupBy(S.galGroup, false);
 $("br-edit").addEventListener("click", function () { artistAct("edit", G && G.artist); });
 $("br-refresh").addEventListener("click", function () { artistAct("sync", G && G.artist); });
 $("br-folder").addEventListener("click", function () { artistAct("folder", G && G.artist); });
@@ -2854,7 +2839,6 @@ function fillSettings() {
   $("row-autostart").classList.toggle("hidden", !S.autostart);
   $("set-autostart").checked = st.autostart === "1";
   $("set-tilelogo").checked = st.tile_logo !== "0";
-  $("set-browselib").checked = st.browse_library !== "0";
   $("set-hours").value = st.refresh_hours;
   fillSpeed();
   $$("[data-set]").forEach(function (b) { b.classList.toggle("selected", st[b.dataset.set] === b.dataset.value && !(b.dataset.set === "speed" && S.speed.tuned)); });
@@ -2931,7 +2915,6 @@ $("btn-browse").addEventListener("click", function () {
 $("set-prefix").addEventListener("change", function () { saveSetting({ name_prefix: this.value }); });
 $("set-suffix").addEventListener("change", function () { saveSetting({ name_suffix: this.value }); });
 $("set-tilelogo").addEventListener("change", function () { saveSetting({ tile_logo: this.checked ? "1" : "0" }); });
-$("set-browselib").addEventListener("change", function () { saveSetting({ browse_library: this.checked ? "1" : "0" }); });
 $("set-scanstart").addEventListener("change", function () { saveSetting({ scan_on_start: this.checked ? "1" : "0" }); });
 $("set-follows").addEventListener("change", function () { saveSetting({ import_follows: this.checked ? "1" : "0" }); });
 $("set-hours").addEventListener("change", function () { saveSetting({ refresh_hours: this.value }); });

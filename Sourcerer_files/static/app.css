@@ -228,7 +228,6 @@ img.ic.logo.fav { object-fit: contain; border-radius: 3px; }          /* a site'
 .gal-day.fold:hover { color: var(--text-primary); }
 .gal-day .fold-ic { width: 14px; height: 14px; flex: none; margin-right: -6px; transition: transform .12s; }
 .gal-day[aria-expanded="true"] .fold-ic { transform: rotate(90deg); }
-.gal-day .logo, .gal-day img { width: 16px; height: 16px; }
 .gal-day small { font-weight: 400; order: 3; }
 .gal-day::after { order: 2; }
 .gal-tile.folded { display: none; }

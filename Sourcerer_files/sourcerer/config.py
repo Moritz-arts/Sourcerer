@@ -83,7 +83,6 @@ DEFAULTS = {
     "grid_quality": "fast",     # 'fast': the sites' small pictures in the grid (a wide tile is sharpened); 'best': the largest rendition below the original, always
     "tile_logo": "1",           # '0': no site mark on the pictures of the gallery
     "browse_window": "7",       # All artists reaches back this many days first ('0': everything); "Load older" goes on (gallery.py)
-    "browse_library": "1",      # '1': the older posts of a source whose download is complete are listed from the library, not the site (gallery.py)
     # Settings > Auto-download. refresh_hours is Automatic refresh: the cards with auto-download are read and download what they find this often while Sourcerer runs
     # ('0': never by itself) -- and an artist without it, opened by hand, is read again when its last look is older than this (sync._cooling, gallery.fresh_for).
     "refresh_hours": "8",       # one of REFRESH_CHOICES (twelve until v0.91)
