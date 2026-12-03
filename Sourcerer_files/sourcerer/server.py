@@ -1914,7 +1914,12 @@ def account_logout():
     if getattr(site, "logout", None):
         site.logout(key)
     accounts.logout(key)
-    return jsonify(ok=True)
+    try:
+        removed, kept = follows.drop_login(key)    # its follows go with it (only the cards nobody touched)
+    except Exception:
+        log.exception("cards of %s after its logout", key)
+        removed = kept = 0
+    return jsonify(ok=True, removed=removed, kept=kept)
 
 
 @app.post("/api/accounts/import")

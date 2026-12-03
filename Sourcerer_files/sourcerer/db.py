@@ -143,6 +143,7 @@ COLUMNS = {
         "name_counter": "INTEGER NOT NULL DEFAULT 0",   # the last number a file of this artist was given when the names are numbered (sync._final_path)
     },
     "snapshots": {"tail": "TEXT"},
+    "followed": {"login": "TEXT NOT NULL DEFAULT ''"},     # the login whose list showed it (follows.drop_login); '' for rows made before v0.96
     "sources": {
         # 'ok', 'warn' (works with a catch: login, bot check, slow down) or 'error'
         "last_level": "TEXT",

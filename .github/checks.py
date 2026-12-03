@@ -4704,8 +4704,41 @@ def forum_refusal_checks():
           "two cards of one name are told apart by the forum (and the member's name), never a member number", follows._who("https://forum.example/media/users/12"))
 
 
+def logout_follows_checks():
+    """v0.96: a login removed takes the cards its follow list made with it -- only the ones nobody touched; a card that joined another list's account keeps
+    that one; the list's stamps and accounts are forgotten, so logging in again makes the cards afresh. A row from before the login was kept is told by its address."""
+    from sourcerer import accounts, follows
+    key, other = "xenforo:forum-out.example", "mastodon:masto-out.example"
+    f1, f2, f3, f4 = ("https://forum-out.example/media/users/%d" % n for n in (101, 102, 103, 104))
+    m1 = "https://masto-out.example/@artist_b"
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (id, name, listed) VALUES (7101, 'Out A', 1), (7102, 'Out B', 1), (7103, 'Out C', 0), (7104, 'Out D', 1)")
+        con.executemany("INSERT INTO sources (artist_id, url, kind) VALUES (?, ?, ?)",
+                        [(7101, f1, "xenforo"), (7102, f2, "xenforo"), (7102, m1, "mastodon"), (7103, f3, "xenforo"), (7104, f4, "xenforo")])
+        con.executemany("INSERT INTO followed (url, login) VALUES (?, ?)", [(f1.lower(), key), (f2.lower(), key), (m1.lower(), other), (f3.lower(), key), (f4.lower(), "")])
+        con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1'), (?, '1'), (?, '1')",
+                    ("follows_at:" + key, "follows_seen:" + key, "follows_read:%s:following" % key))
+    real = accounts.accounts
+    accounts.accounts = lambda: [{"key": other, "logged_in": True}]
+    try:
+        got = follows.drop_login(key)
+    finally:
+        accounts.accounts = real
+    with db.connect() as con:
+        cards = {r[0] for r in con.execute("SELECT id FROM artists WHERE id BETWEEN 7101 AND 7104")}
+        b = [r[0] for r in con.execute("SELECT url FROM sources WHERE artist_id = 7102")]
+        followed = {r[0] for r in con.execute("SELECT url FROM followed WHERE url LIKE '%out.example%'")}
+        stamps = con.execute("SELECT count(*) FROM settings WHERE key LIKE ?", ("follows_%" + key + "%",)).fetchone()[0]
+    check(cards == {7102, 7103} and got == (2, 1), "a removed login's untouched cards go (also one from before the login was kept), one the user touched stays", (cards, got))
+    check(b == [m1], "a card that joined another list's account keeps that account and loses the removed login's", b)
+    check(followed == {m1.lower()} and not stamps, "the list's accounts and stamps are forgotten: logging in again makes the cards afresh", (followed, stamps))
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id BETWEEN 7101 AND 7104")
+        con.execute("DELETE FROM followed WHERE url LIKE '%out.example%'")
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, logout_follows_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
