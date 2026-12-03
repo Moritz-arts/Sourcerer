@@ -1497,11 +1497,14 @@ function dayLabel(at) {
 // one out of place are moved, so a page that adds to the end leaves the rest alone.
 function galOrder(grid) {
   var tiles = Array.prototype.slice.call(grid.children).filter(function (t) { return !t.classList.contains("gal-day"); });
-  var time = Infinity, keyed = tiles.map(function (t, n) {
+  // An undated tile at the very start takes the time of the first dated one (Infinity kept it above every post that came later).
+  var time = null, keyed = tiles.map(function (t, n) {
     var it = G.items[+t.dataset.i], at = it && itemDate(it);
     if (at) time = at.getTime();
     return { t: t, k: time, n: n };
   });
+  var first = keyed.filter(function (x) { return x.k !== null; })[0];
+  keyed.forEach(function (x) { if (x.k === null) x.k = first ? first.k : 0; });
   keyed.sort(function (a, b) { return (b.k > a.k) - (b.k < a.k) || a.n - b.n; });
   var from = 0;
   while (from < tiles.length && keyed[from].t === tiles[from]) from++;
@@ -1521,7 +1524,8 @@ function galDays() {
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
   if (!G) return;
   // Newest on top whatever the lines say: the server hands posts out newest first only per source (a slow source's later page brings newer
-  // posts below older ones), and testers read that as "the gallery is random".  galOrder(grid);
+  // posts below older ones), and testers read that as "the gallery is random".
+  galOrder(grid);
   var tiles = Array.prototype.slice.call(grid.children);
   // Two passes: which group each tile is in (an undated post stays with the one before it), then the heads with their counts.
   var cur = "", groups = [], count = {};
@@ -1709,7 +1713,7 @@ function galAbout(it) {
   var g = G;
   api("POST", "/api/gallery/info", { gallery: g.id, n: it.id }).then(function (d) {
     it.about = d;
-    if (d.posted && !it.posted) it.posted = d.posted;
+    if (d.posted && d.posted !== it.posted) { it.posted = d.posted; g.redate = true; }      // exact wins over an estimate (the grid re-sorts when the viewer closes)
     if (g === G && G.items[G.view] === it) { galInfoLine(G.view); galAboutShow(it); }
   }).catch(function () { it.about = {}; });
 }
@@ -1761,6 +1765,7 @@ function closeView() {
   $("gal-view").classList.add("hidden");
   $("gal-stage").innerHTML = "";                  // stops a video
   if (G) G.view = -1;
+  if (G && G.redate) { G.redate = false; galDays(); galLayout(); }      // a date the viewer learned puts its tile in its place, now that nothing steps through the grid
 }
 
 $("gal-grid").addEventListener("click", function (e) {
@@ -2015,11 +2020,13 @@ function selToggle(i, range) {
   var g = G, it = g && g.items[i];
   if (!it || g.hidden[it.source]) return;
   if (range && g.last !== undefined && g.last >= 0) {
-    var lo = Math.min(g.last, i), hi = Math.max(g.last, i), on = !g.sel.has(i);
-    for (var k = lo; k <= hi; k++) {
-      var t = g.items[k];
-      if (!t || g.hidden[t.source]) continue;
-      if (on) g.sel.add(k); else g.sel.delete(k);
+    // The tiles between the two as the grid shows them (sorted by date: the item numbers are the server's order), shown ones only.
+    var on = !g.sel.has(i), tiles = Array.prototype.slice.call(document.querySelectorAll("#gal-grid .gal-tile")), ends = [];
+    tiles.forEach(function (t, n) { if (+t.dataset.i === g.last || +t.dataset.i === i) ends.push(n); });
+    for (var k = ends[0]; ends.length && k <= ends[ends.length - 1]; k++) {
+      var n = +tiles[k].dataset.i;
+      if (tiles[k].classList.contains("hidden") || tiles[k].classList.contains("folded") || !g.items[n]) continue;
+      if (on) g.sel.add(n); else g.sel.delete(n);
     }
   } else if (g.sel.has(i)) g.sel.delete(i); else g.sel.add(i);
   g.last = i;
