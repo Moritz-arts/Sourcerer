@@ -1204,7 +1204,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`avFit`: 0.55 at 30 up to 1 at 100), a `zoom` of the left part (avatar, name, marks), so a shorter entry is shorter all through and more artists are in sight. **Avatar 124 px, name 26 px, marks 34 px at 100** (v0.91, the user: "a bit bigger"; the gallery's head
   has a 56 px avatar and a 22 px name for the same reason). Ctrl +/-/0 and Ctrl + wheel act on it in this view, on the gallery's pictures in the gallery.
 - **Browse's list** (`renderBrowseList`): the order (*Alphabetic | Latest activity | Favorites | Source*; the logo
-  is part of Source's group heads) and the number beside a name (*Sources | Images | Downloads | Downloads (%)*, the
+  is part of Source's group heads) and the number beside a name (*Logo | Images | Downloads | Downloads (%)*; **the default is Source + Logo**, v0.97, the user -- *Sources*, a count of accounts, is gone; the
   second choice) are kept in localStorage; the numbers are never an order (the user's wish: two clean lists). **A group head folds its artists** (Source's sites, **Alphabetic's letters**, **Latest activity's times**, Favorites / Others; chevron,
   `data-grp`, kept in localStorage `sourcerer.browse.folded` under `s:` / `n:` / `t:` / `f:` keys; a search shows everything it finds, folded or not).
   **Alphabetic groups by the first letter or digit** (v0.90, the user: "an a-z sorting that folds, like Source"; `nameLead`: a leading `_` or emoji does not count -- `_name` stands under N --,
@@ -1231,7 +1231,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Mastodon's counts include text posts and replies, so they are not used). A "+" stays while a source was never walked to its end
   (`complete`) and no site count covers it (`srcExact`). Downloads is `file_count`, the percentage their share (the same picture on two sites is
   posted twice, so the share can stay below 100 %). "All artists" carries the same number for the whole list (Sources: the number of
-  artists). The choice **Source (Logo)** shows the marks of the sites the card's accounts are on instead of a number (`siteMarks`, `.br-n.marks`). The
+  artists). The choice **Logo** (*Source (Logo)* until v0.97) shows the marks of the sites the card's accounts are on instead of a number (`siteMarks`, `.br-n.marks`). The
   **green auto-download cloud marks a card that downloads by itself, and only that** (no grey one
   for the others, and never a choice of the number); the switch *Auto-download* beside the head's
   Download button (`#br-auto`) and the artist's right-click menu (edit, auto-download, refresh,

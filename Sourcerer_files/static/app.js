@@ -1052,9 +1052,9 @@ function galWatch() {
 var BR_HIDDEN = "sourcerer.browse.hidden";
 var BR_FIT = "sourcerer.browse.fit", BR_SIZE = "sourcerer.browse.size", BR_FOLDED = "sourcerer.browse.folded";
 var BR_SORT = "sourcerer.browse.sort", BR_COUNT = "sourcerer.browse.count", BR_LAST = "sourcerer.browse.last";
-function brOrder(v) { return v === "logo" ? "source" : /^(activity|favorites|source)$/.test(v) ? v : "name"; }      // ("logo" was Source's twin; the numbers are the second choice's)
-function brNumber(v) { return v === "files" ? "images" : /^(images|downloads|percent|logos)$/.test(v) ? v : "sources"; }
-S.brArtist = 0; S.brAt = ""; S.brFit = "square"; S.brSort = "name"; S.brCount = "sources";
+function brOrder(v) { return /^(activity|favorites|name)$/.test(v) ? v : "source"; }      // ("logo" was Source's twin; the numbers are the second choice's)
+function brNumber(v) { return v === "files" ? "images" : /^(images|downloads|percent)$/.test(v) ? v : "logos"; }     // ("sources", a count of accounts, is gone: the marks say it)
+S.brArtist = 0; S.brAt = ""; S.brFit = "square"; S.brSort = "source"; S.brCount = "logos";      // the default: grouped by site, the sites' marks beside each name
 try {
   S.brSort = brOrder(localStorage.getItem(BR_SORT));
   S.brCount = brNumber(localStorage.getItem(BR_COUNT));   // ("files" was the images; "auto" is gone: the cloud is always shown)
@@ -1141,8 +1141,7 @@ function countText(a) {
   if (S.brCount === "images") return totalOf(a) ? totalOf(a) + (cutOff(a) ? "+" : "") : "";
   if (S.brCount === "downloads") return downloadsOf(a) || "";
   if (S.brCount === "percent") return totalOf(a) ? Math.round(100 * shareOf(a)) + "%" : "";
-  if (S.brCount === "logos") return siteMarks(a);                 // the marks of the sites its accounts are on
-  return a.sources.filter(function (s) { return s.supported; }).length || "";
+  return siteMarks(a);                                             // the marks of the sites its accounts are on
 }
 // "All artists" gets the same number for the whole list: how many artists, how many images, how many downloaded, what share.
 function allText() {
