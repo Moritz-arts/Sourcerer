@@ -38,7 +38,7 @@ Without them Sourcerer opens in your browser instead, and Activity names the lib
 <details>
 <summary>With Python instead (<b>Sourcerer.zip</b>, updates itself)</summary>
 
-Needs Python 3.10+. Unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
+Needs Python 3.11+ (the newest is best). Unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
 (not GitHub's green *Code* button), then start `start-windows.bat`, `./start-linux.sh` or `start-macos.command`.
 The first start builds a Python environment inside the folder; nothing is written elsewhere.
 On macOS the script is blocked once: Control-click › *Open*.

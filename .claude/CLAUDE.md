@@ -193,7 +193,7 @@ Traps:
 
 ```
 Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
-├─ start-windows.bat · start-linux.sh · start-macos.command    find a Python 3.10+, hand over to launch.py
+├─ start-windows.bat · start-linux.sh · start-macos.command    find a Python 3.11+, hand over to launch.py
 ├─ README.md
 └─ Sourcerer_files/         everything Sourcerer owns
    ├─ launch.py, app.py     the environment, then the entry point (sourcerer.desktop.main)
@@ -379,15 +379,20 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 ### Launchers
 
 - **The launchers only find Python; `launch.py` does the rest.** Each launcher
-  looks for a Python 3.10+ in its system's way and hands over to
+  looks for a Python 3.11+ in its system's way and hands over to
   `Sourcerer_files/launch.py`, which builds the environment, installs the
   packages and starts `app.py` — once, in Python, testable on any system.
   Anything more goes into `launch.py`, not into three shell languages that
-  drift apart. Packages live in `Sourcerer_files/requirements.txt`. **A raised floor there upgrades every install at its next start** (the file's hash
-  changed, `pip install` without `-U` takes a newer one only where the installed one is below the floor), so keep the floors at versions that were
-  checked. **Pillow 13 needs Python 3.11** (Python 3.10, which the launchers still accept, is end of life since 2026-10): two lines with
-  environment markers keep 3.10 on Pillow 12.3 -- dropping 3.10 is the user's decision. CI and the standalone builds run Python 3.14 (v0.99;
-  `pythonnet` -- pywebview's .NET bridge on Windows -- has wheels up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7.
+  drift apart. Packages live in `Sourcerer_files/requirements.txt`. **Whenever that file changes, every install takes the newest of everything at its next start**
+  (v0.99, the user: every release brings the newest packages, drivers and background software): the file's hash changed, and `launch.py` runs
+  `pip install -U --upgrade-strategy eager` -- the packages under the listed ones too (pywebview's window bridges `pythonnet` / `pyobjc`, `certifi`'s CA
+  list), what a fresh install gets -- and falls back to a plain `pip install` (what satisfies the floors) when that fails, offline for instance. So a
+  release with a changed `requirements.txt` hands every user whatever PyPI has that day, checked or not: keep the floors at the newest versions
+  CI built with. **Python 3.11 is the minimum since v0.99** (the user's decision: 3.10 is end of life since 2026-10, Pillow 13, pyobjc 13 and
+  `pythonnet` 3.2 need 3.11; a Python 3.10 install gets the launcher's "needs Python 3.11" after the update and must install a newer Python once).
+  CI and the standalone builds run **Python 3.15** (v0.99; every compiled package has cp315 wheels for Windows, macOS arm64 / x86_64 and Linux,
+  PyInstaller 6.22.3 supports it, `pythonnet` up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7. Before moving to the
+  next Python, look for its wheels of Pillow, cffi, pyobjc, PyQt6-sip, charset-normalizer, markupsafe and pythonnet's `requires_python`.
 - **The console is for the setup, not for the running program** (TrackImage's
   way). `launch.py` starts `app.py` detached -- `pythonw.exe` on Windows, a
   new session elsewhere -- and returns once `Userdata/running.json` names a
@@ -409,7 +414,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   requirements' hash *and* the Python version.
 - **One venv per system** (`venv/windows`, `venv/linux`, `venv/macos`): the
   folder is portable, and a venv one system built cannot run on another.
-- **Every candidate Python must be 3.10+, not merely present.** An old
+- **Every candidate Python must be 3.11+, not merely present.** An old
   `py -3` or `python3` must not hide a current one beside it.
 - **In the `.bat`, every python that is not our own `.exe` is started with
   `call`.** A python that is itself a `.bat`/`.cmd` (pyenv-win's shims) would

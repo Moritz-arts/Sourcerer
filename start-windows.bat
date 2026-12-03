@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul 2>&1
 title Sourcerer
-:: Finds a Python 3.10+ and hands over to Sourcerer_files\launch.py, which does
+:: Finds a Python 3.11+ and hands over to Sourcerer_files\launch.py, which does
 :: everything else. setlocal keeps every variable inside this script when it
 :: is run from an open console.
 ::
@@ -19,21 +19,21 @@ echo          Sourcerer_files folder side by side.
 goto :fail
 
 :find_python
-:: Each candidate must be 3.10 or newer, not merely present: a py launcher that
-:: picks an old 3.9 must not hide a current python on PATH. "call" because a
+:: Each candidate must be 3.11 or newer, not merely present: a py launcher that
+:: picks an old 3.10 must not hide a current python on PATH. "call" because a
 :: python that is itself a .bat or .cmd -- pyenv-win's shims -- would otherwise
 :: take over this script for good and never come back.
 :: The py launcher first: it finds a python.org install even when "Add to PATH"
 :: was not ticked. Plain "python" may be the Microsoft Store stub, which fails
 :: the check like a missing one.
 set "PY="
-call py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+call py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if "%errorlevel%"=="0" set "PY=py -3"
 if defined PY goto :run
-call python -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+call python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if "%errorlevel%"=="0" set "PY=python"
 if defined PY goto :run
-echo  [ERROR] Sourcerer needs Python 3.10 or newer, and none was found.
+echo  [ERROR] Sourcerer needs Python 3.11 or newer, and none was found.
 echo          Install a current one from python.org and run this file again.
 goto :fail
 

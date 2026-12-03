@@ -1,6 +1,6 @@
 """Prepare Sourcerer's Python environment and start app.py.
 
-The three launchers in the root only find a Python 3.10+ and hand over to this
+The three launchers in the root only find a Python 3.11+ and hand over to this
 file. Everything after that -- the environment, the packages, the start -- is
 written once, here, instead of three times in three shell languages that drift
 apart. Standard library only: it runs before any package is installed.
@@ -92,16 +92,25 @@ def install():
                PIP_DISABLE_PIP_VERSION_CHECK="1", PYTHONNOUSERSITE="1")
     pip = [str(venv_python()), "-m", "pip", "install", "-q"]
     required, optional = requirements()
+
+    # Newest of everything, the packages under them too (the window's bridge -- pythonnet,
+    # pyobjc --, certifi's CA list): what a fresh install gets, so an install that updates
+    # is not left on what its first start found. Offline, or when the newest will not
+    # install, what satisfies the floors is enough, as before.
     # Any non-zero code, negative ones included: a crash or Ctrl+Break must not
     # leave a stamp behind that skips the install on every start after.
-    if required and subprocess.call(pip + required, env=env) != 0:
+    def put(specs):
+        return (subprocess.call(pip + ["-U", "--upgrade-strategy", "eager"] + specs, env=env) == 0
+                or subprocess.call(pip + specs, env=env) == 0)
+
+    if required and not put(required):
         say("[ERROR] Installing packages failed, see above.")
         return False
     # The window package needs things pip cannot always provide (a GUI toolkit
     # on Linux, a .NET bridge on a brand-new Python); without it Sourcerer
     # opens in the browser, which is no reason to refuse to start at all.
     for spec in optional:
-        if subprocess.call(pip + [spec], env=env) != 0:
+        if not put([spec]):
             say("[note] %s did not install; Sourcerer works without it." % spec)
     STAMP.write_text(wanted(), encoding="utf-8")
     return True

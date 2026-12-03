@@ -2,12 +2,11 @@
 # The launchers install from this file -- the one list for all three systems --
 # and only when it changed since the last start. A line marked "# optional" may
 # fail to install without stopping the start: Sourcerer works without it.
-flask>=3.1          # the local web server the window talks to
-requests>=2.34      # downloads over kept-open connections: many files, one handshake per site
-pillow>=13.0; python_version >= "3.11"   # fingerprints to find the same picture from another site; thumbnails
-pillow>=12.3; python_version < "3.11"    # (Pillow 13 needs Python 3.11; 3.10 keeps the last 12)
-pywebview>=6.2      # the app window itself (6.1: the bar's drag regions work for classes added after the page loaded); without it Sourcerer opens in the browser  # optional
+flask>=3.1.3        # the local web server the window talks to
+requests>=2.34.2    # downloads over kept-open connections: many files, one handshake per site
+pillow>=13.0        # fingerprints to find the same picture from another site; thumbnails
+pywebview>=6.2.1    # the app window itself (6.1: the bar's drag regions work for classes added after the page loaded); without it Sourcerer opens in the browser  # optional
 QtPy>=2.4.3; sys_platform == "linux"             # Linux has no GTK in the venv: pywebview's window is Qt  # optional
-PyQt6>=6.12; sys_platform == "linux"           # the Qt itself, wheels, no sudo; needs system libraries (README, Linux window)  # optional
-PyQt6-WebEngine>=6.12; sys_platform == "linux"  # the web view in that window  # optional
+PyQt6>=6.12.1; sys_platform == "linux"         # the Qt itself, wheels, no sudo; needs system libraries (README, Linux window)  # optional
+PyQt6-WebEngine>=6.140.1; sys_platform == "linux"  # the web view in that window  # optional
 gallery-dl>=1.32.21   # lists X and forums; Settings > Updates upgrades it between releases  # optional
