@@ -74,7 +74,11 @@ release (by hand, or `publish.yml` calls it for the release it made), and built 
 requests -- never for the main branch: there is no beta download (below). `.github/exe/smoke.py` starts every
 file like a user *before* it is attached -- a failing check keeps that system's files off the release
 (`fail-fast: false`: the other systems still publish). It is **not** a replacement: the repository stays the
-program, and Sourcerer.zip (launchers, system Python, in-app updater) the main download. Nothing exe-only is
+program. **The README leads with the four apps; Sourcerer.zip (launchers, system Python, in-app updater) stands below them for other
+systems and advanced users** (v0.99, the user, 2026-12-03: "do I need the zip at all?" -- kept, because only it updates itself on every system,
+has the Beta channel, updates gallery-dl between releases and runs where no app does: Linux on ARM, a glibc older than Ubuntu 22.04's). **Never
+drop it from a release**: every zip install asks the latest release for `Sourcerer.zip`, and without it Install stays greyed for ever (the v0.56 trap).
+The README links each file directly (`releases/latest/download/<name>`), so a renamed file changes those links too. Nothing exe-only is
 added to the root; the build files live in `.github/exe/`, outside every archive.
 
 How the code knows (`config.FROZEN`): **Windows is ONE executable** (PyInstaller
