@@ -152,8 +152,6 @@ function applySettings() {
   // The power button is for a browser tab only, which has no X that ends Sourcerer. A window has one, like every program that starts with Windows: with "run in the
   // background" its close leaves Sourcerer running (the icon beside the clock quits it), without it the close ends Sourcerer (the user, 2026-11-29).
   $("btn-quit").classList.toggle("hidden", !!S.window);
-  var days = S.settings.show_days === "1";
-  if (days !== S.days) { S.days = days; if (G) { galDays(); galLayout(); } }        // (a gallery that is open is divided, or not, at once)
 }
 
 // ---- artists ---------------------------------------------------------------
@@ -1470,7 +1468,7 @@ document.addEventListener("error", function (e) {
   img.replaceWith(t.content.firstChild);
 }, true);
 
-// ---- Show days (Settings > Appearance): a line between the groups of posts made Today, Yesterday, 2 days ago ... ----------------------
+// ---- By date: a head between the groups of posts made Today, Yesterday, 2 days ago ... -------------------------------------------------
 // The server hands the posts out newest first, but not strictly: All artists lets a slow source (X, a forum) come with a later page, whose newest posts would stand
 // below older ones and bring "Today" back after "1 week ago". So with the setting on the tiles are put in order of their date here (galOrder: the DOM only -- no
 // request, and the items keep their numbers), then the lines are drawn. A post with no date (PoiPiku's, some forums') has no group of its own and stays with the one
@@ -1528,10 +1526,6 @@ function galDays() {
   var bySource = S.galGroup === "source";
   galOrder(grid, bySource);
   var tiles = Array.prototype.slice.call(grid.children);
-  if (!bySource && S.settings.show_days !== "1") {
-    tiles.forEach(function (t) { t.classList.toggle("folded", false); });
-    return;
-  }
   // Two passes: which group each tile is in (an undated post stays with the one before it), then the heads with their counts.
   var cur = "", groups = [], count = {};
   tiles.forEach(function (t) {
@@ -2860,7 +2854,6 @@ function fillSettings() {
   $("row-autostart").classList.toggle("hidden", !S.autostart);
   $("set-autostart").checked = st.autostart === "1";
   $("set-tilelogo").checked = st.tile_logo !== "0";
-  $("set-showdays").checked = st.show_days === "1";
   $("set-browselib").checked = st.browse_library !== "0";
   $("set-hours").value = st.refresh_hours;
   fillSpeed();
@@ -2938,7 +2931,6 @@ $("btn-browse").addEventListener("click", function () {
 $("set-prefix").addEventListener("change", function () { saveSetting({ name_prefix: this.value }); });
 $("set-suffix").addEventListener("change", function () { saveSetting({ name_suffix: this.value }); });
 $("set-tilelogo").addEventListener("change", function () { saveSetting({ tile_logo: this.checked ? "1" : "0" }); });
-$("set-showdays").addEventListener("change", function () { saveSetting({ show_days: this.checked ? "1" : "0" }); });
 $("set-browselib").addEventListener("change", function () { saveSetting({ browse_library: this.checked ? "1" : "0" }); });
 $("set-scanstart").addEventListener("change", function () { saveSetting({ scan_on_start: this.checked ? "1" : "0" }); });
 $("set-follows").addEventListener("change", function () { saveSetting({ import_follows: this.checked ? "1" : "0" }); });

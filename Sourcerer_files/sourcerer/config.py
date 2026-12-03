@@ -82,7 +82,6 @@ DEFAULTS = {
     "theme": "system",          # 'system', 'light', 'dark'
     "grid_quality": "fast",     # 'fast': the sites' small pictures in the grid (a wide tile is sharpened); 'best': the largest rendition below the original, always
     "tile_logo": "1",           # '0': no site mark on the pictures of the gallery
-    "show_days": "1",           # '1': the gallery is divided by when its posts were made: Today, Yesterday, 2 days ago ... (app.js: galDays)
     "browse_window": "7",       # All artists reaches back this many days first ('0': everything); "Load older" goes on (gallery.py)
     "browse_library": "1",      # '1': the older posts of a source whose download is complete are listed from the library, not the site (gallery.py)
     # Settings > Auto-download. refresh_hours is Automatic refresh: the cards with auto-download are read and download what they find this often while Sourcerer runs
