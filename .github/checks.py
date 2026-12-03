@@ -4671,8 +4671,41 @@ def instagram_checks():
         _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
 
 
+def forum_refusal_checks():
+    """A forum's 403 told by its page: its login form with a login saved is a login that did not take, a XenForo page of a logged-in member is the forum
+    refusing that account (in its words), a guard's bare 403 stays a refusal; and two cards of one name are told apart by the forum, not a member number."""
+    import requests
+    from sourcerer import accounts, follows
+    from sourcerer.sources import LoginRequired, xenforo
+
+    def says(body, saved):
+        r = requests.Response()
+        r.status_code, r._content, r.url = 403, body.encode(), "https://forum.example/members/12/attachment-browser/"
+        real = accounts.logged_in
+        accounts.logged_in = lambda key: saved
+        try:
+            xenforo._members_only(requests.HTTPError(response=r), "https://forum.example/media/users/12")
+            return "nothing"
+        except LoginRequired as e:
+            return "login: " + str(e)
+        except RuntimeError as e:
+            return "refused: " + str(e)
+        finally:
+            accounts.logged_in = real
+    login_page = '<html id="XF" data-template="login" data-logged-in="false"><title>Log in | Forum</title>'
+    no_right = ('<html id="XF" data-template="error" data-logged-in="true"><div class="blockMessage blockMessage--important u-noJsOnly">JavaScript is disabled.</div>'
+                '<div class="blockMessage">You do not have permission to view this page or perform this action.</div>')
+    check(says(login_page, False).startswith("login: this forum shows"), "a forum's login page with no login saved asks for one", says(login_page, False))
+    check(says(login_page, True).startswith("login: forum.example did not take"), "... with a login saved, the login did not take", says(login_page, True))
+    check(says(no_right, True) == "refused: forum.example does not let your account see this: You do not have permission to view this page or perform this action.",
+          "a logged-in member's 403 page says the forum's own words, not 'refused access'", says(no_right, True))
+    check(says("<html><center>403 Forbidden</center>", True) == "nothing", "a guard's bare 403 stays the request's own refusal")
+    check(follows._who("https://forum.example/media/users/12") == "forum.example" and follows._who("https://forum.example/media/users/artist.12") == "artist on forum.example",
+          "two cards of one name are told apart by the forum (and the member's name), never a member number", follows._who("https://forum.example/media/users/12"))
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, library_gallery_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

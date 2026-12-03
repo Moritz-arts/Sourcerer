@@ -140,11 +140,30 @@ def _jsonld(page):
     return {}
 
 
+# The forum's own words on an error page (XenForo's blockMessage), not the two notices every page carries for a browser without JavaScript or an old one.
+_SAYS = re.compile(r'<div class="blockMessage(?![^"]*(?:noJsOnly|js-browserWarning))[^"]*"[^>]*>(.*?)</div>', re.S)
+
+
 def _members_only(e, url):
+    """A 401/403 of a forum told by its page: its login form (or a page that says nobody is logged in) asks for the login -- also when one is saved: it
+    did not take --, and a XenForo page of a logged-in member is the forum refusing that account this page, in its own words. "refused access (403)"
+    said neither (the user, 2026-12-03: a member's attachment browser on a forum without the Media Gallery)."""
     from . import LoginRequired
-    if e.response is not None and e.response.status_code in (401, 403):
-        if "Log in" in (e.response.text or "") or not accounts.logged_in("xenforo:" + _host(url)):
+    if e.response is None or e.response.status_code not in (401, 403):
+        return
+    text, host = (e.response.text or "")[:60000], _host(url)
+    saved = accounts.logged_in("xenforo:" + host)
+    if 'id="XF"' in text:
+        if not saved:
             raise LoginRequired("this forum shows it to members only") from e
+        if 'data-logged-in="false"' in text or 'data-template="login"' in text:
+            log.warning("%s answered %s with its login page although a login is saved: the login did not take", host, e.response.status_code)
+            raise LoginRequired("%s did not take the login: log in to it again" % host) from e
+        said = _SAYS.search(text)
+        said = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", said.group(1)))).strip()[:160] if said else ""
+        raise RuntimeError("%s does not let your account see this%s" % (host, ": " + said if said else " (403)")) from e
+    if "Log in" in text or not saved:
+        raise LoginRequired("this forum shows it to members only") from e
 
 
 def profile(url):
