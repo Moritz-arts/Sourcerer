@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.98 — 2026-12-03
+## v0.99 — 2026-12-03
 
 - Forums: a refused member page says whether the login did not take or the forum refuses the account
 - Removing a login also removes the artists its follow list added, unless they were edited or downloaded
@@ -15,6 +15,7 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - Instagram: the accounts the login follows become artists in the list
 - Builds: the macOS disk image is made again when hdiutil says the folder is busy
 - Builds: the smoke test mounts the macOS disk image again when hdiutil is busy
+- Accounts: every login works without the app window; packages up to date (#107)
 
 ## v0.94 — 2026-12-02
 
