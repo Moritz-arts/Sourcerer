@@ -3,11 +3,14 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.96 — 2026-12-03
+## v0.97 — 2026-12-03
 
 - Forums: a refused member page says whether the login did not take or the forum refuses the account
 - Removing a login also removes the artists its follow list added, unless they were edited or downloaded
 - Gallery: By date always shows the day heads (Today, Yesterday, ...); the Show days setting is gone
+- Gallery: the "By source" order and "Older posts from your library" are gone; posts are always by date and listed from the site
+- Removing a login removes all cards of its follow list that have no downloads; cards of logins removed earlier go once at the start
+- Artist list: Source order with the sites' logos is the default; the Sources count is gone and "Source (Logo)" is called "Logo"
 
 ## v0.94 — 2026-12-02
 
