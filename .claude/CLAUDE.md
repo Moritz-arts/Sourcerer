@@ -383,7 +383,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `Sourcerer_files/launch.py`, which builds the environment, installs the
   packages and starts `app.py` — once, in Python, testable on any system.
   Anything more goes into `launch.py`, not into three shell languages that
-  drift apart. Packages live in `Sourcerer_files/requirements.txt`.
+  drift apart. Packages live in `Sourcerer_files/requirements.txt`. **A raised floor there upgrades every install at its next start** (the file's hash
+  changed, `pip install` without `-U` takes a newer one only where the installed one is below the floor), so keep the floors at versions that were
+  checked. **Pillow 13 needs Python 3.11** (Python 3.10, which the launchers still accept, is end of life since 2026-10): two lines with
+  environment markers keep 3.10 on Pillow 12.3 -- dropping 3.10 is the user's decision. CI and the standalone builds run Python 3.14 (v0.99;
+  `pythonnet` -- pywebview's .NET bridge on Windows -- has wheels up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7.
 - **The console is for the setup, not for the running program** (TrackImage's
   way). `launch.py` starts `app.py` detached -- `pythonw.exe` on Windows, a
   new session elsewhere -- and returns once `Userdata/running.json` names a
