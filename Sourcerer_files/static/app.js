@@ -3333,7 +3333,9 @@ $("acc-grid").addEventListener("click", function (e) {
   }
   if (act === "logout" || act === "drop") {
     b.disabled = true;
-    api("POST", "/api/accounts/logout", { key: key }).then(function () {
+    api("POST", "/api/accounts/logout", { key: key }).then(function (r) {
+      // its follows go with it (only the cards nobody touched): the list must not show them a moment longer
+      if (r && r.removed) { toast(r.removed + (r.removed === 1 ? " artist" : " artists") + " from its follow list removed"); load(); }
       return loadAccounts();
     }).then(afterAccounts).catch(fail).then(function () { b.disabled = false; });
   }

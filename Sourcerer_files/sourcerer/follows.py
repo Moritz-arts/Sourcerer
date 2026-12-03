@@ -282,11 +282,12 @@ class _Twins:
                 named.add(target)
 
 
-def _add(page, kind, public, twins=None, stats=None):
+def _add(page, kind, public, twins=None, stats=None, login=""):
     """Cards for the accounts of a page not seen before; one that has a twin on another site joins its card
     instead. Returns (cards made, cards a follow joined to, page was all known).
     public: host -> whether it is a public one, kept for the whole look. twins: _Twins of the look.
-    stats: a Counter that says where every account of the page went (_look logs it: "158 follows, 106 cards" must be explainable)."""
+    stats: a Counter that says where every account of the page went (_look logs it: "158 follows, 106 cards" must be explainable).
+    login: the key of the login whose list it is, kept with each account (drop_login takes its cards when the login is removed)."""
     stats = collections.Counter() if stats is None else stats
     mine, blocked = [], 0
     for f in page:
@@ -316,8 +317,10 @@ def _add(page, kind, public, twins=None, stats=None):
             headers = f.get("avatar_headers")
             links = [u for u in (f.get("links") or []) if isinstance(u, str)]
             mentions = [u for u in (f.get("mentions") or []) if isinstance(u, str)]
-            if not con.execute("INSERT OR IGNORE INTO followed (url, avatar, headers) VALUES (?, ?, ?)",
-                               (key, f.get("avatar") or "", json.dumps(headers) if headers else "")).rowcount:
+            if not con.execute("INSERT OR IGNORE INTO followed (url, avatar, headers, login) VALUES (?, ?, ?, ?)",
+                               (key, f.get("avatar") or "", json.dumps(headers) if headers else "", login)).rowcount:
+                if login:                                   # a row from before v0.96 learns whose list it is on
+                    con.execute("UPDATE followed SET login = ? WHERE url = ? AND login = ''", (login, key))
                 known += 1
                 stats["known"] += 1
                 if links:                                   # a card made before profiles' links were kept: it learns them here
@@ -402,7 +405,7 @@ def _look(key):
                 seen += len(page)
                 _prime(page, site.KIND, public)
                 with _adding:                        # (the lists of several logins are read side by side, the cards made one look at a time)
-                    made, _joined, all_known = _add(page, site.KIND, public, twins, stats)
+                    made, _joined, all_known = _add(page, site.KIND, public, twins, stats, key)
                 total += len(made)
                 if all_known and not getattr(site, "WHOLE_FEED", False) and db.get_setting(done, "") == stamp:   # (a feed is ordered by time, not by when one followed: a new follow is on any page)
                     early = True
@@ -641,3 +644,52 @@ def start():
             while time.time() - began < (RETRY_HOURS * 3600 if _retry else wait):     # (a look started by a login may ask for it meanwhile)
                 time.sleep(60)
     threading.Thread(target=run, daemon=True, name="follows").start()
+
+
+FEDIVERSE = ("mastodon", "misskey")
+
+
+def _theirs(key, login, url, fediverse_alone):
+    """Whether a followed account came from the login `key`: by the login kept with it, or -- a row from before v0.96, which kept none -- by the
+    login its address needs, and for the fediverse (a list names accounts of every server) by being the only Mastodon / Misskey login there was."""
+    if login:
+        return login == key
+    return sources.account_key(url) == key or (fediverse_alone and sources.kind_of(url) in FEDIVERSE)
+
+
+def drop_login(key):
+    """A login removed takes the cards its follow list made with it (the user, 2026-12-03: "when I remove an account, my follows should go too -- else it
+    looks like a bug"). Only cards nobody touched (`listed`): a card the user edited, downloaded or switched auto-download on for is the user's. Of a card that
+    joined accounts of other lists only this login's accounts go; a card with none left goes whole, as a deleted card does (its files stay on disk and go to the
+    archive). The list's stamps and the accounts it showed are forgotten, so logging in again reads the whole list and makes the cards afresh.
+    Returns (cards removed, accounts removed from cards that stay)."""
+    kind = key.split(":", 1)[0]
+    others = [a["key"] for a in accounts.accounts() if a.get("logged_in") and a["key"] != key]
+    fediverse_alone = kind in FEDIVERSE and not any(k.split(":", 1)[0] in FEDIVERSE for k in others)
+    from . import avatars
+    with db.connect() as con:
+        rows = con.execute("SELECT url, login FROM followed").fetchall()
+        mine = {r["url"] for r in rows if _theirs(key, r["login"], r["url"], fediverse_alone)}
+        drop, cards = [], set()
+        for s in con.execute("SELECT s.id, s.url, s.artist_id FROM sources s JOIN artists a ON a.id = s.artist_id WHERE a.listed = 1").fetchall():
+            if s["url"].lower() in mine:
+                drop.append(s["id"])
+                cards.add(s["artist_id"])
+        gone = [a for a in cards if not con.execute("SELECT 1 FROM sources WHERE artist_id = ? AND id NOT IN (%s) LIMIT 1"
+                                                     % ",".join("?" * len(drop)), [a] + drop).fetchone()]
+    for a in gone:
+        sync.cancel(a)
+        avatars.forget(a)                         # (before the row goes: the card's name is what finds the file)
+    with db.connect() as con:
+        con.executemany("DELETE FROM sources WHERE id = ?", [(i,) for i in drop])
+        for a in gone:
+            con.execute("INSERT OR REPLACE INTO archive (remote_key, sha256, path, post_url, posted, phash, width, height, size) SELECT remote_key, sha256, "
+                        "path, post_url, posted, phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL", (a,))
+            con.execute("DELETE FROM artists WHERE id = ?", (a,))
+        con.executemany("DELETE FROM followed WHERE url = ?", [(u,) for u in mine])
+        con.execute("DELETE FROM settings WHERE key IN (?, ?) OR key LIKE ?", ("follows_at:" + key, "follows_seen:" + key, "follows_read:%s:%%" % key))
+    kept = len(cards) - len(gone)
+    if drop:
+        log.info("%s removed: %d card%s of its follow list went with it%s", accounts.label(key), len(gone),
+                 "" if len(gone) == 1 else "s", "; %d kept its other accounts" % kept if kept else "")
+    return len(gone), kept

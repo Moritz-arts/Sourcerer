@@ -492,7 +492,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   it (`_save` on an edit, auto-download on, `enqueue` of that card by name, a merge); a card made by
   hand for an account that is listed takes the listed card over (`server._absorb_listed`). A new place
   that reads *every* card must say `WHERE listed = 0` (nothing is: the sweeps read the cards with auto-download only). What was added is remembered by lower-cased
-  profile URL (`followed`): a deleted or merged card does not return. A list read to its end once by
+  profile URL (`followed`): a deleted or merged card does not return. **A login removed takes its follows with it** (v0.96, `follows.drop_login`, called by `/api/accounts/logout`; the user, 2026-12-03: "else it looks like a bug"):
+  the *listed* cards (nobody touched them) whose account came from that login's list go -- a card that joined another list's account keeps that one --, and the list's `followed` rows and stamps
+  are forgotten, so logging in again makes the cards afresh. `followed.login` names the list (empty for rows made before v0.96: told by the address's login, and a fediverse row by being the only Mastodon / Misskey login). `checks.py` (`logout_follows_checks`). A list read to its end once by
   this login (`follows_read:<key>:<list>` holds the login's `saved` stamp, so another account starts
   over) is read again only up to its first page of known accounts -- the newest follows come first. A
   list ends where the site says (Bluesky's cursor, pixiv's total, no Link header), never on an empty
