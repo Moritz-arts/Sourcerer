@@ -80,7 +80,17 @@ def unpack(asset, work, home):
     if name.endswith(".dmg"):
         mount = work / "mnt"
         mount.mkdir()
-        subprocess.check_call(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(asset)])
+        # hdiutil answers "Resource temporarily unavailable" / "Resource busy" now and then on GitHub's macOS runners (2026-12-03, both
+        # architectures): asked again a few seconds later it goes through (build.py does the same for create).
+        for attempt in range(4):
+            try:
+                subprocess.check_call(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(asset)])
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 3:
+                    raise
+                print("hdiutil attach failed, trying again in %d s" % (10 * (attempt + 1)), flush=True)
+                time.sleep(10 * (attempt + 1))
         try:
             shutil.copytree(mount / "Sourcerer.app", work / "app" / "Sourcerer.app", symlinks=True)
         finally:
