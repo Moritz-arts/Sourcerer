@@ -74,7 +74,11 @@ release (by hand, or `publish.yml` calls it for the release it made), and built 
 requests -- never for the main branch: there is no beta download (below). `.github/exe/smoke.py` starts every
 file like a user *before* it is attached -- a failing check keeps that system's files off the release
 (`fail-fast: false`: the other systems still publish). It is **not** a replacement: the repository stays the
-program, and Sourcerer.zip (launchers, system Python, in-app updater) the main download. Nothing exe-only is
+program. **The README leads with the four apps; Sourcerer.zip (launchers, system Python, in-app updater) stands below them for other
+systems and advanced users** (v0.99, the user, 2026-12-03: "do I need the zip at all?" -- kept, because only it updates itself on every system,
+has the Beta channel, updates gallery-dl between releases and runs where no app does: Linux on ARM, a glibc older than Ubuntu 22.04's). **Never
+drop it from a release**: every zip install asks the latest release for `Sourcerer.zip`, and without it Install stays greyed for ever (the v0.56 trap).
+The README links each file directly (`releases/latest/download/<name>`), so a renamed file changes those links too. Nothing exe-only is
 added to the root; the build files live in `.github/exe/`, outside every archive.
 
 How the code knows (`config.FROZEN`): **Windows is ONE executable** (PyInstaller
@@ -193,7 +197,7 @@ Traps:
 
 ```
 Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
-├─ start-windows.bat · start-linux.sh · start-macos.command    find a Python 3.10+, hand over to launch.py
+├─ start-windows.bat · start-linux.sh · start-macos.command    find a Python 3.11+, hand over to launch.py
 ├─ README.md
 └─ Sourcerer_files/         everything Sourcerer owns
    ├─ launch.py, app.py     the environment, then the entry point (sourcerer.desktop.main)
@@ -379,11 +383,20 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 ### Launchers
 
 - **The launchers only find Python; `launch.py` does the rest.** Each launcher
-  looks for a Python 3.10+ in its system's way and hands over to
+  looks for a Python 3.11+ in its system's way and hands over to
   `Sourcerer_files/launch.py`, which builds the environment, installs the
   packages and starts `app.py` — once, in Python, testable on any system.
   Anything more goes into `launch.py`, not into three shell languages that
-  drift apart. Packages live in `Sourcerer_files/requirements.txt`.
+  drift apart. Packages live in `Sourcerer_files/requirements.txt`. **Whenever that file changes, every install takes the newest of everything at its next start**
+  (v0.99, the user: every release brings the newest packages, drivers and background software): the file's hash changed, and `launch.py` runs
+  `pip install -U --upgrade-strategy eager` -- the packages under the listed ones too (pywebview's window bridges `pythonnet` / `pyobjc`, `certifi`'s CA
+  list), what a fresh install gets -- and falls back to a plain `pip install` (what satisfies the floors) when that fails, offline for instance. So a
+  release with a changed `requirements.txt` hands every user whatever PyPI has that day, checked or not: keep the floors at the newest versions
+  CI built with. **Python 3.11 is the minimum since v0.99** (the user's decision: 3.10 is end of life since 2026-10, Pillow 13, pyobjc 13 and
+  `pythonnet` 3.2 need 3.11; a Python 3.10 install gets the launcher's "needs Python 3.11" after the update and must install a newer Python once).
+  CI and the standalone builds run **Python 3.15** (v0.99; every compiled package has cp315 wheels for Windows, macOS arm64 / x86_64 and Linux,
+  PyInstaller 6.22.3 supports it, `pythonnet` up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7. Before moving to the
+  next Python, look for its wheels of Pillow, cffi, pyobjc, PyQt6-sip, charset-normalizer, markupsafe and pythonnet's `requires_python`.
 - **The console is for the setup, not for the running program** (TrackImage's
   way). `launch.py` starts `app.py` detached -- `pythonw.exe` on Windows, a
   new session elsewhere -- and returns once `Userdata/running.json` names a
@@ -405,7 +418,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   requirements' hash *and* the Python version.
 - **One venv per system** (`venv/windows`, `venv/linux`, `venv/macos`): the
   folder is portable, and a venv one system built cannot run on another.
-- **Every candidate Python must be 3.10+, not merely present.** An old
+- **Every candidate Python must be 3.11+, not merely present.** An old
   `py -3` or `python3` must not hide a current one beside it.
 - **In the `.bat`, every python that is not our own `.exe` is started with
   `call`.** A python that is itself a `.bat`/`.cmd` (pyenv-win's shims) would
@@ -763,7 +776,14 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   not logged in. The dialog **opens with the add row already open** (`openAccounts`, type empty),
   Cancel turns it back into the button. A forum may answer the embedded login window with a bare
   nginx 403 (the log says where the window was: `login window at <host><path>`): XenForo rows
-  offer *Import…* (cookies.txt of a normal browser) in the app window too. **Every Log out button is a pastel red** (`button.logout`, the same in both themes: it must not be mistaken for Check).
+  offer *Import…* (cookies.txt of a normal browser) in the app window too. **Every login can be made without Sourcerer's window** (v0.99, the review
+  before leaving beta: Linux without Qt and Windows without WebView2 run in the browser, `server.WINDOW is None`): Mastodon's and Misskey's authorize
+  page opens in the system's browser (`accounts.login_in_browser`; the answer's `opened` is the address, the page says so) -- MiAuth is asked every
+  1.5 s until it answers, Mastodon's out-of-band code is pasted into the row (pending `code`, `accounts.finish_with_code`, POST `/api/accounts/login`
+  with `code`) -- and a cookie login answers 501 "import a cookies.txt". **A cookies.txt of Fantia or a forum is judged by the page** (`accounts._site_greets`:
+  the site's `still_logged_in(key, cookies=, base=)` asked with the FILE's fresh cookies, not the saved login's) where the cookie proves nothing (Fantia's
+  visitor session, a forum login without "Stay logged in"): v0.98 refused every Fantia file. A logout ends a login that waits (`_tries`, `_codes`, the row).
+  Checked by `.github/checks.py` (`login_ways_checks`); **not seen against a real server**. **Every Log out button is a pastel red** (`button.logout`, the same in both themes: it must not be mistaken for Check).
   **Below the rows: *Add the accounts I follow* (`import_follows`, `#set-follows`) and *Refresh follows* (`#btn-follows`, disabled while the switch is off)** -- they were Settings > Sync's (v0.85, the user's wish: "that goes into
   Manage Accounts"). Settings has no Accounts pane. The toolbar button shows
   `S.logins` (the ones that ran out) as a red count.
@@ -1019,7 +1039,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the window opens `LoginFormEmailPcV.jsp`, which offers e-mail, Twitter and Facebook) makes gallery-dl ask `ShowIllustDetailF.jsp` for the originals.
   **A member's originals are signed CloudFront links** (`<name>.png?Expires=...&Signature=...&Key-Pair-Id=...`, v0.73, from gallery-dl's own test results): `_FILE` allowed no `?`, so a
   logged-in card listed NO picture at all while name and avatar (read from the page) were fine -- the user's report; a visitor's 640 px copies have no query and always worked.
-  `_media` names the file and makes the small rendition from the address without the query (that rendition is public and unsigned). **The login is not tried against a real account** (no way to here): nothing says how an expired one looks, so there is no `still_logged_in`.
+  `_media` names the file and makes the small rendition from the address without the query (that rendition is public and unsigned). **The login is not tried against a real account** (no way to here): nothing says how an expired one looks, so `still_logged_in` (v0.99) only tells the Following feed from the login page a visitor gets there.
   **A member's signed link runs out while its file waits** (v0.79, `poipiku.resolve` / `renew` / `_link`, `net.RENEWERS`): a sync lists the whole artist (5-7 s a post) BEFORE it downloads the first file, and the gallery
   opens from snapshots that are hours old (`gallery.fresh_artist`), so the `Expires` of a link had passed and `cdn.poipiku.com` answered with 403 ("refused access") -- a sync that failed every file, a viewer that stayed on the blurry
   grid picture, a manual download that "did not go through". Two hooks ask the site for the post's links again (`ShowIllustDetailF.jsp`, as gallery-dl's listing, `net.post_read(data=)` inside `net.guess()`): **`resolve`** (the hook
@@ -1034,7 +1054,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   keeps that host. **A login that ran out fails every post alike**: after `SITE_AFTER` (3) posts without a new link within `FAILED_FOR` the whole site is left alone for `SITE_FAILED_FOR` (10 min; `_site_off`), not asked once per post
   (300 posts were 300 futile requests, 25 minutes and a third of the day's budget). `cdn.` / `img.poipiku.com` are **not in `net.HOSTS`** any more: a public CDN at 2 at once and 0.6 s apart made a page of 60 thumbnails take 18 s.
   **Checked against made-up answers and a made-up CDN (`checks.py`, `poipiku_checks`); a visitor's listing and download were run against the real site** (640 px copies, 200) -- the signed originals' real lifetime and
-  answer were not seen (no login here), so if a member still gets 403s, the log's "PoiPiku: no new link for post ..." or the file's own status decides. Not done: marking an expired PoiPiku login in Manage Accounts (no `still_logged_in`).
+  answer were not seen (no login here), so if a member still gets 403s, the log's "PoiPiku: no new link for post ..." or the file's own status decides.
   **A member's originals may come from `img-org.poipiku.com`** (v0.85: poipiku-dl, a 2020 downloader, takes every link of ShowIllustDetailF.jsp's answer that names it; `_FILE`, `_thumb`, `accounts.PUBLIC_HOSTS` and `net.RENEWERS`
   know it now -- until then a logged-in listing could find no file at all). **Not seen with a real login**: the path under it is taken to be `<nine digits>/<name>` as on `cdn.`; if a member's card is still empty, the post's answer
   (`_FILE` does not match it) is what to look at. poipiku-dl itself (Apache-2.0, archived) has nothing else of use: no pauses, no retries, the signature ends up in the file name, no follows, no dates.
@@ -1077,7 +1097,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **Instagram is a gallery-dl listing with a required cookie login** (v0.94, `sources/instagram.py`): a visitor sees nothing. gallery-dl's own pace (6-12 s, `ratelimit: abort`),
   `net.HOSTS` keeps `www.instagram.com` at one request per 6 s, a day's budget of 200 (`BUDGETS`), a challenge or 429 rests the site 3-6 h -- Instagram locks accounts more readily than any
   other site here. Files come from its CDN (signed public addresses, no login). **Pinned posts (up to three) stand first whatever their date**: one older than the first unpinned post is held
-  to the end of the walk (the pixivFanbox trap). A clip that plays only from a stream manifest (`ytdl:`) is left out. `remote_key` is `instagram:<media id>`. **Not run against a real login.** **Its follow list** (v0.98, `instagram.following`; the user: logged in, "no card and no follower read" -- there was no `following`): gallery-dl's `/id:<ds_user_id>/following/` (the login's own id from its cookie, else the front page's `viewerId`), twelve accounts a request at gallery-dl's 6-12 s, once a day (`FOLLOWS_HOURS` 23), counted against the day's 200; an Instagram name keeps its dots as a handle (`follows.handle_text`, `handlesOf`) -- `artist.name` is not `artist`. **Not run against a real login either.**
+  to the end of the walk (the pixivFanbox trap). A clip that plays only from a stream manifest (`ytdl:`) is left out. `remote_key` is `instagram:<media id>`. **Not run against a real login.** **Its follow list** (v0.98, `instagram.following`; the user: logged in, "no card and no follower read" -- there was no `following`): gallery-dl's `/id:<ds_user_id>/following/` (the login's own id from its cookie, else the front page's `viewerId`), twelve accounts a request at gallery-dl's 6-12 s, once a day (`FOLLOWS_HOURS` 23), counted against the day's 200 from gallery-dl's own `-v` request lines (`_gdl.info(site=)`: a read Instagram stopped half way counts too -- v0.98 counted from what came back); an Instagram name keeps its dots as a handle (`follows.handle_text`, `handlesOf`) -- `artist.name` is not `artist`. **Not run against a real login either.**
   **Aethy (aethy.com) and Pawoo need nothing of their own**: both answer the Mastodon API (Aethy runs "Ruffy", a Mastodon fork; checked: a public account lists its media).
 - **pywebview 6 turned `FOLDER_DIALOG` into a deprecated function.** Passing it
   as the dialog type opens nothing; use `FileDialog.FOLDER` (with a fallback
@@ -1718,7 +1738,9 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   the answers set meanwhile kept after it -- so nothing reaches another host and `cookies=` stays out.
 - **An expired login often fails silently.** Patreon's /api/posts answers an
   expired session_id as a guest; pixiv answers 401. Check the login itself
-  (`patreon.whoami`, `sync._still_logged_in`) and mark it (`accounts.mark`);
+  (`patreon.whoami`, `sync._still_logged_in`, which asks every site module's `still_logged_in(key)`: True / False, None for no verdict) and mark it (`accounts.mark`);
+  **X** reads the first page of a card's X account or, with no X card (a login made for its follows), of the login's own (`x._me`, the twid cookie);
+  **PoiPiku** reads its Following feed, which shows a visitor the login page at the same address (`poipiku._LOGIN_PAGE`, seen as a visitor 2026-12-03);
   a login that ran out shows as a warning until renewed. Every start checks
   each saved login once (`sync.check_accounts_at_start`) and says the
   outcome in the activity log.

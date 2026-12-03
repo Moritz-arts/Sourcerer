@@ -450,13 +450,6 @@ def refresh_hours():
     return hours if hours in config.REFRESH_CHOICES else int(config.DEFAULTS["refresh_hours"])
 
 
-def setting_int(key, low, high):
-    """An integer setting, kept inside the range the program can work with."""
-    try:
-        value = int(get_setting(key))
-    except (TypeError, ValueError):
-        value = int(config.DEFAULTS[key])
-    return max(low, min(high, value))
 
 
 def set_setting(key, value):

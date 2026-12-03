@@ -85,9 +85,12 @@ def account_key(url):
     return "xenforo:" + _host(url)
 
 
-def still_logged_in(key):
-    base = (accounts.load(key) or {}).get("base") or "https://" + key.split(":", 1)[1]
-    text, _final = net.get_text(base + "/")
+def still_logged_in(key, cookies=None, base=None):
+    """cookies, base: a cookies.txt asked about before it is kept (accounts._site_greets) -- a login without "Stay logged in" has no
+    <prefix>user cookie, and only the forum's page says whether it is one."""
+    base = base or (accounts.load(key) or {}).get("base") or "https://" + key.split(":", 1)[1]
+    headers = {"Cookie": "; ".join("%s=%s" % kv for kv in cookies.items())} if cookies else None
+    text, _final = net.get_text(base + "/", headers=headers)
     return 'data-logged-in="true"' in text
 
 
@@ -1011,7 +1014,7 @@ def _attachment_pages(url):
 
 
 def pages(url):
-    from . import LoginRequired, Media
+    from . import LoginRequired
     host = _host(url)
     net._stopped(url)
     # a forum without the Media Gallery addon: its member pages 404 and a member's media is its attachment browser

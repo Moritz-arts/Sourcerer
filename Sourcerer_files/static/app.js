@@ -1111,11 +1111,6 @@ var brHtml = "";
 function siteSrc(a) {
   return a.sources.filter(function (x) { return x.master; })[0] || a.sources.filter(function (x) { return x.supported; })[0] || a.sources[0];
 }
-// The website the card's main account is on, by its own name: a Mastodon server, a forum and a booru are told apart (describe's `site`).
-function siteOf(a) {
-  var s = siteSrc(a);
-  return s ? s.site || s.label : "";
-}
 // The sites an artist has an account on, one source for each (Source order lists the artist under every one of them: Artist A on X, pixiv and
 // Mastodon stands in three groups). A card with no readable source stands once, where its main account is.
 function siteSources(a) {
@@ -3037,7 +3032,8 @@ function paintUsage() {
 
 function accState(a) {
   var expired = a.logged_in && a.state === "expired";
-  return a.pending === "waiting" ? "Waiting for you to log in in the other window…"
+  return a.pending === "waiting" ? "Waiting for you to log in " + (S.window ? "in the other window…" : "on the page that opened in your browser…")
+    : a.pending === "code" ? "Allow Sourcerer on the page that opened in your browser, then paste the code it shows here."
     : expired ? "The login has run out" + (a.checked ? " (noticed " + ago(a.checked) + ")" : "") + " – log in again."
     : a.logged_in && a.rest ? "Works, but the site rests until " + restUntil(a.rest.until) + ": " + a.rest.why
     : a.logged_in ? "Logged in" + (a.user ? " as " + a.user : "") + (a.checked ? " · checked " + ago(a.checked) : "")
@@ -3050,8 +3046,11 @@ function accHelp(url, text) {
   return url ? '<a href="#" data-acc="help" data-url="' + esc(url) + '">' + text + "</a>" : "";
 }
 
-// The fields a login takes (Bluesky, a booru), or "" for a login made in a window.
+// The fields a login takes (Bluesky, a booru, the code of a Mastodon login made in the browser), or "" for a login made in a window.
 function accFields(a) {
+  if (a.pending === "code") {
+    return '<input name="code" type="text" placeholder="Code from the server\'s page" aria-label="Code" autocomplete="off" spellcheck="false">';
+  }
   if (a.kind === "password") {
     return '<input name="handle" type="text" placeholder="Handle: name.bsky.social" aria-label="Handle" autocomplete="off" spellcheck="false">' +
       '<input name="password" type="password" placeholder="App password: xxxx-xxxx-xxxx-xxxx" aria-label="App password" autocomplete="off">' +
@@ -3068,15 +3067,15 @@ function accFields(a) {
 
 function accBox(a, win) {
   var expired = a.logged_in && a.state === "expired", waiting = a.pending === "waiting";
-  var key = esc(a.key), need = !a.logged_in || expired, fields = need && !waiting ? accFields(a) : "";
-  var byWindow = a.kind === "window" || a.kind === "oauth";
+  var key = esc(a.key), need = !a.logged_in || expired || a.pending === "code", fields = need && !waiting ? accFields(a) : "";
+  var byWindow = a.kind === "window";      // (Mastodon and Misskey open the server's page in the browser when there is no window)
   // Green: the login works. Orange: it works but the site rests. Red: it ran out. Hollow: not logged in.
   var dot = waiting || S.accChecking[a.key] ? "checking" : expired ? "error" : a.logged_in && a.rest ? "warn" : a.logged_in ? "ok" : "blank";
   var btns = "";
   if (!waiting) {
     if (need) {
       btns += fields
-        ? '<button type="submit" class="primary"' + (S.accBusy[a.key] ? " disabled" : "") + ">" + (expired ? "Log in again" : "Log in") + "</button>"
+        ? '<button type="submit" class="primary"' + (S.accBusy[a.key] ? " disabled" : "") + ">" + (a.pending === "code" ? "Finish login" : expired ? "Log in again" : "Log in") + "</button>"
         : '<button type="button" class="primary" data-acc="login"' +
           (byWindow && !win ? ' disabled title="Needs Sourcerer\'s own window"' : "") + ">" + (expired ? "Log in again" : "Log in") + "</button>";
     }
@@ -3122,7 +3121,7 @@ function accAdd(d) {
   }
   var types = d.types.filter(function (t) { return t.many || !d.accounts.some(function (a) { return a.key === t.type; }); });
   var t = types.filter(function (x) { return x.type === S.accType; })[0], fields = "", go = !!t;
-  var window_ = t && (t.kind === "window" || t.kind === "oauth");
+  var window_ = t && t.kind === "window";
   if (t && t.type === "bluesky") fields = accFields({ kind: "password" });
   else if (t && ADD[t.type]) {
     var f = ADD[t.type];
@@ -3259,6 +3258,7 @@ function showAccounts() {
 function accLogin(body) {
   return api("POST", "/api/accounts/login", body).then(function (d) {
     S.accFocus = d.key; S.accScroll = true;
+    if (d.opened) toast("The server's login page opened in your browser");
     return loadAccounts();
   });
 }
@@ -3279,7 +3279,7 @@ function accCheck(keys) {
 // From the card dialog: the login a link needs, at once where a window does it; else the add
 // panel with what the link names already in (the fields are typed there).
 function loginFor(acc, url) {
-  var inWindow = (acc.kind === "window" || acc.kind === "oauth") && S.window;
+  var inWindow = acc.kind === "window" ? S.window : acc.kind === "oauth";       // (Mastodon and Misskey: in the browser when there is no window)
   openAccounts(inWindow ? "" : acc.key);
   if (inWindow) accLogin({ key: acc.key, url: url }).catch(fail);
 }
@@ -3337,6 +3337,7 @@ $("acc-grid").addEventListener("submit", function (e) {
   var needed = add ? (ADD[type] ? f.elements[ADD[type].field] : type === "booru" ? f.elements.booru : null) : null;
   if (add && !type) return f.elements.type.focus();
   if (needed && !needed.value.trim()) return needed.focus();
+  if (f.elements.code && !f.elements.code.value.trim()) return f.elements.code.focus();     // (an empty code would start the login over)
   // The grid may be redrawn meanwhile: the box is found again by its key.
   var show = function () {
     var box = document.querySelector('#acc-grid .accbox[data-key="' + key + '"]');
@@ -3347,7 +3348,7 @@ $("acc-grid").addEventListener("submit", function (e) {
   };
   S.accBusy[key] = true; S.accError[key] = ""; show();
   // Bluesky and the boorus are logged in when the answer comes; the others open a window.
-  var instant = f.dataset.kind === "password" || f.dataset.kind === "api_key";
+  var instant = f.dataset.kind === "password" || f.dataset.kind === "api_key" || !!(f.elements.code && f.elements.code.value.trim());
   (instant ? api("POST", "/api/accounts/login", body).then(function (d) {
     S.accFocus = d.key; S.accScroll = true;
     toast("Logged in");

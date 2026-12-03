@@ -289,7 +289,10 @@ def problems(rows=None):
 
 def logout(key):
     _path(key).unlink(missing_ok=True)
-    _pending.pop(key, None)             # also a login that failed or was given up on: its row goes
+    with _lock:
+        _pending.pop(key, None)         # also a login that failed or was given up on: its row goes
+        _codes.pop(key, None)
+        _tries[key] = _tries.get(key, 0) + 1          # (a login asked for in the browser stops asking)
     log.info("%s: logged out", key)
     _changed(key, "logout")
 
@@ -528,12 +531,7 @@ def _watch(key, window, ok, closed, extra, finish, ask=None):
             found, extra["page_login"] = cookies, True
             break
     if code:
-        try:
-            finish(code)
-            _pending[key] = "done"
-        except Exception as e:
-            log.info("%s: login not finished: %s", key, e)
-            _pending[key] = "failed: %s" % e
+        _finish(key, finish, code)
     elif found:
         try:
             extra["ua"] = window.evaluate_js("navigator.userAgent") or ""
@@ -550,6 +548,70 @@ def _watch(key, window, ok, closed, extra, finish, ask=None):
             pass
 
 
+def _finish(key, finish, answer):
+    try:
+        finish(answer)
+        _pending[key] = "done"
+    except Exception as e:
+        log.info("%s: login not finished: %s", key, e)
+        _pending[key] = "failed: %s" % e
+
+
+# ---- logging in in the user's own browser ------------------------------------------
+# Without a window of Sourcerer's (Linux without Qt, Windows without WebView2) Mastodon and Misskey had no way in at all: their
+# authorize page opens in the system's browser instead. Misskey's MiAuth is asked by Sourcerer until it answers, as with a window;
+# Mastodon's page shows a code, which the user pastes into Manage Accounts.
+
+_codes = {}                     # key -> (finish(code), deadline): a login whose code is pasted (finish_with_code)
+_tries = {}                     # key -> the attempt a thread asking the server belongs to: a new attempt, or a logout, ends the old one
+
+
+def login_in_browser(key, url, finish, ask=None):
+    """Open url (the server's authorize page) in the system's browser and wait for the login. Returns at once."""
+    import webbrowser
+    deadline = time.monotonic() + LOGIN_MINUTES * 60
+    with _lock:
+        attempt = _tries[key] = _tries.get(key, 0) + 1
+        _pending[key] = "waiting" if ask else "code"
+        if ask:
+            _codes.pop(key, None)
+        else:
+            _codes[key] = (finish, deadline)
+    if ask:
+        threading.Thread(target=_ask_until, args=(key, attempt, ask, finish, deadline), daemon=True, name="login-" + key).start()
+    try:
+        webbrowser.open(url)
+    except Exception as e:                       # (the page shows the address too: it can be opened by hand)
+        log.info("%s: the browser did not open (%s)", key, e)
+
+
+def _ask_until(key, attempt, ask, finish, deadline):
+    while time.monotonic() < deadline and _tries.get(key) == attempt:
+        time.sleep(1.5)
+        answer = ask(None)
+        if answer and _tries.get(key) == attempt:
+            _finish(key, finish, answer)
+            return
+    if _tries.get(key) == attempt and _pending.get(key) == "waiting":
+        _pending[key] = "failed: no login within %d minutes" % LOGIN_MINUTES
+
+
+def finish_with_code(key, code):
+    """The code the server's page showed after the user allowed Sourcerer (login_in_browser without ask). ValueError says what is wrong;
+    a code the server refuses raises its error."""
+    code = (code or "").strip()
+    with _lock:
+        entry = _codes.get(key)
+    if not entry or time.monotonic() > entry[1]:
+        raise ValueError("This login is no longer waiting for a code: press Log in again.")
+    if not re.fullmatch(r"[\w-]{8,}", code):
+        raise ValueError("Paste the code the server's page shows after you allowed Sourcerer.")
+    entry[0](code)
+    with _lock:
+        _codes.pop(key, None)
+        _pending[key] = "done"
+
+
 def _window_cookies(window):
     """pywebview's cookies (SimpleCookie objects, the current page's) as plain dicts."""
     out = []
@@ -562,9 +624,26 @@ def _window_cookies(window):
 
 # ---- importing a cookies.txt ------------------------------------------------------
 
-def import_cookies_txt(key, text):
+def _site_greets(key, cookies, base=None):
+    """Whether the site, asked with these cookies (not the saved login's), shows a member's page: where a cookie proves nothing
+    (Fantia gives a visitor a session cookie too; a forum login without "Stay logged in" sets no <prefix>user cookie), the page decides,
+    as it does in the login window (_PAGE_SAYS)."""
+    from . import sources                        # here: sources import this module
+    site = next((s for s in sources.SITES if s.KIND == key.split(":", 1)[0]), None)
+    check = getattr(site, "still_logged_in", None)
+    if not check or not key.startswith(tuple(_PAGE_SAYS)):
+        return False
+    try:
+        return check(key, cookies=cookies, base=base) is True
+    except Exception as e:
+        from . import net
+        raise ValueError("%s could not be asked whether this login works (%s)." % (label(key), net.reason(e))) from e
+
+
+def import_cookies_txt(key, text, base=None):
     """A Netscape cookies.txt, as browser extensions export it. Returns the
-    number of cookies kept; raises ValueError when it holds no login."""
+    number of cookies kept; raises ValueError when it holds no login.
+    base: a forum's base URL (a forum below the root), kept with the login."""
     cookies = []
     for line in text.splitlines():
         if line.startswith("#HttpOnly_"):          # a marker, not a comment
@@ -574,8 +653,11 @@ def import_cookies_txt(key, text):
             continue
         domain, _subdomains, path, _secure, expires, name, value = parts[:7]
         cookies.append({"name": name, "value": value, "domain": domain, "path": path, "expires": expires})
-    name, _url, domains, ok = describe(key)
+    name, _url, domains, ok = describe(key, base)
     mine = _theirs(cookies, domains)
-    if not ok({c["name"]: c["value"] for c in mine}):
-        raise ValueError("This file holds no login for %s." % name)
-    return len(save(key, mine, "cookies.txt")["cookies"])
+    extra = {"base": base.rstrip("/")} if base and key.startswith("xenforo:") else {}
+    if ok({c["name"]: c["value"] for c in mine}):
+        return len(save(key, mine, "cookies.txt", **extra)["cookies"])
+    if mine and _site_greets(key, {c["name"]: c["value"] for c in mine if _fresh(c)}, extra.get("base")):
+        return len(save(key, mine, "cookies.txt", page_login=True, **extra)["cookies"])
+    raise ValueError("This file holds no login for %s." % name)

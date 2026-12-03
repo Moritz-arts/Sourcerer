@@ -389,7 +389,6 @@ def _prime(page, kind, public):
 
 def _look(key):
     """One login's lists. Returns how many cards they made."""
-    global _retry
     db.set_setting("follows_at:" + key, str(time.time()))
     db.set_setting("follows_seen:" + key, "0")        # until a look has read accounts, the next start looks again (look())
     site, label, total, public, twins, seen = _site(key), accounts.label(key), 0, {}, _Twins(), 0
@@ -398,7 +397,8 @@ def _look(key):
     stamp = accounts.saved(key) or "-"
     try:
         for name, pages, *note in site.following(key):
-            if note and note[0]:                      # the site's own list did not come: what was taken instead, and why
+            cut = bool(note and note[0])              # (per list: Patreon's feed is not cut off because its memberships were)
+            if cut:                                   # the site's own list did not come: what was taken instead, and why
                 sync.event("warn", "%s: %s" % (label, note[0]))
                 fallback = True
             done = "follows_read:%s:%s" % (key, name)
@@ -412,7 +412,7 @@ def _look(key):
                     early = True
                     break                    # read to its end before: the rest is known
             else:
-                if not fallback:                      # a list that was cut off is not "read to its end": its tail is read at the next look
+                if not cut:                           # a list that was cut off is not "read to its end": its tail is read at the next look
                     db.set_setting(done, stamp)
     except Exception as e:
         why = net.reason(e)

@@ -240,8 +240,6 @@ def run(data):
 
 
 def tests(port, hwnd, page, wa):
-    half = (wa[2] - wa[0]) // 2
-
     # 1. the bar moves the window
     for attempt in (1, 2):
         normal(hwnd)

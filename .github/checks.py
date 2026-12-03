@@ -1741,7 +1741,6 @@ def resume_checks():
     fake = types.SimpleNamespace(KIND="fake", LABEL="Fakesite", match=lambda url: url.startswith("https://fake.test/"), pages=pages, profile=lambda url: {})
     sources.SITES.insert(0, fake)
     retries, net.RETRIES = net.RETRIES, 1
-    old_library = db.get_setting("library")
     try:
         with db.connect() as con:
             con.execute("DELETE FROM artists WHERE id = 21")
@@ -1918,7 +1917,7 @@ def sweep_checks():
 
 def review_checks():
     """2026-11-28, the review of the first start-scan change and the log of a real start."""
-    from sourcerer import accounts, sync
+    from sourcerer import accounts
     from sourcerer.sources import x as xsrc
 
     def quiet():                                                     # (no site paused, nothing said against Sourcerer)
@@ -2179,7 +2178,6 @@ def fanbox_checks():
         pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
         net._state["paused"] = {}
     # gallery-dl refused, Sourcerer's own request answered: it lists the creator itself -- pages of post.paginateCreator, post.info only for posts the library lacks
-    import os as _os
     import urllib.parse as _up
 
     def img(post, name, ext="png"):
@@ -4350,7 +4348,7 @@ def social_checks():
     """Follow, react and search as the user's login (social.py) against made-up Mastodon, Misskey and Bluesky answers: which server is
     asked, what is sent, and that a read-only login is asked to log in again."""
     from sourcerer import accounts, social
-    from sourcerer.sources import LoginRequired, bluesky, mastodon, misskey
+    from sourcerer.sources import LoginRequired, bluesky, misskey
     import requests
     sent = []
     logins = {"mastodon:my.social": {"token": "t1", "user": "@me@my.social"}, "misskey:misskey.io": {"token": "t2", "user": "@me@misskey.io"},
@@ -4505,7 +4503,7 @@ def instagram_checks():
         check(follows.handle_text("https://www.instagram.com/artist.name/") == "artist.name", "an Instagram name with a dot is the whole name, not the part before it")
         info_real, spend_real, read = _gdl.info, net.spend, []
         user = lambda name, full="": [6, "https://www.instagram.com/" + name, {"username": name, "full_name": full, "profile_pic_url": "https://scontent.cdninstagram.com/%s.jpg" % name}]
-        _gdl.info = lambda url, section, options, *a: read.append((url, section, options.get("cookies"))) or [
+        _gdl.info = lambda url, section, options, *a: read.append((url, section, options.get("cookies"), a)) or [
             user("artist.one", "Artist One"), user("artist_two"), user("artist.one"), user("p"), [6, "x", "nothing"]]
         net.spend = lambda *a, **k: None
         accounts.jar = lambda key, fresh=False: {"sessionid": "s", "ds_user_id": "4711"}
@@ -4515,6 +4513,7 @@ def instagram_checks():
             _gdl.info, net.spend = info_real, spend_real
         check(read and read[0][0] == "https://www.instagram.com/id:4711/following/" and read[0][1] == "instagram" and read[0][2] == {"sessionid": "s", "ds_user_id": "4711"},
               "the list is the login's own (its ds_user_id), read by gallery-dl with the login", read)
+        check(read[0][3][-1] == instagram.HOME, "... and gallery-dl's requests are counted from its log against Instagram's day, a read that fails half way too", read[0][3])
         accs = got[0][1][0] if got and got[0][1] else []
         check([a["url"] for a in accs] == ["https://www.instagram.com/artist.one/", "https://www.instagram.com/artist_two/"] and accs[0]["name"] == "Artist One"
               and accs[1]["name"] == "artist_two" and accs[0]["avatar"].endswith("artist.one.jpg"),
@@ -4530,6 +4529,115 @@ def instagram_checks():
         check(read[-1][0] == "https://www.instagram.com/id:815/following/", "... without a ds_user_id cookie the front page names the viewer", read[-1])
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
+
+
+def login_ways_checks():
+    """The review before leaving beta: every login can be made without Sourcerer's window (Mastodon's code pasted, Misskey asked until it answers), a cookies.txt of
+    Fantia or a forum is judged by the page the site shows with it, a logout ends a login that waits, X and PoiPiku can tell an expired login, a booru rests under its
+    API's host, and a follow list's note says only that list was cut off."""
+    import webbrowser
+    from sourcerer import accounts, follows, sync
+    from sourcerer.sources import LoginRequired, fantia, mastodon, poipiku, x
+    opened, finished = [], []
+    real = webbrowser.open, mastodon.start_login, server.WINDOW
+    webbrowser.open = lambda url, *a, **k: opened.append(url) or True
+    mastodon.start_login = lambda srv: ("https://%s/oauth/authorize?client=1" % srv, lambda code: finished.append(code))
+    server.WINDOW = None
+    client, key = server.app.test_client(), "mastodon:masto-login.example"
+    try:
+        r = client.post("/api/accounts/login", json={"key": key})
+        d = r.get_json() or {}
+        check(r.status_code == 200 and d.get("opened", "").startswith("https://masto-login.example/oauth/authorize") and opened[-1:] == [d.get("opened")]
+              and accounts._pending.get(key) == "code", "without a window Mastodon's page opens in the browser and the login waits for its code", (r.status_code, d, opened))
+        r = client.post("/api/accounts/login", json={"key": key, "code": "short"})
+        check(r.status_code == 400 and not finished, "a code that is none is refused and never sent", (r.status_code, finished))
+        r = client.post("/api/accounts/login", json={"key": key, "code": "  abcdEFGH1234-_ "})
+        check(r.status_code == 200 and finished == ["abcdEFGH1234-_"] and accounts._pending.get(key) == "done", "the code pasted finishes the login", (r.status_code, finished))
+        r = client.post("/api/accounts/login", json={"key": key, "code": "abcdEFGH1234"})
+        check(r.status_code == 400 and len(finished) == 1, "... once: a second code finds no login waiting", (r.status_code, finished))
+        r = client.post("/api/accounts/login", json={"key": "fantia"})
+        check(r.status_code == 501, "a cookie login without a window says to import a cookies.txt, it opens no window that never comes", r.status_code)
+        # Misskey's MiAuth: asked until it answers; a logout ends the asking and the row.
+        mk, answers = "misskey:mk-login.example", iter([None, "token-1"])
+        accounts.login_in_browser(mk, "https://mk-login.example/miauth/s", finished.append, ask=lambda _w: next(answers, None))
+        until = time.monotonic() + 8
+        while accounts._pending.get(mk) != "done" and time.monotonic() < until:
+            time.sleep(0.2)
+        check(accounts._pending.get(mk) == "done" and finished[-1] == "token-1", "Misskey in the browser: Sourcerer asks the server until the login is there", (accounts._pending.get(mk), finished))
+        asked = []
+        accounts.login_in_browser(mk, "https://mk-login.example/miauth/t", finished.append, ask=lambda _w: asked.append(1))
+        accounts.logout(mk)
+        time.sleep(3.5)
+        check(mk not in accounts._pending and len(asked) <= 1, "a logout ends a login that waits: its row goes and the server is not asked any more", (accounts._pending.get(mk), len(asked)))
+    finally:
+        webbrowser.open, mastodon.start_login, server.WINDOW = real
+        accounts._pending.pop(key, None)
+    # A cookies.txt of Fantia: the cookie proves nothing, the page asked WITH THE FILE'S cookies decides.
+    path = accounts._path("fantia")
+    before = path.read_bytes() if path.exists() else None
+    txt = ".fantia.jp\tTRUE\t/\tTRUE\t%d\t_session_id\tabc123\nexample.com\tTRUE\t/\tTRUE\t%d\tother\tx\n" % (time.time() + 86400, time.time() + 86400)
+    said, real_check, hooks = [], fantia.still_logged_in, accounts.CHANGED[:]
+    accounts.CHANGED[:] = []                      # (a login saved here must not start a look of the real site's follows in the background)
+    try:
+        fantia.still_logged_in = lambda key, cookies=None, base=None: said.append(cookies) or False
+        try:
+            accounts.import_cookies_txt("fantia", txt)
+            check(False, "a Fantia file the page does not greet is refused")
+        except ValueError:
+            check(said == [{"_session_id": "abc123"}], "a Fantia file the page does not greet is refused; it was asked with the file's cookies only", said)
+        fantia.still_logged_in = lambda key, cookies=None, base=None: said.append(cookies) or True
+        n = accounts.import_cookies_txt("fantia", txt)
+        check(n == 1 and (accounts.load("fantia") or {}).get("cookies"), "... and one it greets is kept (v0.98 refused every Fantia file)", n)
+    finally:
+        fantia.still_logged_in, accounts.CHANGED[:] = real_check, hooks
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(before)
+    # X: with no X card, its login is checked on the login's own account; PoiPiku: its Following feed shows a visitor the login page.
+    real_x = x._gdl.items, x._gdl.available, accounts.jar
+    x._gdl.available = lambda: True
+    accounts.jar = lambda k, fresh=False: {"twid": "u%3D4242"} if k == "x" else {}
+    urls = []
+    def listing(url, *a, **k):
+        urls.append(url)
+        yield []
+    x._gdl.items = listing
+    try:
+        with db.connect() as con:
+            any_x = any(x.match(r[0]) for r in con.execute("SELECT url FROM sources"))
+        got = x.still_logged_in("x")
+        check(got is True and (any_x or urls == ["https://x.com/id:4242/media"]), "X: a login with no card is checked on its own account, not left unasked", (got, urls))
+        def refused(url, *a, **k):
+            raise LoginRequired("log in again")
+            yield
+        x._gdl.items = refused
+        check(x.still_logged_in("x") is False, "... and a login X refuses is marked")
+    finally:
+        x._gdl.items, x._gdl.available, accounts.jar = real_x
+    real_get = net.get_text
+    try:
+        net.get_text = lambda url, **k: ('<title>ログイン | ポイピク</title><div class="LoginItem">', url)
+        check(poipiku.still_logged_in("poipiku") is False, "PoiPiku: the Following feed that shows the login page is a login that ran out")
+        net.get_text = lambda url, **k: ('<div class="IllustItemUser"><a class="IllustItemUserThumb" href="/12345/"></a><h2 class="IllustItemUserName"><a href="/12345/">A</a></h2></div>', url)
+        check(poipiku.still_logged_in("poipiku") is True, "... and the feed itself is a login that works")
+        net.get_text = lambda url, **k: ("<html>something else</html>", url)
+        check(poipiku.still_logged_in("poipiku") is None, "... a page that says neither gives no verdict")
+    finally:
+        net.get_text = real_get
+    check(sync._site_url("booru:rule34.xxx") == "https://api.rule34.xxx", "a booru login rests under its API's host, as Manage Accounts reads it", sync._site_url("booru:rule34.xxx"))
+    # A follow list's note is that list's: Patreon's feed read whole is "read to its end" although its memberships failed.
+    fkey = "patreon"
+    site = types.SimpleNamespace(KIND="patreon", following=lambda k: iter([("memberships", [], "the memberships could not be read"), ("feed", [])]))
+    real_site, real_saved = follows._site, accounts.saved
+    follows._site, accounts.saved = lambda k: site, lambda k: "stamp-1"
+    try:
+        follows._look(fkey)
+    finally:
+        follows._site, accounts.saved = real_site, real_saved
+    check(db.get_setting("follows_read:patreon:memberships", "") == "" and db.get_setting("follows_read:patreon:feed", "") == "stamp-1",
+          "a note cuts off its own list only: the other list read to its end may stop early next time",
+          (db.get_setting("follows_read:patreon:memberships", ""), db.get_setting("follows_read:patreon:feed", "")))
 
 
 def forum_refusal_checks():
@@ -4620,7 +4728,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

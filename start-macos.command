@@ -1,7 +1,7 @@
 #!/bin/bash
 # .command so Finder starts it on a double-click -- in $HOME, which is why the
 # folder comes from the script's own location, never from the current one.
-# Finds a Python 3.10+ and hands over to Sourcerer_files/launch.py, which does
+# Finds a Python 3.11+ and hands over to Sourcerer_files/launch.py, which does
 # everything else.
 SELF=$0
 # Started through a symlink, Sourcerer_files is beside the script, not the link.
@@ -26,11 +26,11 @@ for P in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 \
     if [ "$P" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then
         continue
     fi
-    if "$P" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+    if "$P" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
         exec "$P" "$SDIR/launch.py" "$@"
     fi
 done
-echo "  [ERROR] Sourcerer needs Python 3.10 or newer, and none was found."
+echo "  [ERROR] Sourcerer needs Python 3.11 or newer, and none was found."
 echo "          Install it from https://www.python.org/downloads/macos/"
 echo "          or with Homebrew: brew install python"
 exit 1

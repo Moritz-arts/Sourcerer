@@ -59,7 +59,7 @@ jobs:
           # --cleanup-tag only works through a release that still exists.
           gh api -X DELETE "repos/$GH_REPO/git/refs/tags/beta" 2>/dev/null || true
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           # The changelog is built from the commits since the last tag, so the

@@ -30,7 +30,6 @@ OPTIONS = {"sleep-request": "6.0-12.0", "ratelimit": "abort", "videos": True, "p
 OPEN_SLEEP = "3.0-6.0"
 FOLLOWS_HOURS = 23       # follows.py reads the list of followed accounts at most this often: twelve accounts a request, 6-12 s apart
 FOLLOW_TIMEOUT = 3600    # seconds: a list of a thousand is ~85 requests at gallery-dl's pace
-PER_REQUEST = 12         # accounts Instagram's friendships list gives per request (gallery-dl asks count=12)
 FIELDS = {"url": "{_url!j}", "post": "{post_shortcode!j}", "media": "{media_id!j}", "num": "{num!j}",
           "ext": "{extension!j}", "name": "{filename!j}", "date": '"{date:%Y-%m-%dT%H:%M:%SZ}"', "post_url": "{post_url!j}",
           "w": "{width!j}", "h": "{height!j}", "pinned": "{pinned!j}", "video": "{video_url!j}"}
@@ -130,10 +129,10 @@ def following(key):
         raise RuntimeError("Instagram's list needs gallery-dl, which did not install: Settings > Repair")
     net._stopped(HOME)
     _gdl.LAST.pop("cut", None)
+    # (site: gallery-dl's requests are counted from its log, a read that Instagram stopped half way too)
     messages = _run(_gdl.info, "%s/id:%s/following/" % (HOME, me), "instagram", dict(OPTIONS, cookies=accounts.jar("instagram", fresh=True)),
-                    FOLLOW_TIMEOUT, True, True)
+                    FOLLOW_TIMEOUT, True, True, HOME)
     out = _followed(messages)
-    net.spend(HOME, 2 + len(out) // PER_REQUEST)                 # the account's own record, then a request per twelve
     note = ""
     cut = _gdl.LAST.pop("cut", None)
     if cut:                                                      # an error after some accounts: what came is kept, the look is not "done"

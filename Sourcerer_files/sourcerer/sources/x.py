@@ -305,6 +305,42 @@ def pages(url):
                for f in batch]
 
 
+def _me():
+    """The login's own account id, from its twid cookie ("u%3D<id>"), or ""."""
+    twid = accounts.jar("x").get("twid") or ""
+    return re.sub(r"\D", "", twid.rpartition("%3D")[2] or twid.rpartition("=")[2])
+
+
+def still_logged_in(key):
+    """Whether X takes the login: the first page of a card's X account -- or, with no X card (a login made only for its follows), of the
+    login's own account: an expired session read as a guest and said nothing for ever. True / False, None when there is no way to ask."""
+    from . import LoginRequired
+    from .. import db
+    with db.connect() as con:
+        url = next((r[0] for r in con.execute("SELECT url FROM sources ORDER BY id") if match(r[0])), None)
+    if url:
+        who = _remembered(_name(url))
+        target = "id:" + who if who else _name(url)
+    else:
+        me = _me()
+        target = "id:" + me if me else ""
+    if not target or not _gdl.available():
+        return None
+    net._stopped("https://x.com")
+    listing = _gdl.items("https://x.com/%s/media" % target, "twitter", _options(), FIELDS, site="https://x.com", only="/i/api/")
+    try:
+        _run(next, listing)
+    except StopIteration:
+        pass
+    except LoginRequired:
+        return False
+    except net.SlowDown:
+        return None                    # busy with another listing, or resting: no answer
+    finally:
+        listing.close()
+    return True
+
+
 def _previews(f):
     """X's own sizes of a picture (name=small, 680 px; name=large); a video
     plays from its mp4."""

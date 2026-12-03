@@ -78,7 +78,6 @@ DEFAULTS = {
     "name_base": "original",    # 'original' or 'number'
     "name_prefix": "artist",    # 'none', 'artist' or 'date' (the day the post was made)
     "name_suffix": "none",      # the same three
-    "card_size": "230",         # px, the smallest width a card may have
     "theme": "system",          # 'system', 'light', 'dark'
     "grid_quality": "fast",     # 'fast': the sites' small pictures in the grid (a wide tile is sharpened); 'best': the largest rendition below the original, always
     "tile_logo": "1",           # '0': no site mark on the pictures of the gallery

@@ -17,13 +17,14 @@ library works as it is) — each picture once, even if it is posted on several s
 
 ## Download
 
-| System | Download |
-|---|---|
-| **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest) (installer) |
-| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest) (Intel) |
-| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest) |
+| System | Download | Updates |
+|---|---|---|
+| **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Windows.exe) (installer) | by itself |
+| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-arm64.dmg) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-x86_64.dmg) (Intel) | Sourcerer says when one is out; drag the new app over the old one |
+| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Linux.AppImage) | Sourcerer says when one is out; replace the file |
 
-Nothing else to install. The files are not signed, so the first start shows a warning once:
+Nothing else to install, and your logins, cards and settings stay through every update. All files of a version: [Releases](https://github.com/Moritz-arts/Sourcerer/releases/latest).
+The files are not signed, so the first start shows a warning once:
 **Windows** – *More info › Run anyway*. **macOS** – Control-click the app › *Open* (macOS 15: *System Settings ›
 Privacy & Security › Open Anyway*). **Linux** – `chmod +x` the AppImage; it needs `libfuse2`.
 
@@ -36,11 +37,18 @@ sudo apt install libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-
 Without them Sourcerer opens in your browser instead, and Activity names the library that is missing (other systems: the packages that provide those libraries).
 
 <details>
-<summary>With Python instead (<b>Sourcerer.zip</b>, updates itself)</summary>
+<summary>Other systems and advanced users: <b>Sourcerer.zip</b> (with Python)</summary>
 
-Needs Python 3.10+. Unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
+The same program as plain files, run by the Python on your computer. Take it when the apps above do not fit:
+
+- **any system with Python 3.11+** — also Linux on ARM (Raspberry Pi) or a Linux older than Ubuntu 22.04, where the AppImage does not start;
+- **updates itself on every system**, with a **Beta** channel (the newest state of the work) beside Stable;
+- **gallery-dl, which reads X, Instagram, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
+
+Install Python 3.11 or newer (the newest is best), unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
 (not GitHub's green *Code* button), then start `start-windows.bat`, `./start-linux.sh` or `start-macos.command`.
-The first start builds a Python environment inside the folder; nothing is written elsewhere.
+The first start builds a Python environment inside the folder; nothing is written elsewhere. Whenever an update
+brings new packages, the next start installs the newest of them.
 On macOS the script is blocked once: Control-click › *Open*.
 </details>
 

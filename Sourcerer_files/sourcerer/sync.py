@@ -571,20 +571,7 @@ def _login_ran_out(key, label, stamp=None):
 
 
 def _still_logged_in(key):
-    """True / False, or None when there is no cheap way to tell."""
-    if key == "x":
-        with db.connect() as con:
-            urls = [r[0] for r in con.execute("SELECT url FROM sources")]
-        url = next((u for u in urls if sources.kind_of(u) == "x"), None)
-        if not url:
-            return None                    # nothing to read: no reason to bother X
-        try:
-            next(iter(sources.site_for(url).pages(url)), None)
-            return True
-        except sources.LoginRequired:
-            return False
-        except net.SlowDown:
-            return None                    # busy with another listing, or resting: no answer
+    """True / False, or None when there is no cheap way to tell (each site's still_logged_in; X reads a card's first page, or the login's own)."""
     site = next((s for s in sources.SITES if s.KIND == key.split(":", 1)[0]), None)
     check = getattr(site, "still_logged_in", None)
     return check(key) if check else None
@@ -656,7 +643,11 @@ def _site_url(key):
         return "https://" + accounts.SITES[key][2][0]
     if key == "bluesky":
         return "https://bsky.app"
-    return "https://" + key.split(":", 1)[1]
+    host = key.split(":", 1)[1]
+    if key.startswith("booru:"):                  # a booru is asked -- and rests -- under its API's host (rule34.xxx: api.rule34.xxx), as Manage Accounts shows it
+        from .sources import booru
+        host = booru.BOORUS.get(host, (0, 0, 0, 0, None))[4] or host
+    return "https://" + host
 
 
 def _and(names):
