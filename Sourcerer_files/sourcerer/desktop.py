@@ -343,6 +343,10 @@ def main(argv=None):
     _logging()
     db.init()
     avatars.prune()                         # (kept profile pictures of cards that are gone)
+    try:
+        follows.drop_orphans()              # (once: the follow cards of logins removed before v0.96)
+    except Exception:
+        log.exception("follow cards of removed logins")
     shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)    # an update that never got installed
     # Up to v0.5 the cards' pictures were copied into Userdata/Thumbs; they are
     # made in memory now, and the copies are only clutter.

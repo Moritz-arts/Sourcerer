@@ -659,20 +659,49 @@ def _theirs(key, login, url, fediverse_alone):
 
 def drop_login(key):
     """A login removed takes the cards its follow list made with it (the user, 2026-12-03: "when I remove an account, my follows should go too -- else it
-    looks like a bug"). Only cards nobody touched (`listed`): a card the user edited, downloaded or switched auto-download on for is the user's. Of a card that
-    joined accounts of other lists only this login's accounts go; a card with none left goes whole, as a deleted card does (its files stay on disk and go to the
-    archive). The list's stamps and the accounts it showed are forgotten, so logging in again reads the whole list and makes the cards afresh.
-    Returns (cards removed, accounts removed from cards that stay)."""
+    looks like a bug"). Returns (cards removed, cards that kept other accounts)."""
     kind = key.split(":", 1)[0]
     others = [a["key"] for a in accounts.accounts() if a.get("logged_in") and a["key"] != key]
     fediverse_alone = kind in FEDIVERSE and not any(k.split(":", 1)[0] in FEDIVERSE for k in others)
-    from . import avatars
+    return _drop(lambda login, url: _theirs(key, login, url, fediverse_alone), [key], accounts.label(key))
+
+
+def drop_orphans():
+    """Once (v0.97): the follow cards of logins removed before a logout took them along (v0.96) -- their cards stayed, and looked like a bug.
+    A list row names its login (or, from before v0.96, is told by its address); a login with no file any more is gone. A fediverse row from before v0.96
+    names no login: it goes only when no Mastodon or Misskey login is saved at all."""
+    if db.get_setting("follows_orphans_v1"):
+        return
+    saved = {a["key"] for a in accounts.accounts() if accounts.load(a["key"])}
+    fediverse = any(k.split(":", 1)[0] in FEDIVERSE for k in saved)
     with db.connect() as con:
         rows = con.execute("SELECT url, login FROM followed").fetchall()
-        mine = {r["url"] for r in rows if _theirs(key, r["login"], r["url"], fediverse_alone)}
+
+    def owner(login, url):
+        if login:
+            return login
+        if sources.kind_of(url) in FEDIVERSE:
+            return "" if fediverse else "fediverse"
+        return sources.account_key(url) or ""
+
+    gone = sorted({o for o in (owner(r["login"], r["url"]) for r in rows) if o and o not in saved})
+    if gone:
+        _drop(lambda login, url: owner(login, url) in gone, [k for k in gone if k != "fediverse"], "logins removed earlier (%s)" % ", ".join(gone))
+    db.set_setting("follows_orphans_v1", "1")
+
+
+def _drop(mine_of, keys, label):
+    """Takes away the accounts of a follow list (mine_of(login, url) says which rows are the list's) from the cards that hold them. A card with no
+    downloaded file left with no account goes whole, as a deleted card does; a card that has files, or accounts of its own, keeps them and loses the
+    list's accounts only (one with files keeps those too: what was downloaded is the user's). The list's rows and stamps are forgotten, so logging in
+    again reads the whole list and makes the cards afresh."""
+    from . import avatars
+    with db.connect() as con:
+        mine = {r["url"] for r in con.execute("SELECT url, login FROM followed").fetchall() if mine_of(r["login"], r["url"])}
+        kept_files = {r["artist_id"] for r in con.execute("SELECT DISTINCT artist_id FROM files WHERE path IS NOT NULL AND artist_id IS NOT NULL")}
         drop, cards = [], set()
-        for s in con.execute("SELECT s.id, s.url, s.artist_id FROM sources s JOIN artists a ON a.id = s.artist_id WHERE a.listed = 1").fetchall():
-            if s["url"].lower() in mine:
+        for s in con.execute("SELECT id, url, artist_id FROM sources").fetchall():
+            if s["url"].lower() in mine and s["artist_id"] not in kept_files:
                 drop.append(s["id"])
                 cards.add(s["artist_id"])
         gone = [a for a in cards if not con.execute("SELECT 1 FROM sources WHERE artist_id = ? AND id NOT IN (%s) LIMIT 1"
@@ -687,9 +716,10 @@ def drop_login(key):
                         "path, post_url, posted, phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL", (a,))
             con.execute("DELETE FROM artists WHERE id = ?", (a,))
         con.executemany("DELETE FROM followed WHERE url = ?", [(u,) for u in mine])
-        con.execute("DELETE FROM settings WHERE key IN (?, ?) OR key LIKE ?", ("follows_at:" + key, "follows_seen:" + key, "follows_read:%s:%%" % key))
+        for key in keys:
+            con.execute("DELETE FROM settings WHERE key IN (?, ?) OR key LIKE ?", ("follows_at:" + key, "follows_seen:" + key, "follows_read:%s:%%" % key))
     kept = len(cards) - len(gone)
-    if drop:
-        log.info("%s removed: %d card%s of its follow list went with it%s", accounts.label(key), len(gone),
+    if mine:
+        log.info("%s removed: %d card%s of its follow list went with it%s", label, len(gone),
                  "" if len(gone) == 1 else "s", "; %d kept its other accounts" % kept if kept else "")
     return len(gone), kept
