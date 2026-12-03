@@ -47,9 +47,11 @@ def _options():
     return dict(OPTIONS, cookies=accounts.jar("fantia", fresh=True))
 
 
-def still_logged_in(key):
-    """Whether the front page, asked with the login, greets a member (the cookie alone proves nothing)."""
-    text, _final = net.get_text(HOME + "/")
+def still_logged_in(key, cookies=None, base=None):
+    """Whether the front page, asked with the login, greets a member (the cookie alone proves nothing).
+    cookies: {name: value} to ask with instead of the saved login's (a cookies.txt before it is kept: accounts._site_greets)."""
+    headers = {"Cookie": "; ".join("%s=%s" % kv for kv in cookies.items())} if cookies else None
+    text, _final = net.get_text(HOME + "/", headers=headers)
     m = VISITOR.search(text)
     return bool(m) and m.group(1) not in ("", "visitor")
 

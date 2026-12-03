@@ -104,6 +104,22 @@ def _authors(text):
     return out
 
 
+_LOGIN_PAGE = re.compile(r'class="LoginFormInfoMsg"|class="LoginItem"|<title>\s*ログイン')
+
+
+def still_logged_in(key):
+    """Whether PoiPiku takes the login: its Following feed shows a member the feed and a visitor, at the same address, the login page
+    (seen as a visitor, 2026-12-03: title ログイン, the login form's own classes). A login that ran out stayed green for ever, and every sync
+    after it downloaded the 640 px copies a visitor sees -- under the keys of the originals, so they were never replaced. None when the page
+    says neither (a markup nobody has seen: no verdict rather than a wrong red dot)."""
+    text, _final = net.get_text(HOME + "/MyHomePcV.jsp")
+    if _LOGIN_PAGE.search(text):
+        return False
+    if _authors(text) or "PageBar" in text:
+        return True
+    return None
+
+
 def following(key):
     """(list name, pages) of the accounts in the login's Following feed. A feed that shows the login page is an expired login (it says so);
     one with no post at all is a login that follows nobody, or nobody who posted: an empty list, no error."""

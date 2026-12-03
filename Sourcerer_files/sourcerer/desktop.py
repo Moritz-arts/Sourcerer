@@ -178,7 +178,6 @@ def _custom_frame(window):
     if server.CUSTOM_FRAME:
         return
     try:
-        import ctypes
         from ctypes import wintypes
         user32 = server._win32()["user32"]    # not ctypes.windll.user32: its argtypes would break pywebview's own SetWindowPos (a window move)
         hwnd = wintypes.HWND(int(window.native.Handle.ToInt64()))

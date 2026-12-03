@@ -283,17 +283,19 @@ def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
         conf.unlink(missing_ok=True)
 
 
-def info(url, section, options, timeout=120, partial=False, verbose=False):
+def info(url, section, options, timeout=120, partial=False, verbose=False, site=None):
     """The JSON gallery-dl gives for a small listing (a profile's info, a list of followed accounts): its messages.
     partial: a list read -- when gallery-dl stops with an error after some messages, those are returned (the accounts
     already read are not thrown away) unless it was a login or a rate limit.
     verbose: gallery-dl runs with -v and a digest of what it did goes to the log (_digest): a list that comes back empty
-    without an error otherwise says nothing, and gallery-dl's own words were thrown away."""
+    without an error otherwise says nothing, and gallery-dl's own words were thrown away.
+    site: a URL of the site whose day's budget the read counts against (verbose then): every request of its -v log is counted, also
+    when gallery-dl stops with an error -- a count made from what came back missed the requests of a read that failed half way."""
     lock = _site_lock(section)
     if not lock.acquire(timeout=WAIT_INFO):
         raise net.SlowDown("busy with another listing of this site; try again in a moment")
     try:
-        return _info(url, section, options, timeout, partial, verbose)
+        return _info(url, section, options, timeout, partial, verbose or bool(site), site)
     finally:
         lock.release()
 
@@ -321,7 +323,7 @@ def _digest(messages, lines):
                                                       " | ".join(said[:6]) or "nothing")
 
 
-def _info(url, section, options, timeout=120, partial=False, verbose=False):
+def _info(url, section, options, timeout=120, partial=False, verbose=False, site=None):
     conf = _config(section, options)
     try:
         proc = _start(_command(conf, ["-j"] + (["-v"] if verbose else []), url, verbose), verbose)
@@ -342,6 +344,10 @@ def _info(url, section, options, timeout=120, partial=False, verbose=False):
     finally:
         conf.unlink(missing_ok=True)
     lines = err.decode("utf-8", "replace").splitlines()
+    if site:                                      # every request the read made, failed reads too (_Watch: net.spend, net.note)
+        watch = _Watch(site)
+        for line in lines:
+            watch.line(line)
     if verbose and section == "twitter":          # the limits X announced on this read (gdl_run.py): where its window stands
         for line in lines:
             _limit_line("https://x.com", line)

@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 
+import requests
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, social, sources, sync, tray, updater
@@ -38,7 +39,6 @@ CHOICES = {"name_base": ("original", "number"), "name_prefix": ("none", "artist"
            "tile_logo": ("0", "1"), "scan_on_start": ("0", "1"), "grid_quality": ("best", "fast"),
            "speed": tuple(net.PROFILES), "day_limits": ("0", "1"),
            "browse_window": ("0", "7", "14", "30", "90")}
-RANGES = {"card_size": (160, 800)}
 
 
 def _background(fn, *args):
@@ -396,7 +396,7 @@ def reset_everything():
         return jsonify(error="The reset stopped: %s" % net.reason(e)), 500
     try:
         updater.restart()
-    except Exception as e:
+    except Exception:
         log.exception("restart after the reset failed")
         return jsonify(ok=True, done=done, message="Sourcerer was reset. Close it and start it again."), 200
     _shutdown()
@@ -1568,11 +1568,6 @@ def save_settings():
         elif key in CHOICES:
             if value not in CHOICES[key]:
                 return jsonify(error="Unknown value for %s." % key), 400
-        elif key in RANGES:
-            low, high = RANGES[key]
-            if not value.isdigit():
-                return jsonify(error="%s must be a number." % key), 400
-            value = str(max(low, min(high, int(value))))
         else:
             return jsonify(error="Unknown setting: %s." % key), 400
         if key == "autostart" and value == "1" and not autostart.supported():
@@ -1872,19 +1867,30 @@ def account_login():
         return jsonify(error=str(e)), 400
     except Exception as e:
         return jsonify(error="No answer from the site: %s" % net.reason(e)), 502
-    if WINDOW is None:
-        return jsonify(error="Logging in needs Sourcerer's own window." +
-                       (" In the browser, import a cookies.txt instead." if how == "window" else ""),
-                       key=key), 501
-    if accounts.waiting(key):              # its window is open already
+    if how == "oauth" and body.get("code"):        # the code a server's page showed in the browser (accounts.login_in_browser)
+        try:
+            accounts.finish_with_code(key, str(body["code"]))
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        except requests.HTTPError as e:
+            return jsonify(error="The server did not take this code (%s): press Log in again for a new one." % net.reason(e)), 400
+        except Exception as e:
+            return jsonify(error="No answer from the server: %s" % net.reason(e)), 502
         return jsonify(ok=True, key=key)
+    if WINDOW is None and how == "window":
+        return jsonify(error="Logging in needs Sourcerer's own window. In the browser, import a cookies.txt instead.", key=key), 501
+    if WINDOW is not None and accounts.waiting(key):      # its window is open already
+        return jsonify(ok=True, key=key)
+    # Mastodon and Misskey: the server's page in Sourcerer's window, or -- without one -- in the system's browser.
+    login = (lambda url, finish, ask=None: accounts.login_in_window(key, url=url, finish=finish, ask=ask)) if WINDOW is not None else \
+        (lambda url, finish, ask=None: accounts.login_in_browser(key, url, finish, ask))
     if key.startswith("misskey:"):
         from .sources import misskey
         server = key.split(":", 1)[1]
         if not misskey.probe(server):
             return jsonify(error="%s does not look like a Misskey server." % server), 400
         url, ask, finish = misskey.start_login(server)
-        accounts.login_in_window(key, url=url, finish=finish, ask=ask)
+        login(url, finish, ask)
     elif how == "oauth":
         from .sources import mastodon
         server = key.split(":", 1)[1]
@@ -1893,10 +1899,11 @@ def account_login():
         except Exception as e:
             return jsonify(error="%s did not let Sourcerer register as an app (%s). "
                                  "Is it a Mastodon server?" % (server, net.reason(e))), 502
-        accounts.login_in_window(key, url=url, finish=finish)
+        login(url, finish)
     else:
         accounts.login_in_window(key, base)
-    return jsonify(ok=True, key=key)
+        return jsonify(ok=True, key=key)
+    return jsonify(ok=True, key=key, opened=url if WINDOW is None else "")
 
 
 @app.post("/api/accounts/check")
@@ -1925,11 +1932,11 @@ def account_logout():
 @app.post("/api/accounts/import")
 def account_import():
     body = request.get_json(force=True) or {}
-    key, _base = _account_key(body)
+    key, base = _account_key(body)
     if accounts.kind(key) != "window":
         return jsonify(error="This site logs in another way."), 400
     try:
-        n = accounts.import_cookies_txt(key, body.get("text") or "")
+        n = accounts.import_cookies_txt(key, body.get("text") or "", base)
     except ValueError as e:
         return jsonify(error=str(e)), 400
     return jsonify(ok=True, key=key, cookies=n)

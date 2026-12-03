@@ -13,7 +13,6 @@ different is dropped (SHAPE), not guessed at.
 """
 import dataclasses
 import datetime
-import functools
 import io
 import logging
 import pickle
