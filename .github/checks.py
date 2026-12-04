@@ -4518,6 +4518,7 @@ def instagram_checks():
         check(not gallery._no_still(pic) and pic.thumb == "", "... a picture's grid picture is made from the original, in memory")
         check(vid.video and vid.thumb == "https://scontent.cdninstagram.com/c.jpg" and not gallery._no_still(vid), "... and a clip shows its still", vid)
         check("display_url" in instagram.FIELDS["still"], "gallery-dl hands out the clip's still as display_url")
+        check(instagram.OPTIONS["videos"] == "merged", "a clip is asked for as its own mp4, not as a DASH stream (\"ytdl:\") that is left out")
         with db.connect() as con:
             check(con.execute("SELECT 1 FROM settings WHERE key = 'instagram_thumbs_v1'").fetchone(), "Instagram's old snapshots (no grid picture) were dropped once")
         # The follow list (the user, 2026-12-03: "logged in, but no card and no follower read" -- there was no `following` at all)

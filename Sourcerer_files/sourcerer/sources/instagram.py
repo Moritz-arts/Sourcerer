@@ -26,7 +26,10 @@ LOGIN = ("required", "Instagram shows nothing to a visitor: log in under Manage 
 _NOT_USERS = {"p", "reel", "reels", "tv", "explore", "stories", "accounts", "direct", "about", "legal", "developer", "web", "api", "graphql"}
 _URL = re.compile(r"^https?://(?:www\.)?instagram\.com/([A-Za-z0-9_.]{1,30})(?=[/?#]|$)", re.I)
 # gallery-dl's own pace for Instagram is 6-12 s between requests; a gallery somebody waits for goes a little faster, never under 3 s.
-OPTIONS = {"sleep-request": "6.0-12.0", "ratelimit": "abort", "videos": True, "previews": False}
+# "videos": "merged" -- gallery-dl's True hands a clip with a DASH manifest (nearly every one) out as "ytdl:<post>", a stream that needs
+# yt-dlp and ffmpeg to join, which pages() leaves out: Instagram's clips were never shown nor downloaded. "merged" gives the clip's own mp4
+# (picture and sound in one file, video_versions), which Sourcerer fetches like any file. (Instagram has no GIFs: an animation is such a clip.)
+OPTIONS = {"sleep-request": "6.0-12.0", "ratelimit": "abort", "videos": "merged", "previews": False}
 OPEN_SLEEP = "3.0-6.0"
 FOLLOWS_HOURS = 23       # follows.py reads the list of followed accounts at most this often: twelve accounts a request, 6-12 s apart
 FOLLOW_TIMEOUT = 3600    # seconds: a list of a thousand is ~85 requests at gallery-dl's pace
