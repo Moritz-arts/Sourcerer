@@ -32,7 +32,7 @@ FOLLOWS_HOURS = 23       # follows.py reads the list of followed accounts at mos
 FOLLOW_TIMEOUT = 3600    # seconds: a list of a thousand is ~85 requests at gallery-dl's pace
 FIELDS = {"url": "{_url!j}", "post": "{post_shortcode!j}", "media": "{media_id!j}", "num": "{num!j}",
           "ext": "{extension!j}", "name": "{filename!j}", "date": '"{date:%Y-%m-%dT%H:%M:%SZ}"', "post_url": "{post_url!j}",
-          "w": "{width!j}", "h": "{height!j}", "pinned": "{pinned!j}", "video": "{video_url!j}"}
+          "w": "{width!j}", "h": "{height!j}", "pinned": "{pinned!j}", "video": "{video_url!j}", "still": "{display_url!j}"}
 
 
 def match(url):
@@ -143,10 +143,16 @@ def following(key):
 
 
 def _media(f):
+    """A file's Media. Instagram's CDN refuses to be shown inside another site's page (a cross-origin policy), so every picture of the
+    gallery goes through Sourcerer (preview_headers={}: no header, no login -- the CDN's addresses are signed and public). A picture has
+    no small rendition of its own (the CDN's size parameters are part of the signature): the grid's is made in memory from the original,
+    as a forum's. A clip's grid picture is its still (gallery-dl's display_url), or the tile would be empty (the user's report, v0.100:
+    the viewer showed a post, the grid nothing)."""
     from . import Media
     video = bool(f.get("video")) and f["url"] == f.get("video")
     ext = (f.get("ext") or "").lower()
-    return Media(remote_key="instagram:%s" % f["media"], url=f["url"], large=f["url"],
+    still = f.get("still") if video and str(f.get("still") or "").startswith("https://") else ""
+    return Media(remote_key="instagram:%s" % f["media"], url=f["url"], large=f["url"], thumb=still, preview_headers={},
                  post_url=f.get("post_url") or "%s/p/%s/" % (HOME, f.get("post") or ""),
                  posted=f.get("date") or "", name="%s_%s" % (f.get("post") or f["media"], f.get("num") or 1),
                  filename="%s.%s" % (f["name"], ext) if f.get("name") and ext else "",

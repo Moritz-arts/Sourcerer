@@ -4510,6 +4510,16 @@ def instagram_checks():
               "a pinned post newer than the rest stays first, an older one goes to the end, a stream-only clip is left out", order)
         check(asked[-1][0] == "https://www.instagram.com/artist/posts/" and asked[-1][1] == "instagram" and asked[-1][3] == instagram.HOME
               and asked[-1][2] == instagram.OPTIONS["sleep-request"], "the account's posts are listed at gallery-dl's own slow pace, counted against the day", asked[-1])
+        # The grid stayed empty while the viewer showed the post (the user, v0.100): no grid picture, and the CDN refuses another site's page.
+        clip = "https://scontent.cdninstagram.com/c.mp4"
+        pic, vid = instagram._media({"url": "https://scontent.cdninstagram.com/p.jpg", "media": "7", "ext": "jpg", "still": "https://scontent.cdninstagram.com/p.jpg"}), \
+            instagram._media({"url": clip, "video": clip, "media": "8", "ext": "mp4", "still": "https://scontent.cdninstagram.com/c.jpg"})
+        check(pic.preview_headers == {} and vid.preview_headers == {}, "every Instagram picture goes through Sourcerer, not straight from the CDN")
+        check(not gallery._no_still(pic) and pic.thumb == "", "... a picture's grid picture is made from the original, in memory")
+        check(vid.video and vid.thumb == "https://scontent.cdninstagram.com/c.jpg" and not gallery._no_still(vid), "... and a clip shows its still", vid)
+        check("display_url" in instagram.FIELDS["still"], "gallery-dl hands out the clip's still as display_url")
+        with db.connect() as con:
+            check(con.execute("SELECT 1 FROM settings WHERE key = 'instagram_thumbs_v1'").fetchone(), "Instagram's old snapshots (no grid picture) were dropped once")
         # The follow list (the user, 2026-12-03: "logged in, but no card and no follower read" -- there was no `following` at all)
         from sourcerer import follows
         check(follows._site("instagram") is instagram and callable(getattr(instagram, "following", None)), "Instagram has a list of followed accounts")
