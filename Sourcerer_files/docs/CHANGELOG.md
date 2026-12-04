@@ -3,9 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.100 — 2026-12-04
+## v0.101 — 2026-12-04
 
 - Speed & safety: a refused slider changes nothing, sliders save in order, a gap's end stays above its start, and the page loads the slider tables once
+- A logout no longer deletes a card you made yourself when the login followed that artist too
+- Instagram: the gallery shows its pictures and the stills of its clips
 
 ## v0.99 — 2026-12-03
 
