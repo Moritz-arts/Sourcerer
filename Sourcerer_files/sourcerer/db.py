@@ -271,6 +271,11 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'pixivfanbox_v1'").fetchone():
             _rename_fanbox(con)
             con.execute("INSERT INTO settings (key, value) VALUES ('pixivfanbox_v1', '1')")
+        # v0.101: Instagram's posts had no grid picture and were shown straight from its CDN, which refuses another site's page: the tiles
+        # stayed empty. Their snapshots hold the old Media, so they are dropped once; the next opening lists the posts afresh.
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'instagram_thumbs_v1'").fetchone():
+            con.execute("DELETE FROM snapshots WHERE source_id IN (SELECT id FROM sources WHERE lower(url) LIKE '%instagram.com/%')")
+            con.execute("INSERT INTO settings (key, value) VALUES ('instagram_thumbs_v1', '1')")
         # v0.81: pixivFanbox's follow list was read as a list and came back empty when the site wraps it (or flat entries): the look is asked again at the next start.
         if not con.execute("SELECT 1 FROM settings WHERE key = 'pixivfanbox_follows_v1'").fetchone():
             con.execute("DELETE FROM settings WHERE key = 'follows_at:pixivfanbox' OR key LIKE 'follows_read:pixivfanbox:%'")
