@@ -2991,7 +2991,7 @@ var ADD = {
   xenforo: { field: "forum", label: "Forum", placeholder: "forum.example.com" }
 };
 S.accFocus = ""; S.accScroll = false; S.accHtml = ""; S.accData = null; S.accWaiting = false; S.accWant = "";
-S.accAdding = false; S.accType = ""; S.accBooru = ""; S.accPre = ""; S.importBody = null; S.importAdd = false;
+S.accAdding = false; S.accType = ""; S.accBooru = ""; S.accPre = ""; S.accPick = ""; S.importBody = null; S.importAdd = false;
 S.accBusy = {}; S.accError = {}; S.accChecking = {};     // per box: sending, what the site said, being asked
 
 // What a login's site was asked today against the day's limit, as Sourcerer counts it (real requests; the limit is Sourcerer's own caution
@@ -3126,9 +3126,20 @@ function accAdd(d) {
   var window_ = t && t.kind === "window";
   if (t && t.type === "bluesky") fields = accFields({ kind: "password" });
   else if (t && ADD[t.type]) {
-    var f = ADD[t.type];
-    fields = '<input name="' + f.field + '" type="text" placeholder="' + esc(f.label + ": " + f.placeholder) + '" aria-label="' + esc(f.label) +
+    // Like the booru list: the servers / forums the cards read, then well-known servers, and "Other..." to type one in.
+    // With nothing to offer (a forum, no card on one yet) the field is all there is.
+    var f = ADD[t.type], pick = (d.servers || {})[t.type] || [], other = !pick.length || S.accPick === "*";
+    if (pick.length) {
+      var opt = function (x) { return '<option value="' + esc(x.value) + '"' + (x.value === S.accPick ? " selected" : "") + ">" + esc(x.name) + "</option>"; };
+      var mine = pick.filter(function (x) { return x.mine; }), known = pick.filter(function (x) { return !x.mine; });
+      fields = '<select name="pick" aria-label="' + esc(f.label) + '"><option value="">Choose a ' + f.label.toLowerCase() + "…</option>" +
+        (mine.length ? '<optgroup label="Your artists">' + mine.map(opt).join("") + "</optgroup>" : "") +
+        (known.length ? '<optgroup label="Well-known">' + known.map(opt).join("") + "</optgroup>" : "") +
+        '<option value="*"' + (S.accPick === "*" ? " selected" : "") + ">Other " + f.label.toLowerCase() + "…</option></select>";
+    }
+    if (other) fields += '<input name="' + f.field + '" type="text" placeholder="' + esc(f.label + ": " + f.placeholder) + '" aria-label="' + esc(f.label) +
       '" value="' + esc(S.accPre) + '" autocomplete="off" spellcheck="false">';
+    go = other || !!S.accPick;
   } else if (t && t.type === "booru") {
     var b = d.boorus.filter(function (x) { return x.host === S.accBooru; })[0];
     fields = '<select name="booru" aria-label="Booru"><option value="">Choose a booru…</option>' + d.boorus.map(function (x) {
@@ -3188,6 +3199,8 @@ function accWanted(d) {
   S.accAdding = true; S.accType = type; S.accFocus = "add"; S.accScroll = true;
   S.accPre = type === "mastodon" || type === "misskey" || type === "xenforo" ? host : "";
   S.accBooru = type === "booru" ? host : "";
+  var listed = ((d.servers || {})[type] || []).filter(function (x) { return x.key === key; })[0];
+  S.accPick = listed ? listed.value : S.accPre ? "*" : "";       // the link's server picked in the list, else typed in
 }
 
 function drawAccounts() {
@@ -3236,12 +3249,19 @@ function redrawAccounts(html) {
   });
   grid.innerHTML = html;
   Array.prototype.forEach.call(grid.querySelectorAll("input, select"), function (i) {
-    if (typed[id(i)] !== undefined) i.value = typed[id(i)];
+    // (a list is drawn from S -- type, booru, server -- and keeps it: the old choice put back picked "Other" in Misskey's list after Mastodon's)
+    if (typed[id(i)] !== undefined && i.tagName !== "SELECT") i.value = typed[id(i)];
     if (id(i) === at) i.focus();
   });
 }
 
-function addClosed() { S.accAdding = false; S.accType = ""; S.accBooru = ""; S.accPre = ""; S.accError.add = ""; }
+function addClosed() { S.accAdding = false; S.accType = ""; S.accBooru = ""; S.accPre = ""; S.accPick = ""; S.accError.add = ""; }
+
+// The server or forum of the add row: the one picked in the list, else the one typed in.
+function addPlace(f, type) {
+  var pick = f.elements.pick;
+  return pick && pick.value && pick.value !== "*" ? pick.value : f.elements[ADD[type].field] ? f.elements[ADD[type].field].value : "";
+}
 
 // Back from a login: the cards, the badge and the links of an open card dialog catch up.
 function afterAccounts() {
@@ -3303,8 +3323,8 @@ $("acc-grid").addEventListener("click", function (e) {
   if (act === "import-add") {
     var f = b.form, type = f.elements.type.value;
     if (type === "xenforo") {
-      if (!f.elements.forum.value.trim()) return f.elements.forum.focus();
-      S.importBody = { forum: f.elements.forum.value };
+      if (!addPlace(f, type).trim()) return (f.elements.forum || f.elements.pick).focus();
+      S.importBody = { forum: addPlace(f, type) };
     } else S.importBody = { key: type };
     S.importAdd = true;
     $("acc-file").value = "";
@@ -3326,17 +3346,24 @@ $("acc-grid").addEventListener("click", function (e) {
 });
 $("acc-grid").addEventListener("change", function (e) {
   var add = e.target.form && e.target.form.dataset.add;
-  if (add && e.target.name === "type") { S.accType = e.target.value; S.accPre = ""; S.accBooru = ""; S.accError.add = ""; drawAccounts(); }
+  if (add && e.target.name === "type") { S.accType = e.target.value; S.accPre = ""; S.accBooru = ""; S.accPick = ""; S.accError.add = ""; drawAccounts(); }
   else if (add && e.target.name === "booru") { S.accBooru = e.target.value; drawAccounts(); }
+  else if (add && e.target.name === "pick") {
+    S.accPick = e.target.value; drawAccounts();
+    var typed = S.accPick === "*" && e.target.form && $("acc-grid").querySelector('.accbox[data-key="add"] input[type=text]');
+    if (typed) typed.focus();
+  }
 });
 $("acc-grid").addEventListener("submit", function (e) {
   e.preventDefault();
   var f = e.target, key = f.dataset.key, add = !!f.dataset.add, type = add ? f.elements.type.value : "";
   if (S.accBusy[key]) return;
   var body = add ? (ADD[type] || type === "booru" ? {} : { key: type }) : { key: key };
-  Array.prototype.forEach.call(f.elements, function (i) { if (i.name && i.name !== "type") body[i.name] = i.value; });
-  // A server or a forum is typed in; a booru is chosen: nothing is guessed for the user.
-  var needed = add ? (ADD[type] ? f.elements[ADD[type].field] : type === "booru" ? f.elements.booru : null) : null;
+  Array.prototype.forEach.call(f.elements, function (i) { if (i.name && i.name !== "type" && i.name !== "pick") body[i.name] = i.value; });
+  // A server or a forum is picked or typed in; a booru is chosen: nothing is guessed for the user.
+  if (add && ADD[type]) body[ADD[type].field] = addPlace(f, type);
+  var needed = add ? (ADD[type] ? (f.elements.pick && f.elements.pick.value !== "*" ? f.elements.pick : f.elements[ADD[type].field])
+                     : type === "booru" ? f.elements.booru : null) : null;
   if (add && !type) return f.elements.type.focus();
   if (needed && !needed.value.trim()) return needed.focus();
   if (f.elements.code && !f.elements.code.value.trim()) return f.elements.code.focus();     // (an empty code would start the login over)

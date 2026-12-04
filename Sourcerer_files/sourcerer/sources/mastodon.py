@@ -37,6 +37,8 @@ _NOT_FEDIVERSE = {"youtube.com", "tiktok.com", "medium.com", "threads.net", "thr
                   "reddit.com", "tumblr.com", "artstation.com", "github.com",
                   "donmai.us", "e621.net", "e926.net", "gelbooru.com", "rule34.xxx", "yande.re",
                   "konachan.com", "konachan.net", "safebooru.org", "aibooru.online"}
+# What Add account offers to pick for a Mastodon login, beside the servers the cards read (server -> the name it goes by). Any other server is typed in.
+KNOWN = {"mastodon.social": "mastodon.social", "pawoo.net": "Pawoo", "baraag.net": "Baraag", "aethy.com": "Aethy", "mstdn.jp": "mstdn.jp"}
 PAGE = 40   # the API's maximum
 FOLLOWING = 80   # the maximum of the account lists
 MAX_FOLLOW_PAGES = 250   # 20 000 follows; a Link header that loops would never end

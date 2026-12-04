@@ -4555,6 +4555,30 @@ def instagram_checks():
         _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
 
 
+def login_choices_checks():
+    """Add account offers a list for Mastodon, Misskey and XenForo as for a booru: the servers and forums the cards read first (a forum with its
+    folder, a known server by its name), then well-known servers -- never one that has a row already."""
+    with db.connect() as con:
+        aid = con.execute("INSERT INTO artists (name) VALUES ('Login choices')").lastrowid
+        for url in ("https://baraag.net/@choice", "https://forum.choice.example/community/media/users/choice.12/", "https://misskey.io/@choice"):
+            con.execute("INSERT INTO sources (artist_id, url, kind) VALUES (?, ?, 'x')", (aid, url))
+    try:
+        got = server._login_choices(set())
+        masto = {x["value"]: x for x in got["mastodon"]}
+        check(masto.get("baraag.net", {}).get("mine") and masto["baraag.net"]["name"] == "Baraag (baraag.net)" and got["mastodon"][0]["value"] == "baraag.net",
+              "a card's Mastodon server comes first, by its known name", got["mastodon"][:2])
+        check("pawoo.net" in masto and not masto["pawoo.net"]["mine"], "well-known servers are offered too", sorted(masto))
+        check(any(x["value"] == "https://forum.choice.example/community" and x["mine"] for x in got["xenforo"]),
+              "a card's forum is offered with its folder", got["xenforo"])
+        check(any(x["value"] == "misskey.io" and x["mine"] for x in got["misskey"]), "a card's Misskey server is offered", got["misskey"][:2])
+        got = server._login_choices({"mastodon:baraag.net", "xenforo:forum.choice.example"})
+        check(all(x["value"] != "baraag.net" for x in got["mastodon"]) and not any("choice" in x["value"] for x in got["xenforo"]),
+              "a server or forum with a login already is not offered again", (got["mastodon"][:2], got["xenforo"]))
+    finally:
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+
+
 def login_ways_checks():
     """The review before leaving beta: every login can be made without Sourcerer's window (Mastodon's code pasted, Misskey asked until it answers), a cookies.txt of
     Fantia or a forum is judged by the page the site shows with it, a logout ends a login that waits, X and PoiPiku can tell an expired login, a booru rests under its
@@ -4777,7 +4801,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
