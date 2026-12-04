@@ -771,7 +771,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   Sourcerer can download from; Bluesky, Pixiv, X and Patreon are one login each
   and leave the list once added). Nothing is pre-chosen -- not the type, not the
   booru (it is chosen from a list before its fields appear); only a card's link
-  that names its site fills it in. The dot: green works, orange works but the
+  that names its site fills it in. **A Mastodon / Misskey server and a forum are chosen from a list too** (v0.102, the user: "like the booru's";
+  `server._login_choices`, `servers` in `/api/accounts`, the add row's `pick`): first the servers and forums the cards read (*Your artists*, a forum
+  with its folder), then well-known servers (`mastodon.KNOWN`, `misskey.HOSTS` and the learned ones), and *Other...* shows the field to type one in;
+  one that has a row already is not offered, and with nothing to offer (a forum, no card on one) the field is all there is. The lists in the add row
+  are drawn from `S` (`accType`, `accBooru`, `accPick`) and `redrawAccounts` never puts a select's old value back. The dot: green works, orange works but the
   site rests (`rest` in `/api/accounts`, from `net.paused`), red ran out, hollow
   not logged in. The dialog **opens with the add row already open** (`openAccounts`, type empty),
   Cancel turns it back into the button. A forum may answer the embedded login window with a bare

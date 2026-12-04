@@ -1853,7 +1853,37 @@ def get_accounts():
     boorus = [dict(b, **booru.login_help("booru:" + b["host"])) for b in booru.LOGIN_SITES]
     types = [{"type": t, "label": label, "kind": how, "many": t in ("mastodon", "misskey", "xenforo", "booru")}
              for t, label, how in accounts.TYPES]
-    return jsonify(accounts=rows, types=types, window=WINDOW is not None, boorus=boorus)
+    return jsonify(accounts=rows, types=types, window=WINDOW is not None, boorus=boorus, servers=_login_choices({a["key"] for a in rows}))
+
+
+_choices = {"sig": None, "out": None}
+
+
+def _login_choices(have):
+    """What Add account offers to pick for Mastodon, Misskey and XenForo, like the booru list: first the servers and forums the cards
+    read, then well-known servers -- never one that has a row already. Any other is typed in ("Other..."). A forum's value is its base,
+    folder included (a forum below the root). Kept until the sources change: the dialog asks every 3 s while it is open."""
+    from .sources import mastodon, misskey
+    with db.connect() as con:
+        urls = [r[0] for r in con.execute("SELECT DISTINCT url FROM sources ORDER BY url")]
+    sig = (len(urls), hash(tuple(urls)), frozenset(misskey._extra()))
+    if _choices["sig"] != sig:
+        known = {"mastodon": mastodon.KNOWN, "misskey": {h: h for h in misskey.HOSTS | misskey._extra()}, "xenforo": {}}
+        named = lambda kind, host, shown: shown if known[kind].get(host, host) == host else "%s (%s)" % (known[kind][host], shown)
+        mine = {"mastodon": {}, "misskey": {}, "xenforo": {}}
+        for url in urls:
+            try:
+                kind, _, host = (sources.account_key(url) or "").partition(":")
+            except Exception:                     # a link no module can parse: nothing to offer
+                continue
+            if kind in mine and host and host not in mine[kind]:
+                base = accounts.forum_base(url) if kind == "xenforo" else host
+                mine[kind][host] = {"key": "%s:%s" % (kind, host), "value": base, "name": named(kind, host, base.split("://", 1)[-1]), "mine": True}
+        for kind, names in known.items():
+            for host in names:
+                mine[kind].setdefault(host, {"key": "%s:%s" % (kind, host), "value": host, "name": named(kind, host, host), "mine": False})
+        _choices.update(sig=sig, out={k: sorted(v.values(), key=lambda x: (not x["mine"], x["name"].lower())) for k, v in mine.items()})
+    return {k: [dict(x) for x in v if x["key"] not in have] for k, v in _choices["out"].items()}
 
 
 @app.post("/api/accounts/login")
