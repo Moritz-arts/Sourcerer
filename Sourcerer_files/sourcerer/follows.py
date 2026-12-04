@@ -318,8 +318,8 @@ def _add(page, kind, public, twins=None, stats=None, login=""):
             headers = f.get("avatar_headers")
             links = [u for u in (f.get("links") or []) if isinstance(u, str)]
             mentions = [u for u in (f.get("mentions") or []) if isinstance(u, str)]
-            if not con.execute("INSERT OR IGNORE INTO followed (url, avatar, headers, login) VALUES (?, ?, ?, ?)",
-                               (key, f.get("avatar") or "", json.dumps(headers) if headers else "", login)).rowcount:
+            if not con.execute("INSERT OR IGNORE INTO followed (url, avatar, headers, login, own) VALUES (?, ?, ?, ?, ?)",     # (own: a card of the user's has it)
+                               (key, f.get("avatar") or "", json.dumps(headers) if headers else "", login, int(key in have))).rowcount:
                 if login:                                   # a row from before v0.96 learns whose list it is on
                     con.execute("UPDATE followed SET login = ? WHERE url = ? AND login = ''", (login, key))
                 known += 1
@@ -694,15 +694,18 @@ def drop_orphans():
 def _drop(mine_of, keys, label):
     """Takes away the accounts of a follow list (mine_of(login, url) says which rows are the list's) from the cards that hold them. A card with no
     downloaded file left with no account goes whole, as a deleted card does; a card that has files, or accounts of its own, keeps them and loses the
-    list's accounts only (one with files keeps those too: what was downloaded is the user's). The list's rows and stamps are forgotten, so logging in
-    again reads the whole list and makes the cards afresh."""
+    list's accounts only (one with files keeps those too: what was downloaded is the user's). An account the user put on a card by hand stays where it
+    is (followed.own: the list met it on such a card, or it was typed in later) -- a logout once deleted a card the user had made, with no download yet,
+    because the login followed that artist too. The list's rows and stamps are forgotten, so logging in again reads the whole list and makes the cards afresh."""
     from . import avatars
     with db.connect() as con:
-        mine = {r["url"] for r in con.execute("SELECT url, login FROM followed").fetchall() if mine_of(r["login"], r["url"])}
+        rows = [r for r in con.execute("SELECT url, login, own FROM followed").fetchall() if mine_of(r["login"], r["url"])]
+        mine = {r["url"] for r in rows}
+        theirs = {r["url"] for r in rows if not r["own"]}           # an account on a card the user made stays: the list did not bring it
         kept_files = {r["artist_id"] for r in con.execute("SELECT DISTINCT artist_id FROM files WHERE path IS NOT NULL AND artist_id IS NOT NULL")}
         drop, cards = [], set()
         for s in con.execute("SELECT id, url, artist_id FROM sources").fetchall():
-            if s["url"].lower() in mine and s["artist_id"] not in kept_files:
+            if s["url"].lower() in theirs and s["artist_id"] not in kept_files:
                 drop.append(s["id"])
                 cards.add(s["artist_id"])
         gone = [a for a in cards if not con.execute("SELECT 1 FROM sources WHERE artist_id = ? AND id NOT IN (%s) LIMIT 1"

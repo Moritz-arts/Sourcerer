@@ -4691,14 +4691,26 @@ def logout_follows_checks():
     another list's account keeps that one; the list's stamps and accounts are forgotten, so logging in again makes the cards afresh. A row from before the login was
     kept is told by its address. v0.97: the cards of a login removed before v0.96 go once at the start (drop_orphans)."""
     from sourcerer import accounts, follows
+    srv = server
     key, other = "xenforo:forum-out.example", "mastodon:masto-out.example"
-    f1, f2, f3, f4 = ("https://forum-out.example/media/users/%d" % n for n in (101, 102, 103, 104))
+    f1, f2, f3, f4, f5, f6 = ("https://forum-out.example/media/users/%d" % n for n in (101, 102, 103, 104, 105, 106))
     m1 = "https://masto-out.example/@artist_b"
     with db.connect() as con:
-        con.execute("INSERT INTO artists (id, name, listed) VALUES (7101, 'Out A', 1), (7102, 'Out B', 1), (7103, 'Out C', 0), (7104, 'Out D', 1)")
+        con.execute("INSERT INTO artists (id, name, listed) VALUES (7101, 'Out A', 1), (7102, 'Out B', 1), (7103, 'Out C', 0), (7104, 'Out D', 1), (7107, 'Out G', 0)")
         con.executemany("INSERT INTO sources (artist_id, url, kind) VALUES (?, ?, ?)",
-                        [(7101, f1, "xenforo"), (7102, f2, "xenforo"), (7102, m1, "mastodon"), (7103, f3, "xenforo"), (7104, f4, "xenforo")])
+                        [(7101, f1, "xenforo"), (7102, f2, "xenforo"), (7102, m1, "mastodon"), (7103, f3, "xenforo"), (7104, f4, "xenforo"), (7107, f5, "xenforo")])
         con.executemany("INSERT INTO followed (url, login) VALUES (?, ?)", [(f1.lower(), key), (f2.lower(), key), (m1.lower(), other), (f3.lower(), key), (f4.lower(), "")])
+    # A card the user made by hand, with nothing downloaded yet, for an artist the login follows too: the list meets it there (own) and a logout leaves it.
+    follows._add([{"url": f5, "name": "Out G"}], "xenforo", {"forum-out.example": True}, login=key)
+    # And an account the user types onto a list's card later is the user's too (server._save).
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (id, name, listed) VALUES (7108, 'Out H', 1)")
+        con.execute("INSERT INTO followed (url, login) VALUES (?, ?)", (f6.lower(), key))
+        srv._save(con, 7108, {"urls": [f6], "shown": ("", ""), "name": "Out H", "layout": "together", "dedupe": "best", "master": "", "folder": "", "auto_download": 0})
+    with db.connect() as con:
+        own = {r[0] for r in con.execute("SELECT url FROM followed WHERE own = 1 AND url LIKE '%forum-out.example%'")}
+    check(own == {f5.lower(), f6.lower()}, "an account on a card the user made is marked as the user's, whether the list met it there or it was typed in later", own)
+    with db.connect() as con:
         con.execute("INSERT INTO files (artist_id, remote_key, path) VALUES (7103, 'xenforo:forum-out.example:a1', '/nowhere/kept.jpg')")
         con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1'), (?, '1'), (?, '1')",
                     ("follows_at:" + key, "follows_seen:" + key, "follows_read:%s:following" % key))
@@ -4710,11 +4722,13 @@ def logout_follows_checks():
         accounts.accounts = real
     with db.connect() as con:
         cards = {r[0] for r in con.execute("SELECT id FROM artists WHERE id BETWEEN 7101 AND 7104")}
+        hand = {r[0] for r in con.execute("SELECT artist_id FROM sources WHERE url IN (?, ?)", (f5, f6))}
         b = [r[0] for r in con.execute("SELECT url FROM sources WHERE artist_id = 7102")]
         followed = {r[0] for r in con.execute("SELECT url FROM followed WHERE url LIKE '%out.example%'")}
         stamps = con.execute("SELECT count(*) FROM settings WHERE key LIKE ?", ("follows_%" + key + "%",)).fetchone()[0]
     check(cards == {7102, 7103} and got == (2, 1), "a removed login's cards go (also one from before the login was kept), one with downloaded files stays", (cards, got))
     check(b == [m1], "a card that joined another list's account keeps that account and loses the removed login's", b)
+    check(hand == {7107, 7108}, "a card the user made keeps an account the removed login followed too, however it got there", hand)
     check(followed == {m1.lower()} and not stamps, "the list's accounts and stamps are forgotten: logging in again makes the cards afresh", (followed, stamps))
     # A login removed before v0.96 left its cards: the start takes them once -- a login that is still saved keeps its own.
     gone, kept_key = "xenforo:old-out.example", "xenforo:kept-out.example"
@@ -4735,8 +4749,19 @@ def logout_follows_checks():
         left = {r[0] for r in con.execute("SELECT id FROM artists WHERE id IN (7105, 7106)")}
         once = db.get_setting("follows_orphans_v1")
     check(left == {7106} and once == "1", "the start takes the cards of a login removed earlier, once, and leaves a saved login's", (left, once))
+    # Rows from before followed.own: a card that existed well before the list met its account is taken for the user's, once (followed_own_v1).
+    o1, o2 = "https://forum-out.example/media/users/107", "https://forum-out.example/media/users/108"
     with db.connect() as con:
-        con.execute("DELETE FROM artists WHERE id BETWEEN 7101 AND 7106")
+        con.execute("INSERT INTO artists (id, name, listed, created) VALUES (7109, 'Out I', 0, '2026-01-01 10:00:00'), (7110, 'Out J', 0, '2026-02-01 10:00:00')")
+        con.executemany("INSERT INTO sources (artist_id, url, kind) VALUES (?, ?, ?)", [(7109, o1, "xenforo"), (7110, o2, "xenforo")])
+        con.executemany("INSERT INTO followed (url, login, added) VALUES (?, ?, ?)", [(o1.lower(), key, "2026-02-01 10:00:00"), (o2.lower(), key, "2026-02-01 10:00:00")])
+        con.execute("DELETE FROM settings WHERE key = 'followed_own_v1'")
+    db.init()
+    with db.connect() as con:
+        own = {r[0] for r in con.execute("SELECT url FROM followed WHERE own = 1 AND url IN (?, ?)", (o1.lower(), o2.lower()))}
+    check(own == {o1.lower()}, "an older row is the user's when its card is older than the list's look, and the list's own when they came together", own)
+    with db.connect() as con:
+        con.execute("DELETE FROM artists WHERE id BETWEEN 7101 AND 7110")
         con.execute("DELETE FROM followed WHERE url LIKE '%out.example%'")
 
 
