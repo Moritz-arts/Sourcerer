@@ -143,7 +143,8 @@ COLUMNS = {
         "name_counter": "INTEGER NOT NULL DEFAULT 0",   # the last number a file of this artist was given when the names are numbered (sync._final_path)
     },
     "snapshots": {"tail": "TEXT"},
-    "followed": {"login": "TEXT NOT NULL DEFAULT ''"},     # the login whose list showed it (follows.drop_login); '' for rows made before v0.96
+    "followed": {"login": "TEXT NOT NULL DEFAULT ''",      # the login whose list showed it (follows.drop_login); '' for rows made before v0.96
+                 "own": "INTEGER NOT NULL DEFAULT 0"},     # 1: the account is on a card the user made, not the list (a logout leaves it there)
     "sources": {
         # 'ok', 'warn' (works with a catch: login, bot check, slow down) or 'error'
         "last_level": "TEXT",
@@ -215,6 +216,12 @@ def init():
         if not con.execute("SELECT 1 FROM settings WHERE key = 'follow_count_v1'").fetchone():
             con.execute("DELETE FROM settings WHERE key LIKE 'follows_read:mastodon:%' OR key LIKE 'follows_read:misskey:%'")
             con.execute("INSERT INTO settings (key, value) VALUES ('follow_count_v1', '1')")
+        # A logout took a card the user had made by hand with it when the login followed that artist too (follows._drop). Rows from before
+        # followed.own are told by time: the account's card existed more than a minute before the list met it -- the user's (or a twin's).
+        if not con.execute("SELECT 1 FROM settings WHERE key = 'followed_own_v1'").fetchone():
+            con.execute("UPDATE followed SET own = 1 WHERE EXISTS (SELECT 1 FROM sources s JOIN artists a ON a.id = s.artist_id "
+                        "WHERE lower(s.url) = followed.url AND julianday(followed.added) - julianday(a.created) > 60.0 / 86400)")
+            con.execute("INSERT INTO settings (key, value) VALUES ('followed_own_v1', '1')")
         # A card is named by its @name now (follows.card_name); the display name a one-account card had stays with that
         # account (a card of several accounts does not say which of them the name was).
         if not con.execute("SELECT 1 FROM settings WHERE key = 'aliases_v1'").fetchone():

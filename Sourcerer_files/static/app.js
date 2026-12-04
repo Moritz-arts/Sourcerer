@@ -97,7 +97,6 @@ function bytes(n) {
   return (i ? n.toFixed(1) : n) + " " + units[i];
 }
 function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
-function shortUrl(url) { return url.replace(/^https?:\/\/(www\.)?/, ""); }
 
 // Avatar colours from the mockups: a pale fill and a deep text of one hue.
 var PALETTE = [["#EEEDFE", "#3C3489", "#CECBF6", "#AFA9EC"], ["#E1F5EE", "#085041", "#9FE1CB", "#5DCAA5"],
@@ -2350,7 +2349,7 @@ function galReactions(it) {
 function galReactDraw(it) {
   $("gal-react").innerHTML = (it.reactions || []).map(function (r) {
     return '<button type="button" data-react="' + esc(r.id) + '" class="' + (r.on ? "on" : "") + '" title="' + esc(r.label + (r.on ? " (click to take it back)" : "")) + '">' +
-      (r.icon ? icon(r.icon) : "<span>" + esc(r.emoji || r.label) + "</span>") + (r.count ? "<small>" + r.count + "</small>" : "") + "</button>";
+      (r.icon ? icon(r.icon) : "<span>" + esc(r.emoji || r.label) + "</span>") + (+r.count ? "<small>" + (+r.count) + "</small>" : "") + "</button>";
   }).join("");
 }
 $("gal-react").addEventListener("click", function (e) {

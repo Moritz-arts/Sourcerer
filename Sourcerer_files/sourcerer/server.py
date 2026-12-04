@@ -193,6 +193,7 @@ def _save(con, artist_id, data):
         if url not in current:
             con.execute("INSERT INTO sources (artist_id, url, kind, alias) VALUES (?, ?, ?, ?)",
                         (artist_id, url, sources.kind_of(url), data["shown"][0] if url == data["shown"][1] and not current else None))
+            con.execute("UPDATE followed SET own = 1 WHERE url = ?", (url.lower(),))     # added by hand: a logout of the list's login leaves it
     master = con.execute("SELECT id FROM sources WHERE artist_id = ? AND url = ?",
                          (artist_id, data["master"])).fetchone()
     con.execute("UPDATE artists SET name = ?, layout = ?, dedupe = ?, master_source_id = ?, "
