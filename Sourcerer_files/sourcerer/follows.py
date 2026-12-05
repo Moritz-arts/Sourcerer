@@ -34,7 +34,7 @@ import time
 import unicodedata
 import urllib.parse
 
-from . import accounts, db, net, sources, sync
+from . import accounts, avatars, db, net, sources, sync
 
 log = logging.getLogger(__name__)
 HOURS = (10, 14)             # between two looks at the lists, while Sourcerer runs
@@ -176,38 +176,97 @@ def _loads(text):
     return [u for u in out if isinstance(u, str)] if isinstance(out, list) else []
 
 
-class _Twins:
-    """The cards by name and by account name, the kinds of site each has a source on, and what the profiles name: who may
-    take another account of the same artist. Read once for a look and kept up to date as it adds, not asked for every page.
+NEAR_MIN = 5                             # names this long may be a letter apart and still be one name ("Artist", "Artisty")
+HANDLE_SURE = 6                          # the same account name on two sites joins by itself from this length; a shorter one wants the display names too
+PICTURE_SAME = 6                         # bits two picture hashes may differ by and be one picture (a site's own re-encoding moves a few)
+MAX_ALIKE = 8                            # more cards whose names say "maybe" than this: the name is too common to confirm a join by (MAX_SHARERS in app.js)
+PICTURE_ASKS = 40                        # pictures one combine may fetch to compare two cards (the rest at the next look)
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
-    Evidence, strongest first: a profile that names the other account (`sources.links`: pixiv's declared twitter, a
-    Mastodon field, pixivFanbox's links -- the artist's own word); the same account name (@mewnet on two sites); the same
-    display name. Never two accounts of one site, whatever the evidence."""
+
+def _osa(a, b):
+    """The edit distance of two strings, a swap of two neighbours counting as one."""
+    prev2, prev = None, list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if prev2 and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def near(a, b):
+    """Two name keys a letter apart -- one more, one less, another one, two swapped: "artist" and "artisty". From NEAR_MIN letters, and
+    never names with CJK characters, where one character is another word. (`nearNames` in app.js is its twin.)"""
+    return (a != b and min(len(a), len(b)) >= NEAR_MIN and abs(len(a) - len(b)) <= 1 and not _CJK.search(a + b)
+            and not a.isdigit() and not b.isdigit() and _osa(a, b) == 1)
+
+
+def _variants(key):
+    """The key and the key with one letter left out: two keys a letter apart share one of them (an index, not a walk over every pair)."""
+    if len(key) < NEAR_MIN or _CJK.search(key) or key.isdigit():
+        return ()
+    return {key} | {key[:i] + key[i + 1:] for i in range(len(key))}
+
+
+def _bits(h):
+    try:
+        return int(h, 16)
+    except (TypeError, ValueError):
+        return None
+
+
+class _Twins:
+    """The cards by name and by account name, the kinds of site each has a source on, what the profiles and bios name and the
+    pictures kept of them: who may take another account of the same artist. Read once for a look and kept up to date as it adds,
+    not asked for every page.
+
+    What joins by itself (v0.103 -- until then any display name in common did, and "Mochi" on pixiv joined another person's
+    "Mochi" on X): a profile that names the other account (`sources.links`: pixiv's declared twitter, X's website field, a Mastodon
+    field, pixivFanbox's links -- the artist's own word); the same account name on two sites (@mewnet), from HANDLE_SURE letters or
+    with the display names agreeing too. A display name in common, a name that is the other's account name or a name a letter
+    apart ("Artist", "Artisty") only *suggest* -- they join when something confirms them: the same profile picture (`avatar_hash`) or
+    a bio of one that names the other's account. Never two accounts of one site, never two cards the user said are not the same
+    (`apart`), whatever the evidence."""
     MIN = 3                                   # a shorter name says too little (and CJK names are short)
 
     def __init__(self):
-        self.names, self.kinds, self.listed, self.attached = {}, {}, {}, 0
+        self.names, self.handles, self.kinds, self.listed, self.attached = {}, {}, {}, {}, 0
         self.owner, self.urls, self.declared, self.named_by, self.alias = {}, {}, {}, {}, {}
+        self.keys, self.hkeys, self.close = {}, {}, {}  # card -> its name keys / account-name keys; variant -> cards (`near`)
+        self.mentions, self.pictures, self.asks = {}, {}, PICTURE_ASKS
         self.stems = {}                           # stem -> [(card, whether the account is the plain stem)]
         with db.connect() as c:
-            for r in c.execute("SELECT id, name, listed FROM artists ORDER BY id"):
+            for r in c.execute("SELECT id, name, listed, avatar_hash FROM artists ORDER BY id"):
                 self.register(r["id"], r["name"], bool(r["listed"]))
-            for r in c.execute("SELECT artist_id, url, links, alias FROM sources"):
-                self.attach(r["artist_id"], sources.kind_of(r["url"]), r["url"], _loads(r["links"]), r["alias"])
+                if _bits(r["avatar_hash"]) is not None:
+                    self.pictures[r["id"]] = {r["avatar_hash"]}
+            for r in c.execute("SELECT artist_id, url, links, alias, mentions FROM sources"):
+                self.attach(r["artist_id"], sources.kind_of(r["url"]), r["url"], _loads(r["links"]), r["alias"], _loads(r["mentions"]))
+            self.apart = {(r[0], r[1]) for r in c.execute("SELECT a, b FROM apart")}
+        self.common = collections.Counter(h for hs in self.pictures.values() for h in hs)
+
+    def _name(self, artist_id, key):
+        if len(key) >= self.MIN:
+            self.names.setdefault(key, []).append(artist_id)
+            self.keys.setdefault(artist_id, set()).add(key)
+            for v in _variants(key):
+                self.close.setdefault(v, set()).add(artist_id)
 
     def register(self, artist_id, name, listed):
         self.listed[artist_id] = listed
         self.kinds.setdefault(artist_id, set())
         for key in {name_key(name), _base_key(name)}:
-            if len(key) >= self.MIN:
-                self.names.setdefault(key, []).append(artist_id)
+            self._name(artist_id, key)
 
     def url_keys(self, url):
         """The names an account is found by: the name the site shows, its account name and that without the digits."""
         alias = self.alias.get(url) or ""
         return {k for k in (name_key(alias), _base_key(alias), handle_key(url)) if len(k) >= self.MIN}
 
-    def attach(self, artist_id, kind, url=None, links=(), alias=None):
+    def attach(self, artist_id, kind, url=None, links=(), alias=None, mentions=()):
         self.kinds.setdefault(artist_id, set()).add(kind)
         if not url:
             return
@@ -216,14 +275,19 @@ class _Twins:
         self.urls.setdefault(artist_id, set()).add(url)
         if alias:
             self.alias[url] = alias
-        for key in self.url_keys(url):
-            self.names.setdefault(key, []).append(artist_id)           # found as a name is
+            for key in {name_key(alias), _base_key(alias)}:
+                self._name(artist_id, key)
+        handle = handle_key(url)
+        if handle:
+            self.handles.setdefault(handle, []).append(artist_id)
+            self.hkeys.setdefault(artist_id, set()).add(handle)
         stem = stem_of(url)
         if stem:
             self.stems.setdefault(stem[0], []).append((artist_id, stem[1]))
         for link in links:
             self.declared.setdefault(artist_id, set()).add(link)
             self.named_by.setdefault(link, set()).add(artist_id)
+        self.mentions.setdefault(artist_id, set()).update(mentions)
 
     def said(self, links, url, kinds, skip=()):
         """The cards that a profile says are the same artist -- the one named by `links` (an account's own), or naming
@@ -237,6 +301,9 @@ class _Twins:
         mine = [i for i in ids if not self.listed[i]]
         pool = mine or list(ids)
         return pool[0] if len(pool) == 1 else None
+
+    def is_apart(self, a, b):
+        return (min(a, b), max(a, b)) in self.apart
 
     def by_stem(self, url, name, kinds, skip=(), below=None):
         """The listed cards an account joins by its name without the digits -- the weakest evidence there is, so only
@@ -252,35 +319,87 @@ class _Twins:
                  and (plain != stem[1] or i in said)}
         return found.pop() if len(found) == 1 else None
 
+    def sure_handle(self, names, handles, other):
+        """Whether an account name is enough by itself: the same one on the other card from HANDLE_SURE letters, or a shorter one
+        where the display names agree too (@mochi on two sites is often two people; @mochi who is "Mochi" on both is one)."""
+        same = handles & self.hkeys.get(other, set())
+        return any(len(h) >= HANDLE_SURE for h in same) or bool(same and names & self.keys.get(other, set()))
+
+    def related(self, names, handles, other):
+        """Whether the names say "maybe": a name in common, a name that is the other's account name, or names a letter apart."""
+        mine, theirs = names | handles, self.keys.get(other, set()) | self.hkeys.get(other, set())
+        return bool(mine & theirs) or any(near(x, y) for x in mine for y in theirs)
+
+    def candidates(self, names, handles):
+        """The cards whose names or account names may be this one's (`related` decides)."""
+        found = set()
+        for key in names | handles:
+            found.update(self.names.get(key, ()))
+            found.update(self.handles.get(key, ()))
+            for v in _variants(key):
+                found.update(self.close.get(v, ()))
+        return found
+
+    def mentioned(self, a, b):
+        """A bio of one names an account of the other."""
+        return bool(self.mentions.get(a, set()) & self.urls.get(b, set()) or self.mentions.get(b, set()) & self.urls.get(a, set()))
+
+    def _picture(self, card):
+        """The card's picture hashes -- fetched once when none is kept, while this look may still ask (`asks`)."""
+        if card not in self.pictures and self.asks > 0:
+            self.asks -= 1
+            h = avatars.fingerprint(card)
+            self.pictures[card] = {h} if _bits(h) is not None else set()
+            if h:
+                self.common[h] += 1
+        return {h for h in self.pictures.get(card, ()) if self.common[h] < 3}        # (a picture three cards wear is a site's default)
+
+    def same_picture(self, a, b):
+        return any(bin(_bits(x) ^ _bits(y)).count("1") <= PICTURE_SAME for x in self._picture(a) for y in self._picture(b))
+
+    def confirmed(self, a, b):
+        """Something besides the names says two cards are one artist: a bio names the other, or they wear the same picture."""
+        return self.mentioned(a, b) or self.same_picture(a, b)
+
     def find(self, name, kinds, url=None, links=()):
         """The one card that takes an account called name (at url, naming links) with sources of these kinds, or None.
-        An unsupported site never conflicts."""
+        An unsupported site never conflicts. Only what is sure by itself: a name that only says "maybe" gets a card of its own,
+        and `combine` -- after the look -- joins it when its picture or a bio confirms it."""
         kinds = kinds - {"unsupported"}
         said = self.said(links, url, kinds)
         if said:
             return self.pick(said)
-        keys = {name_key(name), _base_key(name), handle_key(url or "")} - {""}
-        ids = {i for key in keys for i in self.names.get(key, ())}
-        strong = [i for i in sorted(ids) if not (self.kinds[i] & kinds)]
-        return self.pick(strong) if strong else self.by_stem(url, name, kinds)
+        names = {k for k in (name_key(name), _base_key(name)) if len(k) >= self.MIN}
+        handles = {handle_key(url or "")} - {""}
+        sure = [i for i in sorted({i for h in handles for i in self.handles.get(h, ())})
+                if not (self.kinds[i] & kinds) and self.sure_handle(names, handles, i)]
+        if sure:
+            return self.pick(sure)
+        return None if any(self.related(names, handles, i) for i in self.candidates(names, handles)) else self.by_stem(url, name, kinds)
 
     def absorb(self, target, card):
-        """The card went into target: its accounts, kinds and declared links are target's now."""
+        """The card went into target: its accounts, names, kinds, links and pictures are target's now."""
         self.kinds[target] |= self.kinds[card]
         self.listed[target] = self.listed[target] and self.listed[card]
         for url in self.urls.pop(card, ()):
             self.owner[url] = target
             self.urls.setdefault(target, set()).add(url)
-            for key in self.url_keys(url):
-                self.names.setdefault(key, []).append(target)
             stem = stem_of(url)
             if stem:
                 self.stems.setdefault(stem[0], []).append((target, stem[1]))
+        for key in self.keys.pop(card, ()):
+            self._name(target, key)
+        for h in self.hkeys.pop(card, ()):
+            self.handles.setdefault(h, []).append(target)
+            self.hkeys.setdefault(target, set()).add(h)
         self.declared.setdefault(target, set()).update(self.declared.pop(card, ()))
+        self.mentions.setdefault(target, set()).update(self.mentions.pop(card, ()))
+        self.pictures[target] = self.pictures.get(target, set()) | self.pictures.pop(card, set())
         for named in self.named_by.values():
             if card in named:
                 named.discard(card)
                 named.add(target)
+        self.apart |= {(min(target, x), max(target, x)) for p in list(self.apart) if card in p for x in p if x not in (card, target)}
 
 
 def _add(page, kind, public, twins=None, stats=None, login=""):
@@ -344,7 +463,7 @@ def _add(page, kind, public, twins=None, stats=None, login=""):
                 if picture:
                     con.execute("UPDATE artists SET avatar_url = ?, avatar_headers = ? WHERE id = ? AND avatar_url IS NULL",
                                 (picture, json.dumps(headers) if headers else None, twin))
-                twins.attach(twin, site_kind, url, links, name)
+                twins.attach(twin, site_kind, url, links, name, mentions)
                 twins.attached += 1
                 joined.append(twin)
                 stats["joined an artist"] += 1
@@ -355,7 +474,7 @@ def _add(page, kind, public, twins=None, stats=None, login=""):
                         (artist_id, url, site_kind, json.dumps(links) if links else None, json.dumps(mentions) if mentions else None, name))
             if twins:
                 twins.register(artist_id, name, True)
-                twins.attach(artist_id, site_kind, url, links, name)
+                twins.attach(artist_id, site_kind, url, links, name, mentions)
             made.append(artist_id)
             stats["new card"] += 1
     if made or (twins and twins.attached):
@@ -453,10 +572,12 @@ def _look(key):
 
 def combine():
     """Put the cards that are one artist together: every *listed* card (nobody has touched it) joins a card that is the
-    same artist and has no source on the same site -- by what the profiles name (`_Twins`), else by the account name in
-    the address, else by the display name. The older listed card keeps the name when both are listed, a card the user
-    made always does; two of the user's cards that fit are left to them (the merge dialog suggests it). A card that is
-    syncing is skipped until the next time. Returns how many cards went."""
+    same artist and has no source on the same site -- by what the profiles name, by an account name that is sure by itself,
+    or by names that say "maybe" when the cards wear the same picture or a bio names the other (`_Twins`, which fetches up to
+    PICTURE_ASKS pictures to compare); else by the name without its digits (`by_stem`). The older listed card keeps the name when
+    both are listed, a card the user made always does; two of the user's cards that fit are left to them (the merge dialog
+    suggests it), and so is every pair the user said is not one artist. A card that is syncing is skipped until the next time.
+    Returns how many cards went."""
     twins, gone, done = _Twins(), set(), 0
     with db.connect() as con:
         listed = [r[0] for r in con.execute("SELECT id FROM artists WHERE listed = 1 ORDER BY id")]
@@ -466,21 +587,25 @@ def combine():
             continue
         kinds = twins.kinds[card] - {"unsupported"}
         # An older listed card takes this one; a younger one is left to its own turn, when this one is its twin.
-        fits = lambda i: not (twins.kinds[i] & kinds) and (not twins.listed[i] or i < card)
+        fits = lambda i: i != card and i not in gone and not (twins.kinds[i] & kinds) and (not twins.listed[i] or i < card) \
+            and not twins.is_apart(card, i)
         # What the profiles say: an account of this card names another card's, or the other way round.
         said = {twins.owner[link] for link in twins.declared.get(card, ()) if link in twins.owner}
         for url in twins.urls.get(card, ()):
             said |= twins.named_by.get(url, set())
-        said = [i for i in sorted(said - {card} - gone) if fits(i)]
+        said = [i for i in sorted(said) if fits(i)]
         if said:
             target = twins.pick(said)
         else:
-            keys = {name_key(names[card]), _base_key(names[card])}.union(*(twins.url_keys(u) for u in twins.urls.get(card, ())))
-            near = {i for key in keys if len(key) >= twins.MIN for i in twins.names.get(key, ())} - {card} - gone
-            target = twins.pick([i for i in sorted(near) if fits(i)])
-            if target is None and not near:        # nothing by name: the name without its digits, the weakest evidence (by_stem)
+            mine, handles = twins.keys.get(card, set()), twins.hkeys.get(card, set())
+            alike = [i for i in sorted(twins.candidates(mine, handles) - {card} - gone) if twins.related(mine, handles, i)]
+            maybe = [i for i in alike if fits(i)]
+            sure = [i for i in maybe if twins.sure_handle(mine, handles, i)] or \
+                [i for i in maybe if len(maybe) <= MAX_ALIKE and twins.confirmed(card, i)]     # (a name many cards have says nothing, and costs pictures)
+            target = twins.pick(sure)
+            if target is None and not alike:       # nothing by name: the name without its digits, the weakest evidence (by_stem)
                 target = next((t for t in (twins.by_stem(u, names[card], kinds, {card} | gone, below=card)
-                                           for u in sorted(twins.urls.get(card, ()))) if t), None)
+                                           for u in sorted(twins.urls.get(card, ()))) if t and not twins.is_apart(card, t)), None)
         if target is None:
             continue
         try:

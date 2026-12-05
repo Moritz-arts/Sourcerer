@@ -39,6 +39,18 @@ def distance(a, b):
     return bin(int(a, 16) ^ int(b, 16)).count("1")
 
 
+def picture_hash(data):
+    """The difference hash of a profile picture (JPEG bytes), or None -- also for a picture that says nothing: one colour or a plain
+    gradient hashes to (nearly) all zeros or all ones, and every such picture would look like every other (`sameAvatar` in app.js
+    and follows._Twins skip them too)."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            h = _dhash(img)
+    except Exception:
+        return None
+    return h if 6 <= bin(int(h, 16)).count("1") <= 58 else None
+
+
 def animated(data):
     """Whether an image file has more than one frame (an animated WebP, APNG or GIF)."""
     try:

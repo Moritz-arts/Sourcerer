@@ -2440,7 +2440,7 @@ def avatar_checks():
             self.end_headers()
             self.wfile.write(body)
     base = serve(Srv)
-    server._avatar_hosts["127.0.0.1"] = True                         # (a made-up site on this machine: the public-address check would refuse it)
+    avatars._public["127.0.0.1"] = True                         # (a made-up site on this machine: the public-address check would refuse it)
     with db.connect() as con:
         con.execute("INSERT INTO artists (name, avatar_url) VALUES ('Pictured A', ?)", (base + "/a.png",))
         aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
@@ -4555,6 +4555,88 @@ def instagram_checks():
         _gdl.items, _gdl.available, accounts.logged_in, accounts.jar = real
 
 
+def twin_checks():
+    """Cards of one artist join by themselves only on what is sure (v0.103; the user: "Artistqz" on pixiv and "Artistyqz" @artistqz412 on X stayed apart,
+    and a same-named stranger's account was joined now and then): a profile's own link, X's website field, an account name of six letters or more;
+    a name in common, a name that is the other's account name or names a letter apart join only when the cards wear the same picture or a bio
+    names the other -- never against a pair marked "not the same", never by a picture three cards wear."""
+    from sourcerer import avatars, follows, imaging
+    from sourcerer.sources import x
+    check(follows.near("artistqz", "artistyqz") and follows.near("artistyqz", "artistqz") and follows.near("artsy", "artys"), "names a letter apart are near (one more, a swap)")
+    check(not follows.near("mochi", "mochi") and not follows.near("abcd", "abce") and not follows.near("artistqz", "artistyqzi") and not follows.near("12345", "12346")
+          and not follows.near("ねこまんま", "ねこまんが"), "... not the same name, a short one, two letters apart, a number or a CJK name")
+    got = x._followed([(6, "u", {"core": {"screen_name": "artistqz412", "name": "Artistyqz"},
+                                 "legacy": {"url": "https://t.co/x", "entities": {"url": {"urls": [{"expanded_url": "https://www.pixiv.net/en/users/555"}]}}}})])
+    check(got and got[0].get("links") == ["https://www.pixiv.net/users/555"] and not got[0].get("mentions"),
+          "X: the website field of a followed account is a link the profile declares, not a bio's mention", got)
+    check(x._website({"url": "https://bsky.app/profile/artistyqz.bsky.social"}) == ["https://bsky.app/profile/artistyqz.bsky.social"], "X: gallery-dl's `url` of a profile counts too")
+    check(imaging.picture_hash(jpeg((40, 40, 40), (64, 64))) is None, "a plain picture has no hash: it would look like every other")
+    H1, H1b, H2, H5 = "a5a5a5a5a5a5a5a5", "a5a5a5a5a5a5a5a6", "5a5a5a5a5a5a5a5a", "c3c3c3c3c3c3c3c3"
+    made = []
+
+    def card(name, url, alias=None, pic=None, mentions=None, listed=1):
+        with db.connect() as con:
+            aid = con.execute("INSERT INTO artists (name, listed, avatar_hash) VALUES (?, ?, ?)", (name, listed, pic)).lastrowid
+            con.execute("INSERT INTO sources (artist_id, url, kind, alias, mentions) VALUES (?, ?, ?, ?, ?)",
+                        (aid, url, follows.sources.kind_of(url), alias, json.dumps(mentions) if mentions else None))
+        made.append(aid)
+        return aid
+
+    def card_of(url):
+        with db.connect() as con:
+            r = con.execute("SELECT artist_id FROM sources WHERE url = ?", (url,)).fetchone()
+        return r and r[0]
+    try:
+        fox = card("Artistqz", "https://www.pixiv.net/users/990001", "Artistqz", H1)
+        card("artistqz412", "https://x.com/artistqz412", "Artistyqz", H1b)
+        moc = card("Twinmochi", "https://www.pixiv.net/users/990002", "Twinmochi", "0ff00ff00ff00ff0")
+        card("twinmochi_x", "https://x.com/twinmochi_x", "Twinmochi", H2)
+        lon = card("longhandle", "https://bsky.app/profile/longhandle.bsky.social", "Somebody")
+        card("longhandle", "https://x.com/longhandle", "Somebody Else")
+        sor = card("Sorasketcher", "https://www.pixiv.net/users/990003", "Sorasketcher", mentions=["https://x.com/sorasketchy"])
+        card("sorasketchy", "https://x.com/sorasketchy", "Sorasketcher")
+        kum = card("Kumokumoz", "https://www.pixiv.net/users/990004", "Kumokumoz", "6969696969696969")
+        kx = card("kumokumoz_x", "https://x.com/kumokumoz_x", "Kumokumoz", "6969696969696969")
+        with db.connect() as con:
+            con.execute("INSERT INTO apart (a, b) VALUES (?, ?)", (min(kum, kx), max(kum, kx)))
+        gli = card("Glimmerax", "https://www.pixiv.net/users/990005", "Glimmerax", H5)
+        card("glimmerax_x", "https://x.com/glimmerax_x", "Glimmerax", H5)
+        card("anotherone", "https://bsky.app/profile/anotherone.bsky.social", "Another", H5)
+        follows.combine()
+        check(card_of("https://x.com/artistqz412") == fox, "Artistqz (pixiv) and Artistyqz (@artistqz412, X) are one card: names a letter apart, one picture")
+        check(card_of("https://x.com/twinmochi_x") != moc, "the same display name with another picture is not joined by itself")
+        check(card_of("https://x.com/longhandle") == lon, "the same account name of six letters or more joins without a picture")
+        check(card_of("https://x.com/sorasketchy") == sor, "a bio that names the other account confirms the same name")
+        check(card_of("https://x.com/kumokumoz_x") != kum, "a pair marked 'not the same' is never joined, whatever the picture says")
+        check(card_of("https://x.com/glimmerax_x") != gli, "a picture three cards wear is nobody's: the same name alone stays apart")
+        tw = follows._Twins()
+        check(tw.find("Twinmochi", {"bluesky"}, "https://bsky.app/profile/someoneelse.bsky.social") is None,
+              "a new follow whose display name only matches gets a card of its own (combine decides with the pictures)")
+        check(tw.find("Whoever", {"bluesky"}, "https://bsky.app/profile/sorasketchy.bsky.social") == sor,
+              "... and one whose account name is sure joins at once")
+        aid = made[0]
+        avatars.store(aid, "https://example.invalid/pic.jpg", _pattern_jpeg())
+        with db.connect() as con:
+            h = con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (aid,)).fetchone()[0]
+        check(h and len(h) == 16, "a kept profile picture gets its hash with the file", h)
+        avatars.forget(aid)
+        with db.connect() as con:
+            check(con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (aid,)).fetchone()[0] is None, "... and loses it with the file")
+    finally:
+        for aid in made:
+            avatars.drop(aid)                                   # (before the row: the card's name finds its file)
+            with db.connect() as con:
+                con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+
+
+def _pattern_jpeg():
+    img = Image.new("RGB", (128, 128))
+    img.putdata([((x * 7) % 256, (y * 13) % 256, ((x ^ y) * 5) % 256) for y in range(128) for x in range(128)])
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=90)
+    return out.getvalue()
+
+
 def login_choices_checks():
     """Add account offers a list for Mastodon, Misskey and XenForo as for a booru: the servers and forums the cards read first (a forum with its
     folder, a known server by its name), then well-known servers -- never one that has a row already."""
@@ -4801,7 +4883,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
