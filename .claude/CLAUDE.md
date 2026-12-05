@@ -519,7 +519,19 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **The same artist on several sites is one card, automatically** (`follows._Twins`, `follows.combine`): an account that
   comes in with a followed list joins the card of the same artist when that card has no source on the same site; after every
   look (a login, the start, every 10-14 h) the *listed* cards that are twins of another card are merged into it
-  (`sync.merge(..., auto=True)`: one summary line in the log, the result stays listed when both were). **A display name is
+  (`sync.merge(..., auto=True)`: one summary line in the log, the result stays listed when both were). **Since v0.103 only what is
+  sure joins by itself** (the user, 2026-12-04: "Artist" on pixiv and "Artisty" (@artist412) on X stayed apart, and now and then a stranger of the
+  same name was joined): a profile's own link (below; **X's website field is one now**, `x._website`, not a bio mention), the same account
+  name on two sites from `HANDLE_SURE` (6) letters or with the display names agreeing too, the name without its digits (`by_stem`, as below).
+  **A display name in common, a name that is the other's account name or names a letter apart** (`follows.near`: one more, one less, another,
+  two swapped; 5 letters, no CJK) **only say "maybe"** -- `_add` gives such an account a card of its own and `combine` joins it when
+  something confirms it: **the same profile picture** (`artists.avatar_hash`, the dHash of the kept 128 px file, `imaging.picture_hash`;
+  at most `PICTURE_SAME` 6 bits apart; a plain picture has no hash and one three cards wear is a site's default; `_Twins._picture` fetches
+  up to `PICTURE_ASKS` pictures a combine for cards that have none kept, `avatars.fingerprint`) **or a bio of one naming the other's
+  account** (`sources.mentions`). More than `MAX_ALIKE` cards that "maybe" fit: nothing joins. **A pair marked "Not the same" is never
+  joined automatically** (it was: `combine` did not read `apart`). The merge dialogs read the same: *names a letter apart* (`nearNames`, 3),
+  *the same picture* (alone 4.8, with any name evidence 5.8), *their pictures differ* (one less, said in the reason). The hashes of pictures
+  kept before come at the start (`avatars.fingerprint_all`), and a card's hash goes with its file. `checks.py` (`twin_checks`). **A display name is
   the weakest evidence** (an artist is "Mew" on one site and @artist on all of them, or known by names in two scripts), so,
   strongest first: (1) **what a profile names itself** (`sources.links`, filled by `sources.profile_links` from what the artist
   *declared*: pixiv's `social` and webpage (profile requests ask `full=1`), a Mastodon or Misskey field, pixivFanbox's `profileLinks` --
@@ -547,11 +559,11 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   never merged away; they only gain a source. The merge dialog's *Possibly the same artist* says why (`WHY`): 6 a profile names the
   other account, 5.5 the bios name each other, 5 a name in common (the names the sites show count), 4.5 one bio names the other,
   4 the same account name, 3 the same but for the numbers at its end, 2 a name that is the other's account name, 1 a similar name.
-  **A bio only suggests, it never combines** (v0.48, `sources.bio_links`, column `sources.mentions`, filled with `links` by
+  **A bio alone never combines** (v0.48; since v0.103 it may confirm names that already say "maybe", never on its own; `sources.bio_links`, column `sources.mentions`, filled with `links` by
   `sync._note_links` and the follow lists: Mastodon `note`, Misskey `description`, Bluesky `description`, pixiv `comment` /
   `userComment`, pixivFanbox `description`, X's description and its expanded links; Patreon and Fantia give none): a bio names friends
-  and collaborators as often as the artist, so `follows._Twins` never reads `mentions` -- only `likeness` in `app.js` does, for
-  the dialogs. A bio names an account by its address, without the scheme (`x.com/name`) or as `@name@server`; a bare `@name` is
+  and collaborators as often as the artist, so `follows._Twins` reads `mentions` only to confirm alike names (`confirmed`), and
+  `likeness` in `app.js` for the dialogs. A bio names an account by its address, without the scheme (`x.com/name`) or as `@name@server`; a bare `@name` is
   not read (which site?). `follow_mentions_v1` reads the lists to their end once more so cards imported before learn theirs.
 - **A card is called by its @name** (`follows.card_name`, `rename_listed`): the account name in the address of its first account
   on a site that has one (order of `HANDLE_KINDS`: X, Bluesky, Mastodon, Misskey, Patreon, pixivFanbox, forum), without the digits at

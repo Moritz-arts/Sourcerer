@@ -129,6 +129,7 @@ COLUMNS = {
         "avatar_checked": "TEXT",         # when the profile picture's address was last looked for
         "avatar_for": "TEXT",             # the address the kept file Userdata/Artists/<name>.jpg was made from (avatars.py); NULL: no file
         "avatar_file": "TEXT",            # the file name it was last saved under: a renamed card finds its picture by it
+        "avatar_hash": "TEXT",            # the kept picture's difference hash (imaging.picture_hash): one artist's accounts often wear one picture
         "previews_at": "TEXT",            # (v0.32 and older: previews; unused)
         # 1: a sync that finds new posts downloads them too (sync alone only refreshes: it looks at the
         # sources and counts what is new). Cards made before this setting keep downloading: see init().

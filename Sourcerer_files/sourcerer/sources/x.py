@@ -133,19 +133,34 @@ def _picture(url):
     return "" if not url or "default_profile" in url else url.replace("_normal.", "_400x400.")
 
 
+def _expanded(u, part):
+    ent = u.get("entities") if isinstance(u.get("entities"), dict) else {}
+    part = ent.get(part)
+    return [x.get("expanded_url") for x in part.get("urls") or [] if isinstance(x, dict)] if isinstance(part, dict) else []
+
+
 def _mentions(*users):
-    """The accounts a bio names: its text and the addresses X expanded from the short links in it (and in the website field)."""
+    """The accounts a bio names: its text and the addresses X expanded from the short links in it."""
     from . import bio_links
     texts = []
     for u in users:
         if not isinstance(u, dict):
             continue
         bio = u.get("profile_bio") if isinstance(u.get("profile_bio"), dict) else {}
-        texts += [u.get("description"), bio.get("description")]
-        ent = u.get("entities") if isinstance(u.get("entities"), dict) else {}
-        for part in (ent.get("description"), ent.get("url")):
-            texts += [x.get("expanded_url") for x in (part or {}).get("urls") or [] if isinstance(x, dict)] if isinstance(part, dict) else []
+        texts += [u.get("description"), bio.get("description")] + _expanded(u, "description") + _expanded(bio, "description")
     return bio_links(texts)
+
+
+def _website(*users):
+    """The accounts the profile's website field names (sources.profile_links): the artist's own word, like pixiv's declared links --
+    the bio only names friends as often (`_mentions`). gallery-dl's user has it as `url` (the new profile's `websites.url`), X's own answer
+    as `legacy.url` -- a t.co link, expanded under `entities.url` -- or `website` / `websites` in the newer shape."""
+    from . import profile_links
+    found = []
+    for u in users:
+        if isinstance(u, dict):
+            found += [u.get("url"), u.get("website"), u.get("websites")] + _expanded(u, "url")
+    return profile_links([f for f in found if f])
 
 
 def _followed(messages):
@@ -164,6 +179,7 @@ def _followed(messages):
                     "name": core.get("name") or legacy.get("name") or user.get("nick") or name,
                     "avatar": _picture((user.get("avatar") or {}).get("image_url") or legacy.get("profile_image_url_https") or
                                        user.get("profile_image") or ""),
+                    "links": _website(user, legacy),
                     "mentions": _mentions(user, legacy)})
     return out
 
@@ -278,6 +294,7 @@ def profile(url):
             # The default egg is no picture of the artist.
             "avatar": "" if "default_profile" in (user.get("profile_image") or "") else
                       user.get("profile_image") or "",
+            "links": _website(user),
             "mentions": _mentions(user)}
 
 

@@ -342,6 +342,7 @@ def main(argv=None):
     _logging()
     db.init()
     avatars.prune()                         # (kept profile pictures of cards that are gone)
+    threading.Thread(target=avatars.fingerprint_all, daemon=True, name="avatar hashes").start()     # (pictures kept before v0.103: the merge evidence)
     try:
         follows.drop_orphans()              # (once: the follow cards of logins removed before v0.96)
     except Exception:

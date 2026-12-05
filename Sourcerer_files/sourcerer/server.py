@@ -187,7 +187,7 @@ def _save(con, artist_id, data):
             con.execute("DELETE FROM sources WHERE id = ?", (sid,))
             removed = True
     if removed:                      # the kept profile picture may have been that account's: it goes, the next look takes one from what is left
-        con.execute("UPDATE artists SET avatar_url = NULL, avatar_headers = NULL, avatar_checked = NULL, avatar_for = NULL, avatar_file = NULL WHERE id = ?", (artist_id,))
+        con.execute("UPDATE artists SET avatar_url = NULL, avatar_headers = NULL, avatar_checked = NULL, avatar_for = NULL, avatar_file = NULL, avatar_hash = NULL WHERE id = ?", (artist_id,))
         avatars.drop(artist_id)
     for url in data["urls"]:
         if url not in current:
@@ -647,7 +647,6 @@ def delete_artist(artist_id):
     return jsonify(ok=True)
 
 
-_avatar_hosts = {}                       # host -> whether it is a public one (net.public_https), for the run
 _avatar_failed = {}                      # (artist id, address) -> when the site did not give it: not asked again for 10 minutes
 _avatar_busy = set()                     # (artist id, address) being looked for again in the background
 _avatar_gate = threading.Semaphore(3)    # ... at most three at once: a page of old ones must not become a burst
@@ -656,15 +655,7 @@ _avatar_lock = threading.Lock()
 
 def _avatar_make(artist_id, url, headers):
     """Fetch the picture from the address a site gave, make it 128 px and keep it (avatars.py)."""
-    host = urllib.parse.urlsplit(url).hostname or ""
-    if host not in _avatar_hosts:
-        _avatar_hosts[host] = net.public_https(url)          # an address a site handed out: never into this machine
-    if not _avatar_hosts[host]:
-        raise ValueError("not a public https address")
-    _ctype, raw = net.fetch_picture(url, headers=json.loads(headers) if headers else None, limit=6 << 20, allow_video=False)
-    data = imaging.avatar(io.BytesIO(raw))
-    avatars.store(artist_id, url, data)
-    return data
+    return avatars.fetch(artist_id, url, headers)
 
 
 def _avatar_again(artist_id, url, headers):

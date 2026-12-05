@@ -472,11 +472,32 @@ function mentionsOf(a) {
   return out;
 }
 function urlsOf(a) { return a.sources.map(function (s) { return String(s.url).toLowerCase(); }); }
+// The kept profile picture's difference hash (artists.avatar_hash, 64 bits as two numbers): one artist's accounts often wear one
+// picture. A hash of (nearly) all zeros or ones is a plain picture that says nothing (imaging.picture_hash skips those too).
+function pop32(x) { x = x - ((x >>> 1) & 0x55555555); x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return Math.imul((x + (x >>> 4)) & 0x0F0F0F0F, 0x01010101) >>> 24; }
+function picOf(a) {
+  var h = String(a.avatar_hash || "");
+  if (!/^[0-9a-f]{16}$/.test(h)) return null;
+  var hi = parseInt(h.slice(0, 8), 16), lo = parseInt(h.slice(8), 16), n = pop32(hi) + pop32(lo);
+  return n >= 6 && n <= 58 ? [hi, lo, h] : null;
+}
+// A picture three cards wear is a site's default, not the artist's (follows._Twins: the same rule).
+var PICS = { list: null, common: null };
+function commonPictures() {
+  if (PICS.list !== S.artists) {
+    var n = Object.create(null);
+    (S.artists || []).forEach(function (a) { if (a.avatar_hash) n[a.avatar_hash] = (n[a.avatar_hash] || 0) + 1; });
+    PICS = { list: S.artists, common: n };
+  }
+  return PICS.common;
+}
+function picDistance(p, q) { return p.pic && q.pic ? pop32((p.pic[0] ^ q.pic[0]) >>> 0) + pop32((p.pic[1] ^ q.pic[1]) >>> 0) : -1; }
+function samePicture(p, q) { var d = picDistance(p, q); return d >= 0 && d <= 6; }      // (follows.PICTURE_SAME)
 // Everything the evidence below needs of one card, made once.
 function profileOf(a) {
-  var shown = {}, at = {}, names = namesOf(a, shown), handles = handlesOf(a, at);
+  var shown = {}, at = {}, names = namesOf(a, shown), handles = handlesOf(a, at), pic = picOf(a);
   return { a: a, key: nameKey(a.name), names: names, shown: shown, handles: handles, at: at, stems: stemsOf(handles),
-           links: linksOf(a), mentions: mentionsOf(a), urls: urlsOf(a) };
+           links: linksOf(a), mentions: mentionsOf(a), urls: urlsOf(a), pic: pic && (commonPictures()[pic[2]] || 0) < 3 ? pic : null };
 }
 
 // ---- why two cards look like one artist ---------------------------------------------------
@@ -508,7 +529,25 @@ function nameInside(p, q, close) {
   }
   return "";
 }
-function evidence(p, q) {
+// Two names a letter apart -- one more, one less, another one, two swapped: "Artist" and "Artisty" (`follows.near`). From five
+// letters, never CJK names (one character is another word there).
+function osa1(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  var i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return a.length < b.length ? a.slice(i) === b.slice(i + 1) : a.slice(i + 1) === b.slice(i);
+}
+function nearKey(k) { return k.length >= 5 && !CJK.test(k) && !/^\d+$/.test(k); }
+function nearNames(p, q) {
+  var xs = p.names.concat(p.handles).filter(nearKey), ys = q.names.concat(q.handles).filter(nearKey);
+  for (var i = 0; i < xs.length; i++) for (var j = 0; j < ys.length; j++) {
+    if (osa1(xs[i], ys[j])) return "the names are a letter apart: " + quote(p.shown[xs[i]] || xs[i]) + " and " + quote(q.shown[ys[j]] || ys[j]);
+  }
+  return "";
+}
+// What the names (and links and bios) say; `evidence` below adds what the pictures say.
+function nameEvidence(p, q) {
   var A = quote(p.a.name), B = quote(q.a.name), u, k, st, w;
   if ((u = common(p.links, q.urls))) return { s: 6, why: A + "'s own profile links to " + B + "'s account (" + shortUrl(u) + ")" };
   if ((u = common(q.links, p.urls))) return { s: 6, why: B + "'s own profile links to " + A + "'s account (" + shortUrl(u) + ")" };
@@ -519,11 +558,23 @@ function evidence(p, q) {
   if ((k = common(p.handles, q.handles))) return { s: 4, why: "the same account name " + quote(k) + " (" + p.at[k] + " and " + q.at[k] + ")" };
   if ((st = stemMatch(p, q))) return { s: 3, why: "the account names differ only by numbers: " + quote(st[0]) + " and " + quote(st[1]) };
   if ((w = nameInside(p, q, true))) return { s: 3, why: w };
+  if ((w = nearNames(p, q))) return { s: 3, why: w };
   if ((k = common(p.names, q.handles))) return { s: 2, why: quote(p.shown[k] || k) + " is the account name of " + B + " (" + q.at[k] + ")" };
   if ((k = common(q.names, p.handles))) return { s: 2, why: quote(q.shown[k] || k) + " is the account name of " + A + " (" + p.at[k] + ")" };
   if ((w = nameInside(p, q, false))) return { s: 2, why: w };
   var lo = p.key.length < q.key.length ? p.key : q.key, hi = lo === p.key ? q.key : p.key;
   return lo.length >= 3 && lo.length * 2 >= hi.length && hi.indexOf(lo) >= 0 ? { s: 1, why: "similar names" } : { s: 0, why: "" };
+}
+// The same picture on both makes names that only say "maybe" likely (5.8; alone 4.8: a circle's logo, a borrowed picture); clearly
+// different pictures make a name in common less likely (one less) -- an artist may wear another picture on another site, so it is
+// said, not a verdict. A profile's own link (6) needs neither.
+function evidence(p, q) {
+  var e = nameEvidence(p, q), d = picDistance(p, q);
+  if (e.s >= 6) return e;
+  if (d >= 0 && d <= 6) return e.s >= 2 ? { s: Math.max(e.s, 5.8), why: e.why + ", and both wear the same profile picture" }
+    : { s: 4.8, why: "both wear the same profile picture" };
+  if (d >= 20 && e.s && e.s <= 5 && e.s !== 4.5) return { s: e.s - 1, why: e.why + " -- but their profile pictures differ" };
+  return e;
 }
 
 // "These two are not the same artist" (/api/apart): kept in the database, never offered again. S.apart is a Set of "low,high" ids.
@@ -707,6 +758,28 @@ function findTwins() {
     for (var x = 0; x < ids.length; x++) for (var y = x + 1; y < ids.length; y++) pair(ids[x], ids[y]);
   });
   insidePairs(ps, pair);
+  // Names a letter apart (nearNames): each name with one letter left out is a key two such names share.
+  var near = Object.create(null);
+  ps.forEach(function (p, i) {
+    p.names.concat(p.handles).filter(nearKey).forEach(function (k) {
+      for (var c = -1; c < k.length; c++) { var v = c < 0 ? k : k.slice(0, c) + k.slice(c + 1), l = near[v] || (near[v] = []); if (l.indexOf(i) < 0) l.push(i); }
+    });
+  });
+  Object.keys(near).forEach(function (v) {
+    var ids = near[v];
+    if (ids.length < 2 || ids.length > MAX_SHARERS) return;
+    for (var x = 0; x < ids.length; x++) for (var y = x + 1; y < ids.length; y++) pair(ids[x], ids[y]);
+  });
+  // The same picture: two hashes six bits apart share at least two of their eight bytes -- a byte is the index, the distance decides.
+  var pics = Object.create(null);
+  ps.forEach(function (p, i) {
+    if (!p.pic) return;
+    for (var b = 0; b < 8; b++) { var v = b + ":" + p.pic[2].substr(b * 2, 2); (pics[v] = pics[v] || []).push(i); }
+  });
+  Object.keys(pics).forEach(function (v) {
+    var ids = pics[v];
+    for (var x = 0; x < ids.length; x++) for (var y = x + 1; y < ids.length; y++) if (samePicture(ps[ids[x]], ps[ids[y]])) pair(ids[x], ids[y]);
+  });
   ps.forEach(function (p, i) { p.links.concat(p.mentions).forEach(function (u) { if (u in owner) pair(i, owner[u]); }); });
   var edges = [], parent = ps.map(function (_, i) { return i; });
   function root(i) { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
@@ -740,7 +813,7 @@ function findTwins() {
 var TD = { key: "", timer: 0 };
 function twinSignature() {
   return S.artists.map(function (a) {
-    return a.id + "\u0001" + a.name + "\u0001" + a.sources.map(function (s) { return [s.url, s.kind, s.alias, s.links, s.mentions].join("\u0002"); }).join("\u0003");
+    return a.id + "\u0001" + a.name + "\u0001" + (a.avatar_hash || "") + "\u0001" + a.sources.map(function (s) { return [s.url, s.kind, s.alias, s.links, s.mentions].join("\u0002"); }).join("\u0003");
   }).join("\n") + "\n#" + (S.apart ? Array.from(S.apart).sort().join(",") : "");
 }
 function refreshTwinDot() {
