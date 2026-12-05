@@ -13,14 +13,20 @@ and the next view -- or the start (`prune`) -- moves it to the name the card has
 A picture goes with its card: `forget` when the card is deleted or merged away (BEFORE its row is deleted: the name is what finds the file) or one of its
 accounts is removed (the picture may have been that account's), `prune` at every start for files no card owns, `security.wipe` on Reset.
 `artists.avatar_for` is the address the file was made from: a changed address -- or a row id SQLite hands out again -- is no hit.
+
+**A kept picture is also evidence** (v0.103, `artists.avatar_hash`, `imaging.picture_hash`): one artist's accounts often wear one picture, and two
+"Mochi" on two sites rarely do -- follows.combine joins two cards whose names only say "maybe" when their pictures are one, and the merge dialogs
+say so. The hash is made with the file (`store`), for files kept before at the start (`fingerprint_all`), and `fingerprint` fetches a picture that
+is not kept yet (combine asks it for the few cards whose names are alike).
 """
 import collections
 import logging
 import os
 import threading
 import time
+import urllib.parse
 
-from . import config, db
+from . import config, db, imaging, net
 
 log = logging.getLogger(__name__)
 DAYS = 7
@@ -91,7 +97,58 @@ def store(artist_id, url, data):
     tmp.write_bytes(data)
     os.replace(tmp, p)
     with db.connect() as con:
-        con.execute("UPDATE artists SET avatar_for = ?, avatar_file = ? WHERE id = ?", (url, p.name, artist_id))
+        con.execute("UPDATE artists SET avatar_for = ?, avatar_file = ?, avatar_hash = ? WHERE id = ?",
+                    (url, p.name, imaging.picture_hash(data), artist_id))
+
+
+_public = {}                             # host -> whether it is a public one (net.public_https), for the run
+
+
+def fetch(artist_id, url, headers):
+    """Fetch the picture from the address a site gave (headers: the JSON it wants with the request), make it 128 px and keep it."""
+    import io
+    import json
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if host not in _public:
+        _public[host] = net.public_https(url)                # an address a site handed out: never into this machine
+    if not _public[host]:
+        raise ValueError("not a public https address")
+    _ctype, raw = net.fetch_picture(url, headers=json.loads(headers) if headers else None, limit=6 << 20, allow_video=False)
+    data = imaging.avatar(io.BytesIO(raw))
+    store(artist_id, url, data)
+    return data
+
+
+def fingerprint(artist_id, ask=True):
+    """The card's picture hash: the kept file's, else (ask) the picture fetched and kept now. None when it has none or it does not come."""
+    with db.connect() as con:
+        row = con.execute("SELECT avatar_url, avatar_headers, avatar_for, avatar_hash FROM artists WHERE id = ?", (artist_id,)).fetchone()
+    if not row or row["avatar_hash"] or not row["avatar_url"] or not ask:
+        return row and row["avatar_hash"]
+    try:
+        if not read(artist_id, row["avatar_for"], row["avatar_url"]):
+            fetch(artist_id, row["avatar_url"], row["avatar_headers"])
+            with db.connect() as con:
+                return con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (artist_id,)).fetchone()[0]
+    except Exception as e:
+        log.info("profile picture of card %d: %s", artist_id, net.reason(e))
+    return None
+
+
+def fingerprint_all():
+    """The hashes of the pictures kept before v0.103 (a few ms each, no request)."""
+    with db.connect() as con:
+        rows = con.execute("SELECT id, avatar_url, avatar_for FROM artists WHERE avatar_for IS NOT NULL AND avatar_hash IS NULL").fetchall()
+    done = 0
+    for r in rows:
+        kept = read(r["id"], r["avatar_for"], r["avatar_for"])
+        h = kept and imaging.picture_hash(kept[0])
+        if h:
+            with db.connect() as con:
+                con.execute("UPDATE artists SET avatar_hash = ? WHERE id = ?", (h, r["id"]))
+            done += 1
+    if done:
+        log.info("%d kept profile pictures fingerprinted", done)
 
 
 def stale(artist_id):
@@ -115,7 +172,7 @@ def drop(artist_id):
 def forget(artist_id):
     drop(artist_id)
     with db.connect() as con:
-        con.execute("UPDATE artists SET avatar_for = NULL, avatar_file = NULL WHERE id = ?", (artist_id,))
+        con.execute("UPDATE artists SET avatar_for = NULL, avatar_file = NULL, avatar_hash = NULL WHERE id = ?", (artist_id,))
 
 
 def _legacy():
