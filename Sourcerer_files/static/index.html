@@ -85,7 +85,7 @@
     <div class="seg views" id="views" role="tablist" aria-label="Views">
       <button type="button" role="tab" data-view="artists" title="Every artist you follow, with the newest pictures">Artists</button>
       <button type="button" role="tab" data-view="gallery" title="The pictures: all artists, or one">Gallery</button>
-      <button type="button" role="tab" data-view="recommended" title="Artists your sites recommend (coming)">Recommended</button>
+      <button type="button" role="tab" data-view="recommended" title="Artists the sites you are logged in to recommend">Recommended</button>
     </div>
     <span class="grow"></span>
     <button id="btn-accounts" title="Log in to your sites and keep the logins working"><svg class="ic"><use href="#i-key"/></svg> Manage Accounts<span id="acc-count" class="count hidden"></span></button>
@@ -120,15 +120,14 @@
     <div id="av-list" class="av-list"></div>
   </section>
 
-  <!-- Recommended: what the sites suggest -- not built yet. -->
+  <!-- Recommended: what the sites you are logged in to suggest (recommend.py) -- follow one, make a card of it, or dismiss it. -->
   <section id="recommended-view" class="recommended-view hidden" aria-label="Recommended">
-    <div class="rec-box">
-      <img class="logo-hero" src="/static/logo.svg" alt="">
-      <h2>Recommended is coming</h2>
-      <p>Sourcerer will ask every site you are logged in to for the artists it recommends to you -- who to follow on X, the suggestions of Bluesky
-         and Mastodon, pixiv's recommended users -- and show them here: follow one, make a card of it, or dismiss it.</p>
-      <p class="muted small" id="rec-sites"></p>
+    <div class="av-head rec-head">
+      <p class="muted small" id="rec-sites">Artists the sites you are logged in to suggest. Asked when you open this view, and with Refresh.</p>
+      <button type="button" id="rec-back" class="hidden" title="Show the suggestions you dismissed again">Bring back dismissed</button>
+      <button type="button" id="rec-refresh" title="Ask the sites again"><svg class="ic"><use href="#i-refresh"/></svg> Refresh</button>
     </div>
+    <div id="rec-list" class="rec-list"></div>
   </section>
 
   <!-- Browse: the artists on the left, their posts from every source on the right. -->

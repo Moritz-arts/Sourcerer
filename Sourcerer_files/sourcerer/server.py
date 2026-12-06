@@ -22,7 +22,7 @@ import urllib.parse
 import requests
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
-from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, security, social, sources, sync, tray, updater
+from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, recommend, security, social, sources, sync, tray, updater
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
@@ -970,6 +970,40 @@ def gallery_reactions():
     if not body.get("what"):
         return _social(lambda: {"reactions": social.reactions(post, kind)})
     return _social(lambda: {"reactions": social.react(post, str(body["what"]), bool(body.get("on")), kind)})
+
+
+@app.get("/api/recommended")
+def recommended():
+    """The Recommended view: what the logins' sites suggest (recommend.py). Asked when the view opens -- from memory for half an hour -- and with fresh=1 by its Refresh."""
+    return jsonify(recommend.get(fresh=request.args.get("fresh") == "1"))
+
+
+@app.post("/api/recommended/dismiss")
+def recommended_dismiss():
+    """Keep a suggestion out for good; on: false with no url brings every dismissed one back."""
+    body = _body()
+    url, on = str(body.get("url") or ""), body.get("on", True) is not False
+    if on and not url.startswith("https://"):
+        abort(400)
+    return jsonify(dismissed=recommend.dismiss(url, on))
+
+
+@app.get("/api/recommended/picture/<int:generation>/<int:n>")
+def recommended_picture(generation, n):
+    """A suggestion's profile picture by its number in the last listing: the page never names an address for the server to fetch."""
+    _own_page()
+    try:
+        data = recommend.picture(generation, n)
+    except KeyError:
+        abort(404)
+    except net.SlowDown:
+        abort(503)
+    except Exception as e:
+        log.info("picture of a suggestion: %s", net.reason(e))
+        abort(404)
+    resp = app.response_class(data, mimetype="image/jpeg")
+    resp.cache_control.max_age = 3600
+    return resp
 
 
 @app.post("/api/search")

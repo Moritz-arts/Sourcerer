@@ -12,10 +12,11 @@ Layers, each importing only the ones above it:
     snapshots  the newest posts of a source as last seen, shared by sync and Browse
     sync       runs the sources of an artist, downloads what is new, dedupes
     follows    the accounts a login follows, made into listed cards (nothing read for them)
+    recommend  what the logins' sites suggest, for the Recommended view (asked only when it is opened)
     security   the master password (the server answers 401 until it is given) and the reset
     updater    updates and repair: Sourcerer.zip, swapped in by a helper
-    autostart  Windows: the entry in the startup list that starts Sourcerer in the background
-    tray       Windows: the icon in the notification area while Sourcerer is in the background
+    autostart  the entry that starts Sourcerer in the background at the login (Windows' Run key, a launch agent, an autostart file)
+    tray       the icon beside the clock, in the menu bar or the tray while Sourcerer is in the background
     server     the Flask app the window talks to (API + static files)
     desktop    main(): starts the server, opens the window or the browser
 """

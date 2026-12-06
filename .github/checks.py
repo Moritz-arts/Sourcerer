@@ -3638,6 +3638,101 @@ def autostart_unix_checks():
     check(not tray.supported() or sys.platform == "win32", "the thread-run icon stays Windows' (tray.supported); macOS and Linux run theirs on the main thread")
 
 
+def recommend_checks():
+    """v0.106, the Recommended view: what the logins' sites suggest, asked when the view opens (kept half an hour) or by Refresh -- each login side by side, a site that
+    fails says so in its group, X and Patreon say they give none -- with a card's account marked, dismissed ones kept out for good, bios as plain text and pictures by number."""
+    import io
+    from unittest import mock
+    from PIL import Image
+    from sourcerer import recommend
+    from sourcerer.sources import bluesky, mastodon, misskey, pixiv, pixivfanbox
+    # the sites' own answers, read by each module
+    with mock.patch.object(bluesky, "_me", lambda: "did:plc:me"), mock.patch.object(bluesky, "_get", lambda m, p: {"actors": [
+            {"handle": "artist-a.bsky.social", "displayName": "Artist A", "description": "draws"}, {"handle": "known.bsky.social", "viewer": {"following": "at://x"}}]}):
+        got = bluesky.suggestions()
+    check([g["url"] for g in got] == ["https://bsky.app/profile/artist-a.bsky.social"] and got[0]["note"] == "draws", "Bluesky: its suggestions, less the accounts the login follows", got)
+    with mock.patch.object(mastodon, "_call", lambda *a, **k: [{"source": "global", "account": {"url": "https://art.example/@artist", "acct": "artist", "display_name": "Artist :blob:", "note": "<p>Hi</p>"}}, {"x": 1}]):
+        got = mastodon.suggestions("masto.example")
+    check(len(got) == 1 and got[0]["handle"] == "@artist@masto.example" and got[0]["name"] == "Artist", "Mastodon: /api/v2/suggestions read, entries without an account left out", got)
+    with mock.patch.object(misskey, "_call", lambda *a, **k: [{"username": "artist", "host": None, "name": "Artist"}, {"username": "had", "isFollowing": True}]):
+        got = misskey.suggestions("mk.example")
+    check([g["url"] for g in got] == ["https://mk.example/@artist"], "Misskey: users/recommendation read, followed ones left out", got)
+    with mock.patch.object(pixiv, "_ajax", lambda path, params=(): {"users": [{"userId": "11", "name": "Artist", "image": "https://i.pximg.net/a.jpg"}, {"userId": "12", "isFollowed": True}]}):
+        got = pixiv.suggestions()
+    check([g["url"] for g in got] == ["https://www.pixiv.net/users/11"] and got[0]["avatar_headers"] == pixiv.REFERER, "pixiv: discovery users read, with the Referer its pictures want", got)
+    with mock.patch.object(pixiv, "_ajax", lambda path, params=(): {"recommendUsers": []}):
+        try:
+            pixiv.suggestions()
+            check(False, "pixiv: an answer of another shape says so")
+        except RuntimeError as e:
+            check("could not be read" in str(e), "pixiv: an answer of another shape says so, it is never an empty list", e)
+    with mock.patch.object(pixivfanbox.net, "get_json", lambda url, params=None, headers=None: {"body": [{"creatorId": "artist", "user": {"name": "Artist", "iconUrl": "https://pixiv.pximg.net/i.jpg"}}]}):
+        got = pixivfanbox.suggestions()
+    check([g["url"] for g in got] == ["https://artist.fanbox.cc"], "pixivFanbox: creator.listRecommended read (a list of creators with a user)", got)
+
+    # the view's data
+    logins = [{"key": "bluesky", "label": "Bluesky", "group": "", "logged_in": True}, {"key": "mastodon:masto.example", "label": "masto.example", "group": "Mastodon", "logged_in": True},
+              {"key": "pixiv", "label": "Pixiv", "group": "", "logged_in": True}, {"key": "x", "label": "X", "group": "", "logged_in": True},
+              {"key": "fantia", "label": "Fantia", "group": "", "logged_in": True}]
+    asked = []
+
+    def ask(key):
+        asked.append(key)
+        if key == "pixiv":
+            raise RuntimeError("pixiv's suggestions could not be read")
+        if key == "bluesky":
+            return [{"url": "https://bsky.app/profile/rec-a.bsky.social", "name": "Rec A", "avatar": "https://cdn.example/a.jpg"},
+                    {"url": "https://bsky.app/profile/rec-b.bsky.social", "name": "Rec B", "avatar": "http://127.0.0.1/x.jpg"}]
+        return [{"url": "https://art.example/@rec_c", "name": "Rec C", "note": "<p>Paints <b>cats</b><br>and dogs &amp; more</p>"}]
+    png = io.BytesIO()
+    Image.new("RGB", (300, 300), (200, 30, 30)).save(png, "PNG")
+    with db.connect() as con:
+        aid = con.execute("INSERT INTO artists (name) VALUES ('rec card')").lastrowid
+        con.execute("INSERT INTO sources (artist_id, kind, url) VALUES (?, 'bluesky', 'https://bsky.app/profile/rec-a.bsky.social')", (aid,))
+    was = db.get_setting(recommend.SETTING)
+    recommend._kept.clear()
+    try:
+        with mock.patch.object(recommend.accounts, "accounts", lambda: logins), mock.patch.object(recommend, "_ask", ask), \
+                mock.patch.object(recommend.net, "public_https", lambda u: u.startswith("https://")), \
+                mock.patch.object(recommend.net, "fetch_picture", lambda url, **k: ("image/png", png.getvalue())):
+            d = recommend.get()
+            by = {l["key"]: l for l in d["logins"]}
+            check(sorted(asked) == ["bluesky", "mastodon:masto.example", "pixiv"] and "fantia" not in by and by["x"].get("none"),
+                  "each login with suggestions is asked; X says it gives none, a site without any is not listed", (asked, list(by)))
+            check("could not be read" in by["pixiv"].get("error", ""), "a site that fails says so in its group", by["pixiv"])
+            a, b = by["bluesky"]["items"]
+            check(a["card"] == aid and a["follow"] and a["picture"] == 0 and b["picture"] is None and by["mastodon:masto.example"]["label"] == "Mastodon (masto.example)",
+                  "an account on a card says so; Follow on a token site; only a public https picture gets a number", by["bluesky"])
+            check(by["mastodon:masto.example"]["items"][0]["note"] == "Paints cats and dogs & more", "a bio is plain text", by["mastodon:masto.example"]["items"][0])
+            recommend.get()
+            check(len(asked) == 3, "opened again within the half hour: no site is asked", asked)
+            recommend.get(fresh=True)
+            check(len(asked) == 6, "Refresh asks every site again", asked)
+            data = recommend.picture(recommend._pictures[0], 0)
+            check(data[:2] == b"\xff\xd8" and Image.open(io.BytesIO(data)).size[0] <= 128, "a suggestion's picture is made small in memory", len(data))
+            try:
+                recommend.picture(recommend._pictures[0] - 1, 0)
+                check(False, "an older listing's number fetches nothing")
+            except KeyError:
+                check(True, "an older listing's number fetches nothing")
+            client = server.app.test_client()
+            check(client.post("/api/recommended/dismiss", json={"url": "https://Art.example/@rec_c"}).get_json()["dismissed"] == 1, "a suggestion is dismissed")
+            d = client.get("/api/recommended").get_json()
+            check(not [l for l in d["logins"] if l["key"].startswith("mastodon:")][0]["items"] and d["dismissed"] == 1, "... and kept out", d["dismissed"])
+            check(client.post("/api/recommended/dismiss", json={"url": "javascript:x"}).status_code == 400, "only an https address can be dismissed")
+            client.post("/api/recommended/dismiss", json={"on": False})
+            d = client.get("/api/recommended").get_json()
+            check(d["dismissed"] == 0 and [l for l in d["logins"] if l["key"].startswith("mastodon:")][0]["items"], "Bring back: every dismissed one is offered again")
+            check(client.get("/api/recommended/picture/0/99").status_code == 404, "the picture route answers only for the listing's own numbers")
+    finally:
+        db.set_setting(recommend.SETTING, was or "[]")
+        recommend._kept.clear()
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+    js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+    check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")
+
+
 def changelog_checks():
     """2026-11-30, the user: 88 sections for seven weeks were "so small-stepped". The changelog is one section per DAY with the versions it covers; the workflow's script (.github/release.py) puts a new
     version's lines into today's section (its heading takes the new version: the newest of the day, never a range -- the user, 2026-11-30) or begins a section, and a release's notes are the section that covers its tag."""
@@ -5405,7 +5500,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
