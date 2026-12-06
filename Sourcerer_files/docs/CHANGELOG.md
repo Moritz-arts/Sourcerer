@@ -3,12 +3,28 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.104 — 2026-12-06
+## v0.105 — 2026-12-06
 
 - Same artist on two sites joins only on sure evidence; alike names need the same profile picture or a bio that names the other
 - Same artist: @name and @name_77 join again when the display names agree, and one picture on three sites still confirms a join
 - A host's public-address check is kept ten minutes, not for the run; bad request bodies answer 400
 - pixivFanbox: Sourcerer lists a creator itself, gallery-dl is only the fallback
+- Plans: the per-login feed, guard and limit tuning, quiet hours, the TrackImage handoff and signed downloads are dropped
+- Sourcerer is free software under the GNU GPL v3.0
+- Gallery: a date filter shows only the posts of a chosen time span
+- A long first sync goes on where it stopped instead of reading every page again
+- pixivFanbox: an edited post brings its new pictures, and a sweep skips creators with nothing new in the supporters' feed
+- Mastodon: an artist on a server you have no account on is read through your own server
+- DeviantArt: an artist's gallery is listed and downloaded, no login needed
+- Forums behind a Cloudflare check that show their pages to visitors are read with a visitor pass, no login needed
+- The macOS app and the Linux AppImage update themselves: Install puts the new version in place and Sourcerer restarts
+- macOS and Linux start Sourcerer in the background when you log in, with its icon in the menu bar or the tray
+- Recommended: the artists your logged-in sites suggest, to follow, make a card of, or dismiss
+- A file that was in the folder before Sourcerer is never deleted for a better copy
+- Another site's page can no longer read Sourcerer's preferences or start requests through it
+- The Sourcerer.zip update is checked against the release's checksum
+- Checks for adopted files, the server's guards and the update archive
+- Project notes split by area, so a session reads only the part it works on
 
 ## v0.102 — 2026-12-04
 
