@@ -39,7 +39,8 @@ API = "https://api.github.com/repos/%s" % config.REPO
 STAGE_REL = "Userdata/_update/new"             # relative to Sourcerer_files
 REQUIRED = ("Sourcerer_files/VERSION", "Sourcerer_files/launch.py",
             "Sourcerer_files/app.py", "start-windows.bat")
-# The standalone builds are updated by hand (see install): the installer, disk image or AppImage of this system. A copy of an
+# The standalone builds update themselves from the latest release's file for this system (see install): the installer, the disk image or
+# the AppImage -- a copy that cannot write where it lives is updated by hand (bundle_problem). A copy of an
 # old portable build runs its own, older updater: the Windows zip already asks for the installer (a manual update), a Linux tar.gz
 # asks for Sourcerer-Linux.tar.gz, finds none and keeps Install greyed -- it is replaced by the AppImage by hand, once.
 if not config.FROZEN:
@@ -94,7 +95,7 @@ def _check_release():
             "url": asset["browser_download_url"] if asset else "",
             "sha256": (asset.get("digest") or "").removeprefix("sha256:") if asset else "",
             "notes": rel.get("body") or "", "page": rel.get("html_url") or "",
-            "manual": config.FROZEN and not installed()}
+            "manual": config.FROZEN and not updates_itself()}
 
 
 DETACHED, NEW_GROUP, NO_WINDOW = 0x00000008, 0x00000200, 0x08000000     # Windows creation flags
@@ -187,6 +188,34 @@ SETUP_CMD = "\r\n".join([
 ])
 
 
+def bundle():
+    """What a standalone copy outside Windows replaces as a whole when it updates itself: the AppImage file, or the .app folder. None elsewhere."""
+    if not config.FROZEN or sys.platform == "win32":
+        return None
+    if config.APPIMAGE:
+        return pathlib.Path(config.APPIMAGE).resolve()
+    if sys.platform == "darwin":
+        return next((p for p in pathlib.Path(sys.executable).resolve().parents if p.suffix == ".app"), None)
+    return None
+
+
+def bundle_problem(where=None):
+    """Why this copy cannot replace itself, in words -- None when it can."""
+    where = where or bundle()
+    if where is None:
+        return "this copy is updated by hand"
+    if "/AppTranslocation/" in str(where) or str(where).startswith("/Volumes/"):
+        return "macOS runs this copy from a place it cannot change (the disk image, or a copy macOS moved aside): drag Sourcerer into Applications first"
+    if not (os.access(where.parent, os.W_OK) and os.access(where, os.W_OK)):
+        return "the folder %s cannot be written to" % where.parent
+    return None
+
+
+def updates_itself():
+    """Whether Install puts the new version in place: an installed Windows copy, or an AppImage or app that can write where it lives."""
+    return installed() or (bundle() is not None and bundle_problem() is None)
+
+
 def run_setup_script(exe, setup, log_dir, wait=SETUP_WAIT):
     """Windows, installed: a hidden cmd runs `setup` (it waits for `exe` to be free, `wait` seconds).
 
@@ -255,9 +284,117 @@ def _install_setup(channel):
     return info
 
 
+def _install_bundle(channel):
+    """An AppImage or a macOS app: the newest file of this system, checked against GitHub's SHA-256, put in place of the old one, and Sourcerer
+    starts again from it. The AppImage is one file, replaced in place (a rename in its own folder: the running program keeps the file it was
+    mounted from); an app is a folder the running program reads from, so the swap is done by a shell script once this program has closed
+    (APP_SWAP), which starts the old app again when the swap fails."""
+    where = bundle()
+    problem = bundle_problem(where)
+    if problem:
+        raise RuntimeError("Sourcerer cannot update itself here (%s): download %s." % (problem, ASSET))
+    info = _check_release()
+    if not info["url"]:
+        raise RuntimeError("The latest release has no %s." % ASSET)
+    if not info["available"]:
+        raise RuntimeError("Sourcerer is up to date.")
+    shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)
+    part, sha, _ext, _name = net.download(info["url"], config.UPDATE_DIR)
+    got = config.UPDATE_DIR / ASSET
+    os.replace(part, got)
+    if info.get("sha256") and sha != info["sha256"]:
+        raise RuntimeError("The download does not match the release's checksum.")
+    if sys.platform == "darwin":
+        _stage_app(got, where)
+        _swap_after_exit(where)
+    else:
+        _swap_file(got, where)
+        _note("update of the app", "new version in place (v%s)" % info["version"])
+        restart()
+    log.info("update to v%s started: %s", info["version"], where)
+    return info
+
+
+def _note(*lines):
+    """A block in update.log for the next start's activity log (desktop._after_update)."""
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(config.LOG_DIR / "update.log", "a", encoding="utf-8") as f:
+        f.writelines("%s  %s\n" % (stamp, line) for line in lines)
+
+
+def _swap_file(new, where):
+    """The AppImage: copied beside the old one, made runnable and renamed over it -- one step, so a failure leaves the old file whole."""
+    with open(new, "rb") as f:
+        if f.read(4) != b"\x7fELF":
+            raise RuntimeError("The download is no AppImage.")
+    tmp = where.with_name("." + where.name + ".new")
+    try:
+        shutil.copyfile(new, tmp)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, where)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _new_app(where):
+    return where.with_name("." + where.stem + "-new.app")
+
+
+def _stage_app(dmg, where):
+    """The app out of the disk image, beside the old one (the same disk: the swap is two renames)."""
+    mount = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-dmg-"))
+    new = _new_app(where)
+    shutil.rmtree(new, ignore_errors=True)
+    subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", str(mount), str(dmg)],
+                   check=True, capture_output=True, timeout=120)
+    try:
+        app = next(mount.glob("*.app"), None)
+        if app is None:
+            raise RuntimeError("The disk image holds no app.")
+        subprocess.run(["ditto", str(app), str(new)], check=True, capture_output=True, timeout=600)    # (ditto keeps the bundle's links, modes and attributes)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+    finally:
+        subprocess.run(["hdiutil", "detach", str(mount), "-quiet"], capture_output=True, timeout=60)
+        try:
+            mount.rmdir()
+        except OSError:
+            pass
+
+
+# Runs with /bin/sh once Sourcerer has closed (it reads its own files from the app until then); paths only through the environment.
+# It waits at most a minute: a Sourcerer that does not close keeps running and nothing is changed. Every way out starts an app again.
+APP_SWAP = "\n".join([
+    'say() { echo "$(date \'+%Y-%m-%d %H:%M:%S\')  $1" >> "$SOURCERER_UPDATE_LOG"; }',
+    'say "update of the app"',
+    'i=0',
+    'while kill -0 "$SOURCERER_PID" 2>/dev/null; do',
+    '  i=$((i+1)); if [ $i -gt 200 ]; then say "Sourcerer did not close; the update was not put in place"; rm -rf "$SOURCERER_NEW"; exit 0; fi',
+    '  sleep 0.3',
+    'done',
+    'if mv "$SOURCERER_APP" "$SOURCERER_OLD"; then',
+    '  if mv "$SOURCERER_NEW" "$SOURCERER_APP"; then rm -rf "$SOURCERER_OLD"; say "new version in place"',
+    '  else mv "$SOURCERER_OLD" "$SOURCERER_APP"; say "the new app could not be put in place; the old one starts again"; fi',
+    'else say "the old app could not be moved aside; it starts again"; fi',
+    'rm -rf "$SOURCERER_NEW"',
+    'exec "$SOURCERER_APP/Contents/MacOS/$SOURCERER_BIN" --restart',
+    "",
+])
+
+
+def _swap_after_exit(where):
+    env = dict(os.environ, SOURCERER_PID=str(os.getpid()), SOURCERER_APP=str(where), SOURCERER_NEW=str(_new_app(where)),
+               SOURCERER_OLD=str(where.with_name("." + where.stem + "-old.app")), SOURCERER_BIN=pathlib.Path(sys.executable).name,
+               SOURCERER_UPDATE_LOG=str(config.LOG_DIR / "update.log"), **INDEPENDENT)
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    _detached(["/bin/sh", "-c", APP_SWAP], env=env)
+
+
 def install(channel):
     if config.FROZEN:
-        return _install_setup(channel)
+        return _install_setup(channel) if sys.platform == "win32" else _install_bundle(channel)
     info = check(channel)
     if not info["url"]:
         raise RuntimeError("This channel has no Sourcerer.zip to install.")

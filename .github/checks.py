@@ -4313,6 +4313,89 @@ def installed_checks():
         check(updater.installed() is False, "a copy run from source is never an installed copy")
 
 
+def bundle_update_checks():
+    """An AppImage and a macOS app update themselves: the release's file of this system, checked against GitHub's SHA-256, put in place of the old one
+    (the AppImage renamed over itself, the app swapped by a shell script once Sourcerer has closed, which starts the old app again when the swap fails),
+    and a copy that cannot write where it lives is updated by hand."""
+    import os
+    import subprocess
+    from unittest import mock
+    from sourcerer import config, updater
+    home = WORK / "appimage"
+    home.mkdir(parents=True, exist_ok=True)
+    image = home / "Sourcerer-Linux.AppImage"
+    image.write_bytes(b"\x7fELF old")
+    image.chmod(0o755)
+    body = b"\x7fELF new version"
+    started, logs = [], WORK / "appimage-logs"
+
+    def download(url, folder, *a, **k):
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / "dl.part"
+        part.write_bytes(fake["body"])
+        return part, hashlib.sha256(fake["body"]).hexdigest(), ".AppImage", "x"
+    fake = {"body": body}
+    info = {"url": "https://github.example/Sourcerer-Linux.AppImage", "available": True, "version": "9.9", "sha256": hashlib.sha256(body).hexdigest()}
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(config, "APPIMAGE", str(image)), mock.patch.object(sys, "platform", "linux"), \
+            mock.patch.object(config, "LOG_DIR", logs), mock.patch.object(config, "UPDATE_DIR", WORK / "appimage-update"), \
+            mock.patch.object(updater, "ASSET", "Sourcerer-Linux.AppImage"), mock.patch.object(updater, "_check_release", lambda: dict(info)), \
+            mock.patch.object(updater.net, "download", download), mock.patch.object(updater, "restart", lambda: started.append(1)):
+        check(updater.bundle() == image and updater.bundle_problem() is None and updater.updates_itself(), "an AppImage that can write where it lives updates itself")
+        info["sha256"] = "0" * 64
+        try:
+            updater.install("stable")
+            check(False, "a download that does not match the checksum is refused")
+        except RuntimeError:
+            check(image.read_bytes() == b"\x7fELF old" and not started, "a download that does not match the checksum is refused, the old AppImage stays")
+        info["sha256"], fake["body"] = "", b"<html>error page</html>"
+        try:
+            updater.install("stable")
+            check(False, "an answer that is no program is refused")
+        except RuntimeError:
+            check(image.read_bytes() == b"\x7fELF old", "an answer that is no program never replaces the AppImage")
+        info["sha256"], fake["body"] = hashlib.sha256(body).hexdigest(), body
+        updater.install("stable")
+        log_text = (logs / "update.log").read_text(encoding="utf-8")
+        check(image.read_bytes() == body and os.access(image, os.X_OK) and started == [1] and not list(home.glob(".*.new")),
+              "the new AppImage is put in place of the old one, runnable, and Sourcerer starts again from it", sorted(p.name for p in home.iterdir()))
+        check("  update of the app" in log_text and "new version in place" in log_text, "... and update.log says so for the next start", log_text)
+        home.chmod(0o555)
+        try:
+            check(os.geteuid() == 0 or ("cannot be written" in (updater.bundle_problem() or "") and not updater.updates_itself()),
+                  "an AppImage in a folder it cannot write to is updated by hand", updater.bundle_problem())
+        finally:
+            home.chmod(0o755)
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(config, "APPIMAGE", None), mock.patch.object(sys, "platform", "darwin"):
+        check("Applications" in (updater.bundle_problem(pathlib.Path("/private/var/folders/x/AppTranslocation/1/d/Sourcerer.app")) or ""),
+              "a macOS app run from where macOS moved it is told to go into Applications first")
+    # The app's swap: a shell script that waits for Sourcerer to close, renames, and starts an app either way.
+    for ok in (True, False):
+        apps = WORK / ("apps-%s" % ok)
+        app, new = apps / "Sourcerer.app", apps / ".Sourcerer-new.app"
+        for folder, what in ((app, "old"), (new, "new")):
+            exe = folder / "Contents" / "MacOS" / "Sourcerer"
+            exe.parent.mkdir(parents=True, exist_ok=True)
+            exe.write_text('#!/bin/sh\necho "%s $1" > "%s"\n' % (what, apps / "started"))
+            exe.chmod(0o755)
+        if not ok:
+            subprocess.run(["rm", "-rf", str(new)])
+        alive = subprocess.Popen(["sleep", "1"])
+        threading.Thread(target=alive.wait, daemon=True).start()      # (reaped at once: a zombie still answers kill -0, as Sourcerer's own parent reaps it)
+        env = dict(os.environ, SOURCERER_PID=str(alive.pid), SOURCERER_APP=str(app), SOURCERER_NEW=str(new), SOURCERER_OLD=str(apps / ".Sourcerer-old.app"),
+                   SOURCERER_BIN="Sourcerer", SOURCERER_UPDATE_LOG=str(apps / "update.log"))
+        began = time.time()
+        done = subprocess.run(["/bin/sh", "-c", updater.APP_SWAP], env=env, timeout=30)
+        alive.wait()
+        said = (apps / "update.log").read_text(encoding="utf-8")
+        if ok:
+            check(done.returncode == 0 and time.time() - began >= 0.8 and (apps / "started").read_text().strip() == "new --restart"
+                  and not (apps / ".Sourcerer-old.app").exists() and not new.exists() and "new version in place" in said,
+                  "the app is swapped once Sourcerer has closed, and the new one starts", said)
+        else:
+            check((apps / "started").read_text().strip() == "old --restart" and "could not be put in place" in said and (app / "Contents").is_dir(),
+                  "a swap that fails puts the old app back and starts it", said)
+
+
 def login_ua_checks():
     """A Cloudflare pass (cf_clearance) is bound to the User-Agent it was given to, so a forum's and Patreon's go back with the login window's; Patreon's refusal log
     names the cookies that went out (names, never values) and whose User-Agent it was -- the way to see what Cloudflare was sent."""
@@ -5267,7 +5350,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

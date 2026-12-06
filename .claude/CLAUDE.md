@@ -94,9 +94,15 @@ program started with `--gallery-dl` (dispatched first thing in `app.py`) and is 
 (`_gdl.upgrade` refuses, the weekly upgrade is skipped); no Python for the swap helper, so **an installed
 Windows copy updates through its own installer** (`updater.installed()`: the installer's own uninstall entry in the registry names this folder -- `INNO_KEY`, "Inno Setup: App Path" --, or, for an install of v0.89 or older, `unins000.exe` beside the program;
 `_install_setup` downloads the latest `Sourcerer-Windows.exe`, checks GitHub's SHA-256 of the asset and runs
-it silently with `/START=1`; the new `Sourcerer.exe` replaces the old one and Userdata stays beside it) while every other standalone copy is **updated by hand** (`check` returns
-`manual`, the page shows *Download* for `updater.ASSET`, install / reinstall refuse; macOS: drag the app over
-the old one, AppImage: replace the file). **An old portable copy runs its own, older updater**: a Windows zip already asks for `Sourcerer-Windows.exe` (a manual update: *Download*), but a Linux tar.gz asks for
+it silently with `/START=1`; the new `Sourcerer.exe` replaces the old one and Userdata stays beside it). **An AppImage and a macOS app update themselves too since v0.106**
+(`updater.bundle`, `bundle_problem`, `updates_itself`, `_install_bundle`; README's plan): the release's file of this system is downloaded and checked against GitHub's SHA-256; the AppImage is
+copied beside itself, made runnable and renamed over `$APPIMAGE` (one step: the running program keeps the file its runtime mounted; a file that does not start with ELF never goes in) and Sourcerer
+restarts from it; an app is copied out of the disk image (`hdiutil attach`, `ditto`) to `.Sourcerer-new.app` beside the old one, and **the swap waits until Sourcerer has closed** (`APP_SWAP`, a
+`/bin/sh` script started detached, paths through the environment: the running program still reads its own files from the bundle) -- two renames, the old app put back and started when the second fails,
+nothing changed when Sourcerer does not close within a minute. Both write an `update of the app` block in `update.log` (`desktop._after_update`). **A copy that cannot write where it lives is updated by
+hand** (`check` returns `manual`, the page shows *Download* for `updater.ASSET` and says why, `/api/info`'s `update_problem`): an app macOS runs from the disk image or from where it moved it
+(`/AppTranslocation/` -- an app opened from Downloads), a folder the user cannot write to. `checks.py` (`bundle_update_checks`: the AppImage swap, the checksum, the script against made-up apps);
+`smoke.py` expects every built copy to update itself; **neither swap was run on a real desktop**, and macOS's own reaction to a replaced, unsigned app (Gatekeeper, the Background Items list) is unseen. **An old portable copy runs its own, older updater**: a Windows zip already asks for `Sourcerer-Windows.exe` (a manual update: *Download*), but a Linux tar.gz asks for
 `Sourcerer-Linux.tar.gz`, finds none in a release made since and shows Install greyed for ever (the v0.56 trap again) -- it is replaced by the AppImage by hand, once; `updater.ASSET` can only name files for builds that contain it. The
 *venv* and *reinstall* repairs and gallery-dl's row are hidden, and *Restart* starts the program with `--restart`, which waits until the old one stopped answering (an AppImage restarts through
 `$APPIMAGE`, its inner binary dies with the mount).

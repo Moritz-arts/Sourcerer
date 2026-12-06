@@ -376,12 +376,11 @@ def main():
                   "version %s, Userdata where it belongs" % info["version"], info["userdata"])
             try:
                 upd = json.loads(get("/api/update/check?channel=stable")[1])
-                # An installed Windows copy updates itself; every other standalone copy is updated by hand.
-                installed = asset.name.endswith(".exe")
-                check(upd.get("manual") is (not installed) and info["updatable"] is installed,
-                      "update check reaches GitHub (TLS); %s" % ("updates itself" if installed else "updated by hand"),
-                      str(upd.get("version")))
-                if installed and info["updatable"] is not installed and sys.platform == "win32":      # (what the program saw: the installer's entry and the folder it runs from)
+                # Every copy here updates itself: the installed Windows copy through its installer, the AppImage and the app (copied out of the
+                # disk image into a folder of the runner's) by putting the release's file in place of their own.
+                check(upd.get("manual") is False and info["updatable"] is True,
+                      "update check reaches GitHub (TLS); updates itself", "%s %s" % (upd.get("version"), info.get("update_problem") or ""))
+                if not info["updatable"] and sys.platform == "win32":      # (what the program saw: the installer's entry and the folder it runs from)
                     shown = subprocess.run(["reg", "query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C1F6B7A-5D0E-4B27-9C54-0D9A4A6E51B3}_is1"],
                                            capture_output=True, text=True).stdout
                     print("uninstall entry:", shown.replace("\r", "")[:1500], "program folder:", exe.parent)
