@@ -4970,6 +4970,81 @@ def login_choices_checks():
             con.execute("DELETE FROM artists WHERE id = ?", (aid,))
 
 
+def forum_pass_checks():
+    """A forum behind Cloudflare that shows its pages to visitors: *Pass the check only* keeps the window's pass alone (no login), requests to the forum carry it with
+    the window's User-Agent, the forum's check met again marks it run out, a forum with no check needs no pass, and a login made in that window is a login."""
+    import types
+    from sourcerer import accounts
+    key, host = "xenforo:pass-forum.example", "pass-forum.example"
+    hooks, sleep = accounts.CHANGED[:], accounts.time.sleep
+    accounts.CHANGED[:] = []                      # (no look at follows, no rest lifted in the real store)
+    accounts.time.sleep = lambda _s: None
+
+    class Window:
+        def __init__(self, cookies, forum=True, ua="Mozilla/5.0 (window)"):
+            self.cookies, self.forum, self.ua = cookies, forum, ua
+        def get_current_url(self):
+            return "https://%s/" % host
+        def evaluate_js(self, js):
+            if "navigator.userAgent" in js:
+                return self.ua
+            if "documentElement.id" in js:
+                return self.forum
+            return False
+        def get_cookies(self):
+            from http.cookies import SimpleCookie
+            jar = SimpleCookie()
+            for n, (v, exp) in self.cookies.items():
+                jar[n] = v
+                jar[n]["domain"] = "." + host
+                jar[n]["expires"] = exp
+            return [jar]
+        def destroy(self):
+            pass
+
+    def run(window, visitor=True):
+        closed = types.SimpleNamespace(is_set=lambda: False)
+        accounts._pending[key] = "waiting"
+        _title, _url, _domains, ok = accounts.describe(key, "https://" + host)
+        extra = {"base": "https://" + host}
+        if visitor:
+            extra["visitor"] = True
+        accounts._watch(key, window, ok, closed, extra, None)
+        return accounts.load(key) or {}
+
+    later = time.time() + 86400
+    try:
+        data = run(Window({"cf_clearance": ("pass-1", later), "xf_session": ("guest", later)}))
+        check(data.get("visitor") is True and data.get("how") == "visitor pass" and data.get("ua") == "Mozilla/5.0 (window)" and not accounts.logged_in(key),
+              "the window's pass is kept as a visitor pass, not a login", data)
+        h = accounts.headers_for("https://%s/media/users/artist.1/" % host)
+        check("cf_clearance=pass-1" in h.get("Cookie", "") and h.get("User-Agent") == "Mozilla/5.0 (window)",
+              "requests to the forum carry the pass and the window's User-Agent it is bound to", h)
+        row = next(a for a in accounts.accounts() if a["key"] == key)
+        check(row["visitor"] and row["state"] == "ok" and not row["logged_in"], "Manage Accounts lists the pass as a pass", row)
+        check(any(a["key"] == key for a in server.app.test_client().get("/api/accounts").get_json()["accounts"]), "... and the page gets its row")
+        accounts.pass_ran_out("https://%s/index.php?media/" % host)
+        row = next(a for a in accounts.accounts() if a["key"] == key)
+        check(row["state"] == "expired" and "check again" in row["why"], "the forum's check met again marks the pass run out", row)
+        data = run(Window({"cf_clearance": ("pass-old", time.time() - 60)}))
+        row = next(a for a in accounts.accounts() if a["key"] == key)
+        check(row["state"] == "expired", "a pass whose cookie's date is past reads as run out without asking anything", row)
+        accounts.logout(key)
+        run(Window({"xf_session": ("guest", later)}))
+        check(not accounts._path(key).exists() and "without a Cloudflare check" in accounts._pending.get(key, ""),
+              "a forum that shows its pages with no check: no pass is kept, the row says none is needed", accounts._pending.get(key))
+        data = run(Window({"cf_clearance": ("pass-2", later), "xf_user": ("7,abc", later)}))
+        check(accounts.logged_in(key) and "visitor" not in data and data.get("how") == "login window", "logged in in that window anyway: it is a login", data)
+        accounts.pass_ran_out("https://%s/" % host)
+        check((accounts.load(key) or {}).get("state") == "ok", "... and a check met by a real login is no pass that ran out", accounts.load(key))
+        js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+        check('data-acc="pass-add"' in js and "Renew pass" in js and "visitor: true" in js, "the page offers Pass the check only and Renew pass")
+    finally:
+        accounts.CHANGED[:], accounts.time.sleep = hooks, sleep
+        accounts.logout(key) if accounts._path(key).exists() else None
+        accounts._pending.pop(key, None)
+
+
 def login_ways_checks():
     """The review before leaving beta: every login can be made without Sourcerer's window (Mastodon's code pasted, Misskey asked until it answers), a cookies.txt of
     Fantia or a forum is judged by the page the site shows with it, a logout ends a login that waits, X and PoiPiku can tell an expired login, a booru rests under its
@@ -5192,7 +5267,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

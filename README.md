@@ -89,7 +89,7 @@ Full list: *Settings › Keyboard & mouse*.
 | **PoiPiku** | for the original pictures (without it 640 px copies) |
 | **X**, **Instagram** | yes |
 | **DeviantArt** | no (mature works are not listed) |
-| **XenForo** forums (media gallery, attachment browser, albums, threads) | usually yes |
+| **XenForo** forums (media gallery, attachment browser, albums, threads) | usually yes; behind Cloudflare, *Pass the check only* is enough where the forum shows its pages to visitors |
 | **Boorus** – Danbooru, e621, Gelbooru, Rule 34, yande.re, Konachan … (an artist's tag search) | API key for some |
 
 Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies or read-only tokens in
@@ -126,7 +126,6 @@ site's terms allow. X, Instagram, DeviantArt, forums, Fantia and PoiPiku are rea
 ## Planned
 
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
-- Forums behind a Cloudflare challenge without a login
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
 
 ## For developers
