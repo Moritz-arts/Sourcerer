@@ -303,17 +303,17 @@ def _ref(blob):
     return (blob.get("ref") or {}).get("$link") or blob.get("cid"), blob.get("mimeType", "")
 
 
-def pages(url):
-    from . import Media
+def pages(url, after=None):
+    from . import Media, Page
     actor = _URL.match(url.strip()).group(1)
     did = actor if actor.startswith("did:") else \
         _remembered("did", actor.lower(), lambda: _get("app.bsky.actor.getProfile", {"actor": actor})["did"])
     pds = _pds(did)
-    cursor = None
+    cursor = after
     while True:
         feed = _get("app.bsky.feed.getAuthorFeed", {
             "actor": did, "filter": "posts_with_media", "limit": PAGE, "cursor": cursor})
-        page = []
+        page = Page(after=feed.get("cursor") if feed.get("feed") else None)
         for item in feed.get("feed") or []:
             post = item.get("post") or {}
             # Reposts carry a reason; somebody else's work is not this artist's.

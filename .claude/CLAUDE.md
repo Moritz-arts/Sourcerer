@@ -1533,6 +1533,16 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   `_auto_due` (Settings > Auto-download not off and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
   not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read within the hours (`_cooling`): "every 6 hours" is the sweep,
   not a promise to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
+- **A long walk goes on where it stopped, by the site's own cursor** (v0.106, `sources.Page`, `sync._Frontier`, `_resume_at`, column `sources.resume`; the README's plan): a source that is
+  not complete has no early stop, so a first sync of thousands of posts that stopped half way (the window closed, Cancel, the connection, `MAX_PAGES`, a site's cap) read every page
+  from the top again at the next sync -- and one past `MAX_PAGES` never got further. A site that pages by a cursor yields `Page`s (`after`: what `pages(url, after=...)` takes;
+  Mastodon `max_id`, Misskey `untilId`, Bluesky `cursor`, a booru's lowest id); `_Frontier` keeps `<kind>:<cursor>` behind the last page **whose new files all settled** (saved, a duplicate,
+  adopted, given up on) with every page before it -- written as the downloads settle, so a process that dies leaves it; a file that failed, was held (`_hold_rest`, a cap) or never came
+  stops it at its page, so **nothing listed but not saved is ever jumped over**. The next download reads from the top to the first page with a known post (what came since), then from the
+  cursor; the pages above the jump write no cursor (it would go back). Cleared when the source becomes complete, and wherever a full walk is wanted (`complete = 0` for a new login,
+  a PoiPiku password, a dearer pixivFanbox plan: `resume = NULL` with it). A cursor of another kind is not used (a server learned to be a Misskey). Not for a refresh (`_glance`) or *Put
+  files in upload order* (it needs every page), and gallery-dl's listings (X, forums, Patreon, PoiPiku, Fantia, Instagram, pixivFanbox's fallback) and pixiv have none. With numbered names
+  the files go oldest first, so the cursor only moves once the top has settled: little is kept of a run cut short there. `checks.py` (`walk_resume_checks`).
 - **A site that objects rests, all of it** (`net.pause`, saved in the
   setting `paused`): a 429 on a login, a bot check, three refused logins,
   X's ratelimit or lock (gallery-dl `ratelimit: abort`, `_run`). A site is

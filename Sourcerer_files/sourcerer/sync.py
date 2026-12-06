@@ -987,10 +987,13 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             if settled:
                 remaining[src["id"]] -= 1
                 unsettled[src["id"]].discard(media.remote_key)
+        if settled:
+            frontier.settled(src["id"], media.remote_key)
 
     # What a streamed download does with each page instead of with the whole list at the end (the classic path below): the downloads of a source that was complete are not "complete" until they are
     # all there, the folder's leftovers of a cut-off download are cleaned, the numbers the window shows and the per-source counts of what is left.
     jobs, futures, begun, cleaned = [], [], set(), set()
+    frontier = _Frontier()
     if stream:
         net.apply_settings()
         pool = ThreadPoolExecutor(max_workers=net.profile()["parallel"])
@@ -1044,7 +1047,8 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                     # A sweep (the refresh at start, the automatic refresh) takes what is new: a source that is not complete stops at its first known post too
                     # (walked None: no word about completeness), or one stuck at "not complete" -- a few files that never came -- was read page by page to its very first post at every start.
                     fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download and not pending,
-                                                                       emit=(lambda items: hand_over(src, site, items)) if stream else None)
+                                                                       emit=(lambda items: hand_over(src, site, items)) if stream else None,
+                                                                       frontier=frontier if download else None)
                     if stream:
                         fresh = []                                    # (all of it is on its way: nothing is left for the classic path)
                 else:
@@ -1162,7 +1166,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         # then the next one walks the whole history again and finds what is missing.
         for sid, ok in walked.items():
             if ok and not cancelled and sid not in failed_sources:
-                con.execute("UPDATE sources SET complete = 1, walked = ? WHERE id = ?", (_now(), sid))
+                con.execute("UPDATE sources SET complete = 1, walked = ?, resume = NULL WHERE id = ?", (_now(), sid))
         con.execute("UPDATE artists SET last_sync = ?, last_new = ?, last_failed = ?, "
                     "last_activity = CASE WHEN ? THEN ? ELSE last_activity END WHERE id = ?",
                     (_now(), cur["new"], cur["failed"], cur["new"] > 0, _now(), artist_id))
@@ -1359,7 +1363,50 @@ def _walk_again(src, site):
     return (datetime.datetime.now(datetime.timezone.utc) - last).days >= days
 
 
-def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, emit=None):
+class _Frontier:
+    """How far a long walk got with everything settled: the cursor behind the last page whose new files are all there (saved, a duplicate, adopted, given up
+    on), every page before it too. It is written to `sources.resume` as the downloads settle, so a sync that is cut off -- the window closed, Cancel, the
+    connection, MAX_PAGES, a site's cap -- leaves it, and the next walk jumps there (_scan) instead of reading every page before it again (thousands of
+    requests on a big first sync). A file that failed, was held or never came stops it at its page: what was listed but not saved is never jumped over."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.queue, self.where = collections.defaultdict(collections.deque), {}
+
+    def page(self, sid, mark, keys):
+        """A page read: mark is "<kind>:<cursor>" behind it, or None (no cursor, or one that must not be kept: a resumed walk's pages above the jump)."""
+        with self.lock:
+            entry = [mark, set(keys)]
+            self.queue[sid].append(entry)
+            for k in keys:
+                self.where[(sid, k)] = entry
+            self._advance(sid)
+
+    def settled(self, sid, key):
+        with self.lock:
+            entry = self.where.pop((sid, key), None)
+            if entry:
+                entry[1].discard(key)
+                self._advance(sid)
+
+    def _advance(self, sid):
+        q, mark = self.queue[sid], None
+        while q and not q[0][1]:
+            mark = q.popleft()[0] or mark
+        if mark:                     # (under the lock: two threads must not write an older mark over a newer one)
+            with db.connect() as con:
+                con.execute("UPDATE sources SET resume = ? WHERE id = ? AND complete = 0", (mark, sid))
+
+
+def _resume_at(src, site):
+    """The cursor a walk of this source can jump to, if one was kept for this site (a source whose kind changed -- a server learned to be a Misskey -- starts over)."""
+    try:
+        kind, _, cursor = (src["resume"] or "").partition(":")
+    except (KeyError, IndexError):
+        return None
+    return cursor if cursor and kind == site.KIND and not src["complete"] else None
+
+
+def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, emit=None, frontier=None):
     """What this source has that is new: (media newest first, walked-to-the-end
     flag, stopped-at-a-cap flag, the listing as it was walked, known posts too: _timeline places the new ones among them). skip: what a site that can skip what is known
     without asking for it (pixiv's chunks) may leave out; retry: some file is
@@ -1367,16 +1414,24 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
     shallow: a sweep -- a source that is not complete stops at its first known page as a complete one does, and the flag says None (it was not walked to the end,
     and nothing is claimed of it). A source with nothing saved has no known post to stop at: it is walked to its end as ever.
     emit: a function that is given the new files of each page as soon as the page is read (a streamed download: the first files are on their way while the rest of the history is still
-    being read); what the site's cap leaves of a page is all it gets."""
+    being read); what the site's cap leaves of a page is all it gets.
+    frontier: a download's _Frontier -- the pages are told to it, and a source with a cursor kept from an earlier walk (_resume_at) is read from its top only to
+    the first page with a known post (what came since), then from that cursor on."""
     fresh, seen, order = [], set(), []
     skips = getattr(site, "SKIPS_KNOWN", False)
-    listing = site.pages(src["url"], skip) if skips else site.pages(src["url"])
-    for number, page in enumerate(listing, 1):
+    resume = _resume_at(src, site) if frontier else None
+    listing = iter(site.pages(src["url"], skip) if skips else site.pages(src["url"]))
+    number = 0
+    for page in iter(lambda: next(listing, None), None):
+        number += 1
         order += page
         if number == 1 and not skips:        # (a site that skips what is saved lists only part of its first page)
             snapshots.save(src["id"], page)
         new = [m for m in page if m.remote_key not in known and m.remote_key not in seen]
         seen.update(m.remote_key for m in new)
+        if frontier:                         # (before emit: a file may be saved before this line is reached otherwise)
+            after = getattr(page, "after", None)
+            frontier.page(src["id"], "%s:%s" % (site.KIND, after) if after and not resume else None, [m.remote_key for m in new])
         fresh += new
         with _lock:
             cur["found"] += len(new)
@@ -1396,6 +1451,11 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
             return fresh, True, False, order
         if shallow and not src["complete"] and len(new) < len(page) and not (skips and retry):
             return fresh, None, False, order
+        if resume and len(new) < len(page):
+            # Everything from here down to the cursor was listed by an earlier walk and settled (_Frontier): go on behind it.
+            getattr(listing, "close", lambda: None)()
+            listing, resume = iter(site.pages(src["url"], after=resume)), None
+            event("info", "%s: going on where the last sync stopped" % site.LABEL)
         if number >= MAX_PAGES:
             event("info", "%s: stopped after %d pages; the next sync carries on." % (
                 site.LABEL, number))

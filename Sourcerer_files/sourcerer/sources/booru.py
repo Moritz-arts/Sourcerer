@@ -313,10 +313,10 @@ def profile(url):
             "from_link": True}
 
 
-def pages(url):
-    from . import LoginRequired
+def pages(url, after=None):
+    from . import LoginRequired, Page
     host, engine, tags = _search(url)
-    before = None
+    before = int(after) if after and after.isdigit() else None
     _needs_key(url, host)
     while True:
         try:
@@ -325,8 +325,8 @@ def pages(url):
             raise LoginRequired(str(e)) from e
         if not posts:
             return
-        yield [m for m in (_media(host, engine, p) for p in posts) if m]
         before = min(int(p["id"]) for p in posts)
+        yield Page((m for m in (_media(host, engine, p) for p in posts) if m), after=before)
 
 
 def _posts(host, engine, tags, before, limit):

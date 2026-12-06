@@ -173,7 +173,7 @@ def _keep_passwords(body, urls):
     if changed:
         with db.connect() as con:
             for url in changed:
-                con.execute("UPDATE sources SET complete = 0 WHERE url = ?", (url,))
+                con.execute("UPDATE sources SET complete = 0, resume = NULL WHERE url = ?", (url,))
                 con.execute("DELETE FROM snapshots WHERE source_id IN (SELECT id FROM sources WHERE url = ?)", (url,))
 
 
@@ -1757,7 +1757,7 @@ def _login_changed(key, how="new"):
     with db.connect() as con:
         for row in con.execute("SELECT id, url FROM sources").fetchall():
             if sources.account_key(row["url"]) == key:
-                con.execute("UPDATE sources SET complete = 0 WHERE id = ?", (row["id"],))
+                con.execute("UPDATE sources SET complete = 0, resume = NULL WHERE id = ?", (row["id"],))    # (the pages a walk jumped to were read without the login)
 
 
 accounts.CHANGED.append(_login_changed)

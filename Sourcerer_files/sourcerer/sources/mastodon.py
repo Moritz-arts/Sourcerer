@@ -251,7 +251,8 @@ def _remembered(server, user, new=None, forget=False):
     return _ids.get(key)
 
 
-def pages(url):
+def pages(url, after=None):
+    from . import Page
     server, user = _parse(url)
     known = _remembered(server, user)
     account_id = known
@@ -259,17 +260,17 @@ def pages(url):
         try:
             server, account = _account(url)
         except NotMastodon:
-            yield from misskey.pages(url)
+            yield from misskey.pages(url)         # (a cursor of a Mastodon walk means nothing there)
             return
         account_id = account["id"]
         _remembered(server, user, new=account_id)
-    max_id = None
+    max_id, first = after, True
     while True:
         try:
             statuses = _api(server, "accounts/%s/statuses" % account_id, {
                 "only_media": "true", "exclude_reblogs": "true", "limit": PAGE, "max_id": max_id})
         except requests.HTTPError as e:
-            if known and max_id is None and e.response is not None and e.response.status_code == 404:
+            if known and first and e.response is not None and e.response.status_code == 404:
                 # The account moved or the id is stale: forgotten, asked for once more by name.
                 _remembered(server, user, forget=True)
                 server, account = _account(url)
@@ -278,9 +279,10 @@ def pages(url):
                 known = None
                 continue
             raise
+        first = False
         if not statuses:
             return
-        page = []
+        page = Page(after=statuses[-1]["id"])
         for status in statuses:
             for media in status.get("media_attachments") or []:
                 if media.get("type") not in ("image", "gifv", "video", "audio"):
