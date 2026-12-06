@@ -213,10 +213,16 @@ def _mentions(account):
 
 
 def profile(url):
+    from . import LoginRequired
     try:
         server, account = _account(url)
     except NotMastodon:
         return misskey.profile(url)
+    except LoginRequired:
+        mine = _through(url)
+        if not mine:
+            raise
+        server, account = _parse(url)[0], _read(mine, "accounts/%s" % _their_id(mine, url))
     # Display names carry custom emoji as :shortcode:, which no folder should.
     name = re.sub(r":[\w+-]+:", "", account.get("display_name") or "").strip()
     avatar = account.get("avatar_static") or account.get("avatar") or ""
@@ -252,6 +258,79 @@ def _remembered(server, user, new=None, forget=False):
 
 
 def pages(url, after=None):
+    """The account's posts with media, newest first. A server that shows them to its own users only (401) is read through the server of a Mastodon login of the
+    user's (_through): what that server knows of the account -- it holds what reached it, not always the whole history."""
+    from . import LoginRequired
+    walk = _pages(url, None if after and after.startswith("via:") else after)
+    try:
+        first = next(walk)
+    except StopIteration:
+        return
+    except LoginRequired:
+        mine = _through(url)
+        if not mine:
+            raise
+        yield from _pages_via(url, mine, after[4:] if after and after.startswith("via:") else None)
+        return
+    yield first
+    yield from walk
+
+
+def _through(url):
+    """The server of a Mastodon login of the user's that can read this account for them: not the account's own server (its login is used there already), none without one."""
+    host = _parse(url)[0].lower()
+    if accounts.logged_in(account_key(url)):
+        return None
+    mine = _mine()
+    return mine if mine and mine != host else None
+
+
+def _read(server, path, params=None):
+    """A read as the login of that server (token lane): a token it refused is a login that ran out."""
+    from . import LoginRequired
+    auth = _auth(server, force=True)
+    if not auth:
+        raise LoginRequired("log in to %s under Manage Accounts" % server)
+    try:
+        return net.get_json("https://%s/api/v1/%s" % (server, path), params, headers=auth)
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 401:
+            raise LoginRequired("log in to %s again under Manage Accounts" % server) from e
+        raise
+
+
+_told = set()        # accounts said to be read through a login's server, once a run
+_PARTITION = re.compile(r"/media_attachments/files/((?:\d+/)+)original/")
+
+
+def _pages_via(url, mine, max_id=None):
+    from . import Page
+    server, user = _parse(url)
+    key = "%s@%s" % (user, server)
+    if key.lower() not in _told:
+        _told.add(key.lower())
+        log.info("Mastodon: %s shows @%s to its own users only; read through %s (the posts that server knows)", server, user, mine)
+    account_id = _remembered(mine, key) or _their_id(mine, url)
+    _remembered(mine, key, new=account_id)
+    while True:
+        statuses = _read(mine, "accounts/%s/statuses" % account_id, {
+            "only_media": "true", "exclude_reblogs": "true", "limit": PAGE, "max_id": max_id})
+        if not statuses:
+            return
+        page = Page(after="via:" + statuses[-1]["id"])
+        for status in statuses:
+            for media in status.get("media_attachments") or []:
+                src = media.get("remote_url") or media.get("url")            # (the artist's own original first, the login server's copy otherwise)
+                if media.get("type") in ("image", "gifv", "video", "audio") and src:
+                    # The key the artist's own server would give it: its id is in the address (Mastodon writes it in groups of three digits), or the walk would be
+                    # downloaded again the day that server answers. A file whose address says no id is keyed by the login's server's id.
+                    own = _PARTITION.search(media.get("remote_url") or "")
+                    page.append(_media(server, status, dict(media, id=str(int(own.group(1).replace("/", ""))) if own else "via:" + str(media["id"])), src))
+        yield page
+        max_id = statuses[-1]["id"]
+
+
+def _pages(url, after=None):
     from . import Page
     server, user = _parse(url)
     known = _remembered(server, user)

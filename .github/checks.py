@@ -2661,6 +2661,56 @@ def fanbox_feed_checks():
         pixivfanbox._feed.update(at=0.0, stamp=None, posts=None)
 
 
+def mastodon_via_checks():
+    """v0.106: a Mastodon server that shows its accounts to its own users only (401) is read through the server of the user's Mastodon login: the artist on a
+    server one has no account on. The files keep the keys the artist's own server gives them (its id is in the address)."""
+    from sourcerer import accounts
+    from sourcerer.sources import LoginRequired, mastodon
+    import requests
+    asked = []
+
+    def get_json(url, params=None, headers=None):
+        asked.append((url, dict(params or {}), dict(headers or {})))
+        if url.startswith("https://art.social/"):
+            r = requests.Response(); r.status_code = 401
+            raise requests.HTTPError(response=r)
+        if url.endswith("/accounts/lookup"):
+            return {"id": "77"}
+        if url.endswith("/accounts/77"):
+            return {"id": "77", "username": "artist", "display_name": "Artist :blob:", "avatar_static": "https://my.social/a.png"}
+        if url.endswith("/accounts/77/statuses"):
+            if (params or {}).get("max_id"):
+                return []
+            return [{"id": "s2", "url": "https://art.social/@artist/2", "created_at": "2026-12-01T10:00:00Z", "media_attachments": [
+                        {"id": "m1", "type": "image", "url": "https://my.social/cache/a.png", "remote_url": "https://files.art.social/media_attachments/files/111/222/333/444/555/666/original/a.png"},
+                        {"id": "m2", "type": "image", "url": "https://my.social/cache/b.png", "remote_url": "https://art.social/media/xyz/b.png"}]}]
+        raise AssertionError(url)
+    real = (net.get_json, accounts.secrets, accounts.logged_in, accounts.accounts)
+    net.get_json = get_json
+    logins = {"mastodon:my.social": {"token": "t1"}}
+    accounts.secrets = lambda key: logins.get(key)
+    accounts.logged_in = lambda key: key in logins
+    accounts.accounts = lambda: [{"key": k, "logged_in": True} for k in logins]
+    mastodon._told.clear()
+    try:
+        got = list(mastodon.pages("https://art.social/@artist"))
+        keys = [m.remote_key for page in got for m in page]
+        check(keys == ["mastodon:art.social:111222333444555666", "mastodon:art.social:via:m2"], "an account its server shows to members only is read through the login's server, keyed as its own server keys it", keys)
+        check(got[0][0].url.startswith("https://files.art.social/") and got[0].after == "via:s2", "...the artist's own original is fetched, and the walk's cursor says it went through the login's server", (got[0][0].url, got[0].after))
+        check(all(h.get("Authorization") == "Bearer t1" for u, p, h in asked if "my.social" in u) and any(p.get("acct") == "artist@art.social" for u, p, h in asked),
+              "...asking the login's server as the login, for the artist by their full address", asked[-3:])
+        prof = mastodon.profile("https://art.social/@artist")
+        check(prof["name"] == "Artist" and prof["handle"] == "@artist@art.social", "the profile comes the same way", prof)
+        logins.pop("mastodon:my.social")
+        try:
+            list(mastodon.pages("https://art.social/@artist"))
+            check(False, "without a login anywhere it asks for one")
+        except LoginRequired:
+            check(True, "without a login anywhere it asks for one")
+    finally:
+        net.get_json, accounts.secrets, accounts.logged_in, accounts.accounts = real
+
+
 def walk_resume_checks():
     """v0.106: a long first sync that stopped (MAX_PAGES, Cancel, the window closed, a file that failed) went on by reading every page from the top again: a source that
     is not complete has no early stop. Now a site that pages by a cursor (sources.Page) leaves one behind the last page whose files all settled (sync._Frontier), and the
@@ -5112,7 +5162,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
