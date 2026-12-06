@@ -3,6 +3,12 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.103 — 2026-12-06
+
+- Same artist on two sites joins only on sure evidence; alike names need the same profile picture or a bio that names the other
+- Same artist: @name and @name_77 join again when the display names agree, and one picture on three sites still confirms a join
+- A host's public-address check is kept ten minutes, not for the run; bad request bodies answer 400
+
 ## v0.102 — 2026-12-04
 
 - Speed & safety: a refused slider changes nothing, sliders save in order, a gap's end stays above its start, and the page loads the slider tables once
