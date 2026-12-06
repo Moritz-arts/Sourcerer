@@ -220,7 +220,7 @@ def _plan_changed(creator, limit, url):
         db.set_setting("fanbox_plans", json.dumps(kept))
     if isinstance(before, int) and limit > before:
         with db.connect() as con:
-            con.execute("UPDATE sources SET complete = 0 WHERE lower(url) = lower(?)", (url,))
+            con.execute("UPDATE sources SET complete = 0, resume = NULL WHERE lower(url) = lower(?)", (url,))
         log.info("pixivFanbox %s: the plan went from %d to %d yen; the posts it opens are fetched at the next look", creator, before, limit)
 
 

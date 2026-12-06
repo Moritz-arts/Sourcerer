@@ -247,9 +247,10 @@ def profile(url):
             "links": _links(account), "mentions": _mentions(account)}
 
 
-def pages(url):
+def pages(url, after=None):
+    from . import Page
     host, account = _account(url)
-    until = None
+    until = after
     while True:
         # Both spellings of "replies too": the servers differ in which one they read and what they default to.
         body = {"userId": account["id"], "withFiles": True, "limit": PAGE, "withRenotes": False,
@@ -259,8 +260,8 @@ def pages(url):
         notes = _api(host, "users/notes", body)
         if not notes:
             return
-        yield [_media(host, note, f) for note in notes for f in note.get("files") or []
-               if (f.get("type") or "").split("/")[0] in ("image", "video", "audio") and f.get("url")]
+        yield Page((_media(host, note, f) for note in notes for f in note.get("files") or []
+                    if (f.get("type") or "").split("/")[0] in ("image", "video", "audio") and f.get("url")), after=notes[-1]["id"])
         until = notes[-1]["id"]
 
 

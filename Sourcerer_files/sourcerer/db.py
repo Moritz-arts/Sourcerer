@@ -159,6 +159,7 @@ COLUMNS = {
         "looked_at": "TEXT",               # when it was last READ successfully (UTC): what a sweep's look gap counts from (sync._cooling)
         "posted": "INTEGER",               # how many posts the SITE says the account has, where the answer carries it anyway (sources.note_total): pixiv's works, X's media
         "seen": "INTEGER NOT NULL DEFAULT 0",   # the most posts of it any look has shown at once (the newest-posts snapshot): a floor for "images posted"
+        "resume": "TEXT",                  # "<kind>:<cursor>": where a walk that stopped can go on, everything before it settled (sync._Frontier); NULL once complete
     },
     "files": {
         "phash": "TEXT",                  # imaging fingerprint; NULL for video

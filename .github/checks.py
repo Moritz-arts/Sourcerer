@@ -2606,6 +2606,81 @@ def queue_checks():
             con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
 
 
+def walk_resume_checks():
+    """v0.106: a long first sync that stopped (MAX_PAGES, Cancel, the window closed, a file that failed) went on by reading every page from the top again: a source that
+    is not complete has no early stop. Now a site that pages by a cursor (sources.Page) leaves one behind the last page whose files all settled (sync._Frontier), and the
+    next walk reads from the top only to the first known post, then jumps there -- never past a file that was listed but not saved."""
+    from sourcerer import sources, sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-walk-"))
+    state = {"fail": {7}, "asked": []}
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            n = int(self.path.strip("/").split(".")[0])
+            if n in state["fail"]:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = jpeg(((n * 37) % 256, (n * 91) % 256, (n * 53) % 256), (64, 48))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    base = serve(Cdn)
+    PAGES, EACH = 12, 3
+
+    def pages(url, after=None):
+        start = int(after) if after else 0
+        for p in range(start, PAGES):                                     # newest first: post 0 is the newest
+            state["asked"].append(p)
+            yield sources.Page([Media(remote_key="w%d" % n, url="%s/%d.jpg" % (base, n), post_url="p%d" % n, posted="", name="n%d" % n, filename="")
+                                for n in range(p * EACH, p * EACH + EACH)], after=p + 1 if p + 1 < PAGES else None)
+    fake = types.SimpleNamespace(KIND="walkfake", LABEL="Walksite", match=lambda url: url.startswith("https://walk.test/"), pages=pages, profile=lambda url: {})
+    sources.SITES.insert(0, fake)
+    max_pages, sync.MAX_PAGES = sync.MAX_PAGES, 4
+    retries, net.RETRIES = net.RETRIES, 1
+
+    def run():
+        state["asked"] = []
+        sync._sync_artist(41)
+        sync._running.pop(41, None)
+        with db.connect() as con:
+            row = con.execute("SELECT complete, resume FROM sources WHERE id = 41").fetchone()
+            saved = {r[0] for r in con.execute("SELECT remote_key FROM files WHERE artist_id = 41")}
+        return list(state["asked"]), row["complete"], row["resume"], saved
+    try:
+        with db.connect() as con:
+            con.execute("DELETE FROM artists WHERE id = 41")
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (41, 'Artist W', ?, 'together', 'keep_all', 1, 0)", (str(root),))
+            con.execute("INSERT INTO sources (id, artist_id, kind, url) VALUES (41, 41, 'walkfake', 'https://walk.test/w')")
+        asked, complete, resume, saved = run()                            # pages 0-3; post 7 (page 2) fails
+        check(asked == [0, 1, 2, 3] and not complete, "a first walk stops at MAX_PAGES", asked)
+        check(resume == "walkfake:2", "... and keeps the cursor behind the last page whose files all came: not past the one that failed", resume)
+        state["fail"] = set()
+        asked, complete, resume, saved = run()
+        check(asked[:2] == [0, 2] and "w7" in saved, "the next walk reads its top, then jumps to the cursor: the failed file's page is read again and the file comes", asked)
+        check(resume == "walkfake:5", "... and the cursor moves on with it", resume)
+        asked, complete, resume, saved = run()
+        check(asked[:2] == [0, 5], "a walk after that jumps to where the last one stopped, not to the start", asked)
+        for _ in range(3):
+            asked, complete, resume, saved = run()
+            if complete:
+                break
+        check(complete and resume is None and len(saved) == PAGES * EACH, "the walk reaches the end: the source is complete, every file is there, no cursor is kept", (complete, resume, len(saved)))
+        with db.connect() as con:                                         # an older cursor of another kind (a server learned to be a Misskey) is not used
+            con.execute("UPDATE sources SET complete = 0, resume = 'otherkind:9' WHERE id = 41")
+        asked, complete, resume, saved = run()
+        check(asked[:4] == [0, 1, 2, 3], "a cursor kept for another kind of site is not used", asked)
+    finally:
+        sync.MAX_PAGES, net.RETRIES = max_pages, retries
+        sources.SITES.remove(fake)
+
+
 def stream_checks():
     """v0.86: a download asked for on the card starts with the first page it reads. "Checking sources" read the whole history (minutes for thousands of files) before the first
     file came; now the files of each page go to the download pool at once, the total grows while the listing goes on, and the times of the run are put on the files at its end."""
@@ -4982,7 +5057,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

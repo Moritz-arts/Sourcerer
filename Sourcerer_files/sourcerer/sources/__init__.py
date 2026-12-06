@@ -7,6 +7,7 @@
                          accounts its own profile names -- see profile_links; mentions (optional): the ones its bio
                          names -- see bio_links
     pages(url)           yields lists of Media, newest first, one API page each
+                         -- a Page where the site pages by a cursor: pages(url, after=page.after) goes on behind it
     MAX_NEW (optional)   at most this many new files per sync; the next carries on
     account_key(url)     the login (accounts.py) a source uses, if the site has logins
     LOGIN (optional)     ("required" or "recommended", why) -- said in the card dialog
@@ -59,6 +60,14 @@ class Media:
     # The small picture is a fixed-size CROP of the original (a forum's media gallery cuts its thumbnails): it shows the middle of the picture and says
     # nothing about its shape, so Full mode asks for the whole picture instead (gallery.picture "whole").
     crop: bool = False
+
+
+class Page(list):
+    """A page of a listing that says where the next one starts: `after` is what pages(url, after=...) takes to list what comes behind it. A long
+    walk that stopped keeps it (sync._Frontier), so the next one jumps there instead of reading every page before it again."""
+    def __init__(self, items=(), after=None):
+        super().__init__(items)
+        self.after = str(after) if after else None
 
 
 class LoginRequired(Exception):
