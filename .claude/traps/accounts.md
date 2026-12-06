@@ -1,0 +1,78 @@
+# Logins
+
+Read before working on `accounts.py`, Manage Accounts, the four ways to log in, expired logins, writes on token logins. Part of the project notes (`.claude/CLAUDE.md`); keep it honest in the same commit as the change.
+
+- **Logins are made in "Manage your accounts" (`#dlg-accounts`) and nowhere
+  else**: one row per login that exists (saved, or being made in a window), one
+  under the other (never side by side): dot and name, the fields in the middle,
+  the buttons at the right. A site without a login has **no row**: *Add account*
+  at the end opens a row with the type to choose (`accounts.TYPES`, only sites
+  Sourcerer can download from; Bluesky, Pixiv, X and Patreon are one login each
+  and leave the list once added). Nothing is pre-chosen -- not the type, not the
+  booru (it is chosen from a list before its fields appear); only a card's link
+  that names its site fills it in. **A Mastodon / Misskey server and a forum are chosen from a list too** (v0.102, the user: "like the booru's";
+  `server._login_choices`, `servers` in `/api/accounts`, the add row's `pick`): first the servers and forums the cards read (*Your artists*, a forum
+  with its folder), then well-known servers (`mastodon.KNOWN`, `misskey.HOSTS` and the learned ones), and *Other...* shows the field to type one in;
+  one that has a row already is not offered, and with nothing to offer (a forum, no card on one) the field is all there is. The lists in the add row
+  are drawn from `S` (`accType`, `accBooru`, `accPick`) and `redrawAccounts` never puts a select's old value back. The dot: green works, orange works but the
+  site rests (`rest` in `/api/accounts`, from `net.paused`), red ran out, hollow
+  not logged in. The dialog **opens with the add row already open** (`openAccounts`, type empty),
+  Cancel turns it back into the button. A forum may answer the embedded login window with a bare
+  nginx 403 (the log says where the window was: `login window at <host><path>`): XenForo rows
+  offer *Import…* (cookies.txt of a normal browser) in the app window too. **Every login can be made without Sourcerer's window** (v0.99, the review
+  before leaving beta: Linux without Qt and Windows without WebView2 run in the browser, `server.WINDOW is None`): Mastodon's and Misskey's authorize
+  page opens in the system's browser (`accounts.login_in_browser`; the answer's `opened` is the address, the page says so) -- MiAuth is asked every
+  1.5 s until it answers, Mastodon's out-of-band code is pasted into the row (pending `code`, `accounts.finish_with_code`, POST `/api/accounts/login`
+  with `code`) -- and a cookie login answers 501 "import a cookies.txt". **A cookies.txt of Fantia or a forum is judged by the page** (`accounts._site_greets`:
+  the site's `still_logged_in(key, cookies=, base=)` asked with the FILE's fresh cookies, not the saved login's) where the cookie proves nothing (Fantia's
+  visitor session, a forum login without "Stay logged in"): v0.98 refused every Fantia file. A logout ends a login that waits (`_tries`, `_codes`, the row).
+  Checked by `.github/checks.py` (`login_ways_checks`); **not seen against a real server**. **Every Log out button is a pastel red** (`button.logout`, the same in both themes: it must not be mistaken for Check).
+  **Below the rows: *Add the accounts I follow* (`import_follows`, `#set-follows`) and *Refresh follows* (`#btn-follows`, disabled while the switch is off)** -- they were Settings > Sync's (v0.85, the user's wish: "that goes into
+  Manage Accounts"). Settings has no Accounts pane. The toolbar button shows
+  `S.logins` (the ones that ran out) as a red count.
+- **The card dialog lists a site only when a login of it is saved**
+  (`fields[].logged_in` in `/api/state`, an expired one counts) -- plus
+  every link already on the card. Hiding a row must never drop a saved
+  source: `renderSources` keeps a row with a link, `filledRows` still saves it.
+- **`net.LOGIN` is only a message; code matches `net.LOGIN_PREFIX`.** Errors
+  stored by older versions end differently, and the dot must still read them.
+- **Following, reactions and "Find artist" act as the user's login on Mastodon, Misskey and Bluesky only** (v0.94, `social.py`; each site module has `relation`,
+  `follow`, `reactions`, `react`, `search`): their APIs are made for clients with a token and publish their limits. **Never on a cookie login** (X, pixiv, Patreon,
+  Instagram, forums): a write through a browser's session is what gets an account flagged -- `social.Unsupported`, and `checks.py` (`social_checks`) says so. Every call
+  is one click of the user's, nothing runs by itself; a write goes through `net.post_json` (sent once, never retried like a read). **The artist may live on another
+  server than the login**: the login's server is asked for its own copy (Mastodon `accounts/lookup` with `user@host`, else `/api/v2/search?resolve=true`; Misskey
+  `users/show` with `host`, else `ap/show`), and a post likewise (Mastodon search by the post's address, Misskey `ap/show`). **Logins made before v0.94 can only read**
+  (Mastodon `SCOPES` was `read`, Misskey `PERMISSION` `read:account`): a 401/403 on a write is `LoginRequired("log in ... again")`, nothing else breaks. Mastodon's
+  scope now includes `write:statuses` -- Boost needs it, and it would also allow posting: nothing here posts. Bluesky writes records into the login's own repository
+  (`createRecord` / `deleteRecord`), and its app view counts a new like a moment late, so `react` says the result itself. The reactions endpoint takes a gallery item
+  (`gallery.post_of`: kind and post address), never an address from the page -- a Misskey note's address (`/notes/<id>`) names no account, so the kind comes from the source.
+  The viewer asks the reactions of every picture opened on these sites (one request, `it.reactions`), the gallery head asks the follow state when an artist opens (one per such
+  account, kept two minutes: `FOLLOWS`). **Not tried against a real login** (none here): the made-up servers of `social_checks` follow the APIs' documentation.
+- **An expired login often fails silently.** Patreon's /api/posts answers an
+  expired session_id as a guest; pixiv answers 401. Check the login itself
+  (`patreon.whoami`, `sync._still_logged_in`, which asks every site module's `still_logged_in(key)`: True / False, None for no verdict) and mark it (`accounts.mark`);
+  **X** reads the first page of a card's X account or, with no X card (a login made for its follows), of the login's own (`x._me`, the twid cookie);
+  **PoiPiku** reads its Following feed, which shows a visitor the login page at the same address (`poipiku._LOGIN_PAGE`, seen as a visitor 2026-12-03);
+  a login that ran out shows as a warning until renewed. Every start checks
+  each saved login once (`sync.check_accounts_at_start`) and says the
+  outcome in the activity log.
+- **Four ways to log in** (`accounts.kind`): `window` (cookies: X, Patreon,
+  Pixiv, pixivFanbox, Fantia, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
+  server's own Authorize page in the login window, out-of-band redirect,
+  read-only token; Misskey, `misskey:<server>`: MiAuth, see its trap), `password` (Bluesky: an app password opens a session;
+  the account's real password is refused -- its JWT says
+  `com.atproto.access` instead of `appPass`), `api_key` (`booru:<host>`).
+  Cookies go to a site's hosts through `net.py`; tokens and keys are added
+  by the site's module to its API requests only. A source names its login
+  with `account_key(url)` and says how much it needs one with `LOGIN` /
+  `login_need(url)`, which the card dialog shows under the link.
+- **A login is judged by the one that was used.** A check or sync stamps
+  the login it read (`accounts.saved`) and `mark` ignores the result when a
+  new login was saved meanwhile. A scan that went well proves nothing about
+  a login: Mastodon and Bluesky read as a visitor when a token died, Patreon
+  answers an expired session as a guest.
+- **Bluesky allows only a few new sessions a day** (10 per identifier at
+  the entryway). Never call createSession on your own: keep and rotate the
+  refresh token; a dead one is an expired login, not a reason to log in
+  again. Renew by the token's own lifetime (exp - iat from when it came),
+  not the computer's clock, and once more on `ExpiredToken`.
