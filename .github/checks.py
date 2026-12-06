@@ -3638,6 +3638,131 @@ def autostart_unix_checks():
     check(not tray.supported() or sys.platform == "win32", "the thread-run icon stays Windows' (tray.supported); macOS and Linux run theirs on the main thread")
 
 
+def adopted_checks():
+    """The audit of 2026-12-06: a file that was in the card's folder before Sourcerer (taken over by _adopt) was deleted when a better copy of the
+    same picture came from another source under dedupe 'best' -- the default -- or 'master'. It stays now (the better copy is kept beside it);
+    Sourcerer's own worse copy still goes."""
+    from sourcerer import sync
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-adopted-"))
+    folder = root / "Artist A"
+    folder.mkdir()
+    (folder / "sunset_drawing_final.jpg").write_bytes(jpeg("red", (64, 64)))
+    mine = folder / "mine.jpg"
+    mine.write_bytes(b"m")
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (id, name) VALUES (91, 'Artist A')")
+        for sid in (911, 912, 913):
+            con.execute("INSERT INTO sources (id, artist_id, kind, url) VALUES (?, 91, 'bluesky', ?)", (sid, "https://bsky.app/profile/a%d.bsky.social" % sid))
+    artist = {"id": 91, "name": "Artist A", "dedupe": "best", "master_source_id": None}
+    media = Media("own-1", "https://cdn.example/1.jpg", "https://example/1", "", "1", local=["sunset_drawing_final.*"])
+    got = sync._adopt(artist, {"id": 911}, media, folder, {"existing": 0})
+    with db.connect() as con:
+        row = con.execute("SELECT path, adopted FROM files WHERE artist_id = 91 AND remote_key = 'own-1'").fetchone()
+        con.execute("UPDATE files SET phash = 'ffff0000ffff0000', width = 100, height = 100, size = 10 WHERE remote_key = 'own-1'")
+        con.execute("INSERT INTO files (artist_id, source_id, remote_key, path, phash, width, height, size) "
+                    "VALUES (91, 912, 'mine-1', ?, 'ffff0000ffff0000', 100, 100, 10)", (str(mine),))
+    check(got and row and row["adopted"] == 1, "a file taken over from the folder is marked as the user's", dict(row) if row else None)
+    paths = lambda rows: [r["path"] for r in rows]
+    keep, gone = sync._decide(artist, {"id": 913}, "sha-new", "ffff0000ffff0001", 2000, 2000, 999)
+    check(keep and paths(gone) == [str(mine)], "a better copy replaces Sourcerer's own copy, never the file that was there before", paths(gone))
+    keep, gone = sync._decide(dict(artist, dedupe="master", master_source_id=913), {"id": 913}, "sha-new", "ffff0000ffff0001", 10, 10, 1)
+    check(keep and paths(gone) == [str(mine)], "... nor for the master source's copy", paths(gone))
+    with db.connect() as con:
+        con.execute("UPDATE files SET adopted = 0 WHERE remote_key = 'own-1'")
+    keep, gone = sync._decide(artist, {"id": 913}, "sha-new", "ffff0000ffff0001", 2000, 2000, 999)
+    check(sorted(paths(gone)) == sorted([row["path"], str(mine)]), "(a file Sourcerer saved itself is still replaced)", paths(gone))
+    with db.connect() as con:
+        con.execute("DELETE FROM files WHERE artist_id = 91")
+        con.execute("DELETE FROM sources WHERE artist_id = 91")
+        con.execute("DELETE FROM artists WHERE id = 91")
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def security_gate_checks():
+    """The audit of 2026-12-06: the server's guards had no check. A page of another site may neither change anything (Origin), nor reach
+    Sourcerer under another name (Host, DNS rebinding), nor read or start anything with a plain <script> / <img> (Sec-Fetch-Site); the master
+    password locks the API and slows down guesses; an update archive that is not what it says is refused before anything moves."""
+    import zipfile
+    from unittest import mock
+    from sourcerer import security, updater
+    client = server.app.test_client()
+    check(client.post("/api/lock", headers={"Origin": "http://evil.test"}).status_code == 403, "a POST from another site's page is refused")
+    check(client.post("/api/lock", headers={"Origin": "http://localhost:1"}).status_code == 403, "... and from another port of this machine")
+    check(client.get("/api/ping", headers={"Host": "evil.test"}).status_code == 403, "a request under another host name (DNS rebinding) is refused")
+    for path in ("/api/ui.js", "/api/recommended?fresh=1", "/api/state"):
+        for site in ("cross-site", "same-site"):
+            check(client.get(path, headers={"Sec-Fetch-Site": site}).status_code == 403, "a %s read of %s is refused" % (site, path))
+    check(client.get("/api/ping", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200, "the page's own reads go through")
+    check(client.get("/", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200, "a link to the page from elsewhere opens it")
+    # the master password
+    security.set_password("secret1")
+    try:
+        locked = client.get("/api/state")
+        check(locked.status_code == 401 and locked.get_json().get("locked"), "with a master password the API is locked", locked.status_code)
+        check(client.get("/api/ping").status_code == 200, "... but the launcher's ping answers")
+        for _ in range(security.FREE_TRIES):
+            check(client.post("/api/unlock", json={"password": "wrong"}).status_code != 200, "a wrong password does not unlock")
+        check(client.post("/api/unlock", json={"password": "wrong"}).status_code in (401, 403), "(the last free try is still answered)")
+        check(client.post("/api/unlock", json={"password": "secret1"}).status_code == 429, "after the free tries even the right password must wait")
+        security._fails[0], security._until[0] = 0, 0.0
+        ok = client.post("/api/unlock", json={"password": "secret1"})
+        check(ok.status_code == 200 and security.COOKIE in (ok.headers.get("Set-Cookie") or ""), "the right password unlocks and sets the cookie", ok.status_code)
+        check(client.get("/api/state").status_code == 200, "... and the API answers with it")
+        check(server.app.test_client().get("/api/state").status_code == 401, "another client without the cookie is still locked")
+    finally:
+        security.set_password("", "secret1")
+        security._fails[0], security._until[0] = 0, 0.0
+        security._tokens.clear()
+    check(client.get("/api/state").status_code == 200, "(no password, no lock)")
+    # the update archive
+    root = pathlib.Path(tempfile.mkdtemp(prefix="sourcerer-archive-"))
+
+    def archive(name, files):
+        path = root / name
+        with zipfile.ZipFile(path, "w") as z:
+            for n, text in files.items():
+                z.writestr(n, text)
+        return path
+    whole = {r: "x" for r in updater.REQUIRED}
+    whole[updater.REQUIRED[0]] = "9.9"
+
+    def refused(path, expected, words):
+        try:
+            updater.extract(path, root / "out", expected)
+        except RuntimeError as e:
+            return words in str(e) and not (root / "out").exists()
+        return False
+    check(refused(archive("slip.zip", dict(whole, **{"../x": "x"})), "9.9", "unsafe path"), "an archive with a path out of the folder is refused, nothing unpacked")
+    check(refused(archive("drive.zip", dict(whole, **{"C:/x": "x"})), "9.9", "unsafe path"), "... and one with a drive letter")
+    check(refused(archive("old.zip", whole), "9.8", "holds v9.9"), "an archive of another version than announced is refused")
+    check(refused(archive("part.zip", {updater.REQUIRED[0]: "9.9"}), "9.9", "incomplete"), "an incomplete archive is refused")
+    check(refused(archive("other.zip", {"README.md": "x"}), "9.9", "not Sourcerer"), "an archive of something else is refused")
+    updater.extract(archive("good.zip", whole), root / "out", "9.9")
+    check((root / "out" / updater.REQUIRED[0]).read_text() == "9.9", "(a right archive is unpacked)")
+    # the checksum GitHub states for Sourcerer.zip
+    good = archive("Sourcerer.zip", whole)
+    digest = hashlib.sha256(good.read_bytes()).hexdigest()
+
+    def fake_download(_url, folder, *a, **k):
+        part = folder / "dl.part"
+        shutil.copy(good, part)
+        return part, digest, ".zip", "Sourcerer.zip"
+    with mock.patch.object(updater.net, "download", fake_download), mock.patch.object(updater.config, "UPDATE_DIR", root / "update"), \
+            mock.patch.object(updater, "STAGE_REL", root / "staged"):
+        try:
+            updater._stage("https://github.invalid/Sourcerer.zip", "9.9", "0" * 64)
+            check(False, "a Sourcerer.zip whose checksum is not the release's is refused")
+        except RuntimeError as e:
+            check("checksum" in str(e), "a Sourcerer.zip whose checksum is not the release's is refused", str(e))
+        try:
+            updater._stage("https://github.invalid/Sourcerer.zip", "9.9", digest)
+            updater._stage("https://github.invalid/Sourcerer.zip", "9.9")
+            check(True, "the right checksum, or none stated (Beta, a repair), goes through")
+        except RuntimeError as e:
+            check(False, "the right checksum, or none stated (Beta, a repair), goes through", str(e))
+    shutil.rmtree(root, ignore_errors=True)
+
+
 def recommend_checks():
     """v0.106, the Recommended view: what the logins' sites suggest, asked when the view opens (kept half an hour) or by Refresh -- each login side by side, a site that
     fails says so in its group, X and Patreon say they give none -- with a card's account marked, dismissed ones kept out for good, bios as plain text and pictures by number."""
@@ -5500,7 +5625,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
