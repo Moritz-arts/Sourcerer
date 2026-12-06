@@ -140,3 +140,9 @@ Sourcerer/
 ```
 
 Notes for contributors: `.claude/CLAUDE.md` (not in the download).
+
+## Licence
+
+Sourcerer is free software under the [GNU General Public License v3.0](Sourcerer_files/LICENSE.txt).
+The downloads also contain other people's software under their own licences, among them gallery-dl (GPL-2.0)
+and, in the Linux AppImage, PyQt6 (GPL-3.0).

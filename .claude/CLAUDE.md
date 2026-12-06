@@ -201,7 +201,7 @@ Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
 ├─ README.md
 └─ Sourcerer_files/         everything Sourcerer owns
    ├─ launch.py, app.py     the environment, then the entry point (sourcerer.desktop.main)
-   ├─ VERSION               the one place the version is defined; requirements.txt: one list for all three systems
+   ├─ VERSION               the one place the version is defined; requirements.txt: one list for all three systems; LICENSE.txt: GPL-3.0
    ├─ sourcerer/            the Python package (its layers: __init__.py); sources/ is one module per site
    ├─ static/               the page: index.html, app.css, app.js, the brand's logos and icons
    ├─ docs/                 CHANGELOG.md (the workflow writes it), brand/ (README banners, social preview, guide)
@@ -1777,7 +1777,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   that cannot be guessed (`<id>-<hash>_p0.jpg`): resolve them at download
   time (`Media.fetch`), never from thumbnails.
 - **gallery-dl runs as a separate process** (`sources/_gdl.py`): it is
-  GPL-2.0 and Sourcerer has no licence yet. It only lists (`-N prepare:`);
+  GPL-2.0-only, and Sourcerer is GPL-3.0 (v0.105, the user's choice; `Sourcerer_files/LICENSE.txt` -- not at the root, which stays short) -- the two do not mix in one program, so it stays a process of its own. It only lists (`-N prepare:`);
   cookies reach it through a mode-600 config file per run, never the command
   line; its cache (login state) lives in `Userdata/gallery-dl/`. An expired X
   session shows up as a login-page redirect and a bare "403 Forbidden".
