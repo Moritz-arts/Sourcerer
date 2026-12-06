@@ -124,16 +124,11 @@ site's terms allow. X, forums, Fantia and PoiPiku are read with
 
 ## Planned
 
-- One feed per login site instead of one read per account, so *All artists* opens without asking every site
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
 - pixivFanbox: edited posts picked up, and one feed of the supported creators' newest posts
-- The safety guards set up anew: which are on by default and how strict, from what the tests with everything off show
-- Limits tuned by the request tally: a daily quota for backfills, sweeps in the order of the oldest read, follow lists weekly
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
-- macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray; signed and notarised downloads
-- Handing files on to TrackImage: where they are passed on and how duplicates are matched
-- Resuming a long first sync where it stopped, quiet hours for logged-in sites, a date filter in the gallery
-- A licence for Sourcerer
+- macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
+- Resuming a long first sync where it stopped, a date filter in the gallery
 
 ## For developers
 
