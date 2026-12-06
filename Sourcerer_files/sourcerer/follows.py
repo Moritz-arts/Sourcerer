@@ -109,7 +109,7 @@ def _base_key(name):
 
 HANDLE_MIN = 4                           # an account name shorter than this says too little to join two cards by it
 STEM_MIN = 5                             # ... and one without its trailing digits says it only from here
-HANDLE_KINDS = ("x", "instagram", "bluesky", "mastodon", "misskey", "patreon", "pixivfanbox", "xenforo")     # sites whose address names the account, the best known first
+HANDLE_KINDS = ("x", "instagram", "bluesky", "mastodon", "misskey", "patreon", "pixivfanbox", "deviantart", "xenforo")     # sites whose address names the account, the best known first
 
 
 _NOT_NAMES = {"index", "user", "users", "profile", "profiles", "members", "member", "u", "c", "media", "m", "creator"}

@@ -428,7 +428,7 @@ function shortUrl(u) { var t = String(u).replace(/^https?:\/\/(www\.)?/i, "").re
 // foo.fanbox.cc -- what a display name is not (an artist known as "Mew" is @artist). Numbers (pixiv's ids) and short ones
 // say nothing. (`follows.handle_key` does the same for the automatic combining, with a longer minimum.) `at` (when given)
 // keeps the address each came from.
-var HANDLE_KINDS = ["bluesky", "mastodon", "misskey", "x", "instagram", "patreon", "pixivfanbox", "xenforo"];
+var HANDLE_KINDS = ["bluesky", "mastodon", "misskey", "x", "instagram", "patreon", "pixivfanbox", "deviantart", "xenforo"];
 var NOT_NAMES = ["index", "user", "users", "profile", "profiles", "members", "member", "u", "c", "media", "m", "creator"];     // follows._NOT_NAMES
 function handlesOf(a, at) {
   var out = [];
@@ -720,8 +720,8 @@ $("merge-go").addEventListener("click", function () {
 // site (two pixiv accounts are more likely two people, whatever their names say) are offered too, with that said, because a main and
 // a second account of one artist look exactly so. *Open* shows an artist in Sourcerer to compare with your own eyes (the dialog waits
 // behind a button), *Not the same* is kept for good.
-var ONE_PER_SITE = ["bluesky", "x", "pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "instagram"];
-var KIND_NAMES = { bluesky: "Bluesky", x: "X", pixiv: "pixiv", patreon: "Patreon", pixivfanbox: "pixivFanbox", fantia: "Fantia", poipiku: "PoiPiku", instagram: "Instagram" };
+var ONE_PER_SITE = ["bluesky", "x", "pixiv", "patreon", "pixivfanbox", "fantia", "poipiku", "instagram", "deviantart"];
+var KIND_NAMES = { bluesky: "Bluesky", x: "X", pixiv: "pixiv", patreon: "Patreon", pixivfanbox: "pixivFanbox", fantia: "Fantia", poipiku: "PoiPiku", instagram: "Instagram", deviantart: "DeviantArt" };
 var MAX_SHARERS = 8;
 var C = { groups: [], parked: false };
 function oneKinds(a) { return a.sources.map(function (s) { return s.kind; }).filter(function (k) { return ONE_PER_SITE.indexOf(k) >= 0; }); }
@@ -1529,8 +1529,8 @@ function proxyOf(it, size) {
 }
 
 // A site's mark instead of its name; "" for a site without one (the caller writes the name then).
-var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", Instagram: "instagram", XenForo: "xenforo", Booru: "booru" };
-var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, instagram: 1, xenforo: 1, booru: 1 };
+var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", Instagram: "instagram", DeviantArt: "deviantart", XenForo: "xenforo", Booru: "booru" };
+var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, instagram: 1, deviantart: 1, xenforo: 1, booru: 1 };
 var MANY_KINDS = { mastodon: 1, misskey: 1, xenforo: 1, booru: 1 };      // software many sites run: each wears its own icon (sources.MANY)
 var ICON_FAILED = {};                                                     // host -> when its icon last failed to load: the software's mark stands in, and the icon is asked for again after ICON_RETRY
 var ICON_RETRY = 10 * 60 * 1000;                                          // a forum that rested (503) when its tiles were first drawn gets its icon once the rest is over; a 404 costs the server nothing (kept for an hour)

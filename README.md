@@ -43,7 +43,7 @@ The same program as plain files, run by the Python on your computer. Take it whe
 
 - **any system with Python 3.11+** — also Linux on ARM (Raspberry Pi) or a Linux older than Ubuntu 22.04, where the AppImage does not start;
 - **updates itself on every system**, with a **Beta** channel (the newest state of the work) beside Stable;
-- **gallery-dl, which reads X, Instagram, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
+- **gallery-dl, which reads X, Instagram, DeviantArt, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
 
 Install Python 3.11 or newer (the newest is best), unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
 (not GitHub's green *Code* button), then start `start-windows.bat`, `./start-linux.sh` or `start-macos.command`.
@@ -87,7 +87,8 @@ Full list: *Settings › Keyboard & mouse*.
 | **Pixiv** | for R-18 works |
 | **Patreon**, **pixivFanbox**, **Fantia** | yes |
 | **PoiPiku** | for the original pictures (without it 640 px copies) |
-| **X** | yes |
+| **X**, **Instagram** | yes |
+| **DeviantArt** | no (mature works are not listed) |
 | **XenForo** forums (media gallery, attachment browser, albums, threads) | usually yes |
 | **Boorus** – Danbooru, e621, Gelbooru, Rule 34, yande.re, Konachan … (an artist's tag search) | API key for some |
 
@@ -119,13 +120,13 @@ irregular is a set of **guards**, each one a switch in *Settings › Speed & saf
 breaks), the limits of touchy sites, the pauses of gallery-dl, caps on a first sync and on a sweep, a minimum between two
 looks at a follow list, and *All artists* never asking a login site. **They are all off until you switch them on**, so
 you decide how far to push Sourcerer — and the risk to an account is yours. This does not make scraping something every
-site's terms allow. X, forums, Fantia and PoiPiku are read with
+site's terms allow. X, Instagram, DeviantArt, forums, Fantia and PoiPiku are read with
 [gallery-dl](https://codeberg.org/mikf/gallery-dl), which Sourcerer updates weekly; pixivFanbox only when its own listing cannot read the site.
 
 ## Planned
 
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
-- Forums behind a Cloudflare challenge without a login; DeviantArt
+- Forums behind a Cloudflare challenge without a login
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
 
 ## For developers

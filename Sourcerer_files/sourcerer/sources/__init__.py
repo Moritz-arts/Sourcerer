@@ -24,11 +24,11 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
-from . import bluesky, booru, fantia, instagram, mastodon, misskey, patreon, pixiv, pixivfanbox, poipiku, x, xenforo
+from . import bluesky, booru, deviantart, fantia, instagram, mastodon, misskey, patreon, pixiv, pixivfanbox, poipiku, x, xenforo
 
 # booru before mastodon: a booru's /users/ pages look like the fediverse's. misskey too: its profile
 # links are Mastodon's, told apart by the server (known or learned).
-SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, instagram, xenforo, booru, misskey, mastodon]
+SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, instagram, deviantart, xenforo, booru, misskey, mastodon]
 log = logging.getLogger(__name__)
 
 

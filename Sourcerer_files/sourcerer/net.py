@@ -341,9 +341,9 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
           "patreonusercontent.com": "patreon", "x.com": "x", "twitter.com": "x", "twimg.com": "x",
           "bsky.app": "bluesky", "bsky.network": "bluesky", "bsky.social": "bluesky",
           "misskey.io": "misskey", "misskeyusercontent.jp": "misskey", "fanbox.cc": "pixivfanbox", "fantia.jp": "fantia",
-          "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram"}
+          "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram", "deviantart.com": "deviantart"}
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
-         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram"}
+         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram", "deviantart": "DeviantArt"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
 NOTICES = []                # callbacks(site, text): something that is no rest but the activity log should say, once a day (_keep_for_browse)
 _noticed = set()            # (site, day) of the notices said

@@ -2711,6 +2711,36 @@ def mastodon_via_checks():
         net.get_json, accounts.secrets, accounts.logged_in, accounts.accounts = real
 
 
+def deviantart_checks():
+    """v0.106: DeviantArt, listed by gallery-dl as a visitor. Its links, the keys of its files, and that a literature deviation (a page of text) is no file.
+    (Run once against the real site: a public gallery lists, its files download; `original` stays off -- gallery-dl's shared client answers
+    "Free download limit reached" for the originals' endpoint.)"""
+    from sourcerer import follows, sources
+    from sourcerer.sources import _gdl, deviantart
+    for link, want in (("https://www.deviantart.com/artist-a/gallery", "https://www.deviantart.com/artist-a"), ("https://artist-a.deviantart.com", "https://www.deviantart.com/artist-a"),
+                       ("https://www.deviantart.com/artist-a/art/Title-123", "https://www.deviantart.com/artist-a")):
+        check(sources.kind_of(link) == "deviantart" and sources.normalize(link) == want, "DeviantArt link %s is the profile" % link, sources.normalize(link))
+    check(not deviantart.match("https://www.deviantart.com/search?q=x") and not deviantart.match("https://www.deviantart.com/daily-deviations"), "a page of the site's own is no account")
+    check(follows.handle_text("https://www.deviantart.com/artist-a") == "artist-a", "its address names the account")
+    batch = [{"url": "https://images.example/a.jpg", "id": 11, "num": None, "ext": "jpg", "name": "one_by_artist", "date": "2026-11-01T10:00:00Z", "post_url": "https://www.deviantart.com/artist-a/art/One-11",
+              "w": 100, "h": 200, "thumb": "https://images.example/a-pre.jpg"},
+             {"url": "https://images.example/b.png", "id": 12, "num": 2, "ext": "png", "name": "two", "date": "2026-11-02T10:00:00Z", "post_url": "p", "w": None, "h": None, "thumb": None},
+             {"url": "https://images.example/story.html", "id": 13, "num": None, "ext": "html", "name": "story", "date": "", "post_url": "p", "w": None, "h": None, "thumb": None}]
+    asked = []
+    real = (_gdl.items, _gdl.available)
+    _gdl.items = lambda url, section, options, fields, **k: (asked.append((url, section, options)), iter([batch]))[1]
+    _gdl.available = lambda: True
+    try:
+        got = [m for page in deviantart.pages("https://www.deviantart.com/artist-a") for m in page]
+        check([m.remote_key for m in got] == ["deviantart:11", "deviantart:12:2"], "a deviation's file is keyed by its number (a second image by its place), a literature deviation is left out", [m.remote_key for m in got])
+        check(got[0].filename == "one_by_artist.jpg" and got[0].posted == "2026-11-01T10:00:00Z" and got[0].thumb.endswith("a-pre.jpg") and got[0].mime == "image/jpeg",
+              "a file keeps its name, date and preview", (got[0].filename, got[0].posted, got[0].mime))
+        check(asked and asked[0][0] == "https://www.deviantart.com/artist-a/gallery" and asked[0][1] == "deviantart" and asked[0][2].get("original") is False,
+              "gallery-dl lists the gallery, without the originals' endpoint", asked)
+    finally:
+        _gdl.items, _gdl.available = real
+
+
 def walk_resume_checks():
     """v0.106: a long first sync that stopped (MAX_PAGES, Cancel, the window closed, a file that failed) went on by reading every page from the top again: a source that
     is not complete has no early stop. Now a site that pages by a cursor (sources.Page) leaves one behind the last page whose files all settled (sync._Frontier), and the
@@ -5162,7 +5192,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
