@@ -2111,6 +2111,9 @@ def fanbox_checks():
               "an answer nothing can be read from is named in the log by its kind and field names", shapes)
     finally:
         net.get_json = real
+    # v0.104: Sourcerer's own listing is the main path, gallery-dl the fallback -- the checks of gallery-dl's walk below ask it as if the own listing had not read the API lately
+    def via_gdl():
+        pixivfanbox._verdict.update(stamp=accounts.saved("pixivfanbox"), at=time.time(), gdl=True)
     # a post only a supporter may read comes with its cover and nothing else: it is counted and told, the posts with files are listed as ever
     from sourcerer import sync
     from sourcerer.sources import _gdl
@@ -2121,6 +2124,7 @@ def fanbox_checks():
     said, real = [], (_gdl.items, _gdl.available, accounts.logged_in, sync.event)
     _gdl.items, _gdl.available, accounts.logged_in, sync.event = listing, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
     pixivfanbox._told.clear()
+    via_gdl()
     try:
         got = [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page]
     finally:
@@ -2140,6 +2144,10 @@ def fanbox_checks():
     def walk(gen):
         _gdl.items = gen
         net._state["paused"] = {}
+        if pixivfanbox._verdict["text"]:
+            pixivfanbox._verdict["gdl"] = True           # (a held verdict keeps the login it was given for)
+        else:
+            via_gdl()
         try:
             return [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page], None
         except Exception as e:                                           # noqa: BLE001
@@ -2164,7 +2172,7 @@ def fanbox_checks():
         got, err = walk(refused("429 Too Many Requests", 3))
         check(isinstance(err, net.SlowDown) and net.paused("https://www.fanbox.cc") is not None, "posts refused with a 429: the site rests and the walk fails, it is not an empty creator", err)
         net.get_json = answers(403, "application/json", '{"error": "forbidden"}')
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         got, err = walk(refused("403 Forbidden", 3))
         check(err is not None and type(err).__name__ == "LoginRequired", "posts refused with a 403 and a JSON answer to Sourcerer's own request ask for a new login", err)
         # the log of 2026-11-28: every post of two creators answered 403 to gallery-dl, the lists and the follows answered 200 -- "log in again" was no answer
@@ -2180,7 +2188,7 @@ def fanbox_checks():
         got, err = walk(refused("403 Forbidden", 3))
         accounts.saved = real_saved
         check(err is not None and "blocks the requests for posts" in str(err), "a new login is tried afresh (and, blocked again, says so again)", err)
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         got, err = walk(refused("500 Server Error", 1))
         check(isinstance(err, RuntimeError) and "could not read 1 posts" in str(err) and "500 Server Error" in str(err), "a creator whose only post could not be read is no empty creator", err)
         got, err = walk(refused("500 Server Error", 1, with_file=True))
@@ -2188,7 +2196,7 @@ def fanbox_checks():
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, sync.event = real
         net.get_json, accounts.saved = real_probe_get, real_saved
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         net._state["paused"] = {}
     # gallery-dl refused, Sourcerer's own request answered: it lists the creator itself -- pages of post.paginateCreator, post.info only for posts the library lacks
     import urllib.parse as _up
@@ -2246,16 +2254,16 @@ def fanbox_checks():
         finally:
             _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = old
     try:
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         with db.connect() as con:
             con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (81, 81, 'fanbox:5:i5', 'h5', ?)", (str(saved_file),))
         got, err, calls, said_own = own_walk()
         keys = [m.remote_key for m in got]
-        check(err is None and calls == [1] and pixivfanbox._verdict["own"], "gallery-dl refused, Sourcerer's own request answered: it lists the creator itself", (err, calls, keys))
+        check(err is None and calls == [] and not pixivfanbox._verdict["gdl"], "Sourcerer lists the creator itself: gallery-dl is not asked", (err, calls, keys))
         check(keys == ["fanbox:8:a8", "fanbox:8:b8", "fanbox:7:b", "fanbox:7:a", "fanbox:7:f1", "fanbox:9:i9", "fanbox:4:i4"],
               "...the posts' files in the order their blocks show them (an image no block shows is left out), the pinned post by its date", keys)
         asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
-        check(asked_info == ["100", "9", "8", "7", "4"], "post.info is asked for the posts the library lacks only (not the closed 6, not the saved 5; 100 is Sourcerer's own look at what gallery-dl was refused)", asked_info)
+        check(asked_info == ["9", "8", "7", "4"], "post.info is asked for the posts the library lacks only (not the closed 6, not the saved 5)", asked_info)
         check(all(h == {"Origin": "https://www.fanbox.cc"} for u, p, h in seen), "its requests carry the site's own headers only: Origin, no browser's", [h for u, p, h in seen][:2])
         check(len(said_own) == 1 and "1 posts of artist-a are for supporters (from 1000 yen)" in said_own[0], "a closed post is told, as with gallery-dl", said_own)
         first = [m for m in got if m.remote_key == "fanbox:7:f1"][0]
@@ -2282,21 +2290,72 @@ def fanbox_checks():
         got, err, calls, said_own = own_walk()
         asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
         check(err is None and asked_info == ["9", "8", "7", "5", "4"], "a saved post whose file is gone from the disk is asked for again", asked_info)
+        # a post the list calls open whose post.info comes without a body is told with the closed ones; a post gone since the list (404) is passed over
+        infos["8"]["body"]["post"]["body"] = None
+        def own_gone(url, params=None, headers=None):
+            if url.endswith("post.info") and (params or {}).get("postId") == "7":
+                return answers(404, "application/json", '{"error": "not found"}')(url, params, headers)
+            return own_api(url, params, headers)
+        got, err, calls, said_own = own_walk(api=own_gone)
+        check(err is None and [m.remote_key for m in got] == ["fanbox:5:i5", "fanbox:9:i9", "fanbox:4:i4"] and len(said_own) == 1 and "2 posts of artist-a are for supporters" in said_own[0],
+              "a post with no body is a closed post, a post gone since the list is passed over, the rest is listed", (err, [m.remote_key for m in got], said_own))
+        infos["8"]["body"]["post"]["body"] = {"images": [img("8", "a8"), img("8", "b8", "jpeg")]}
+        # v0.104: the API is not documented -- an answer the own listing cannot read hands the creator to gallery-dl, and gallery-dl keeps it for FALLBACK_KEPT
+        def own_odd(url, params=None, headers=None):
+            if url.endswith("post.paginateCreator"):
+                seen.append((url, dict(params or {}), dict(headers or {})))
+                return {"body": {"pages": "elsewhere"}}
+            return own_api(url, params, headers)
+        got, err, calls, said_own = own_walk(refuse=False, api=own_odd)
+        check(err is None and calls == [1] and pixivfanbox._gdl_now(), "an answer the own listing cannot read: gallery-dl lists the creator instead", (err, calls))
+        got, err, calls, said_own = own_walk(refuse=False, api=own_odd)
+        check(err is None and calls == [1] and not [u for u, p, h in seen if "paginateCreator" in u], "...and the next creators too, without asking the API in a way it does not read", (err, calls, seen))
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
+        def own_odd_later(url, params=None, headers=None):
+            if "post.listCreator" in url and "page=2" in url:
+                return {"body": {"weird": 1}}
+            return own_api(url, params, headers)
+        got, err, calls, said_own = own_walk(refuse=False, api=own_odd_later)
+        check(type(err).__name__ == "RuntimeError" and "no post could be read" in str(err) and "weird" in str(err) and calls == [] and not pixivfanbox._gdl_now(),
+              "an answer it cannot read after files were listed fails the walk (gallery-dl would list them again), named by its field names", (err, calls))
         # Sourcerer's own request for a post is refused with the site's block page: said, and remembered
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=True)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         def own_blocked(url, params=None, headers=None):
             if url.endswith("post.info"):
                 return answers(403, "text/html; charset=UTF-8", block_page)(url, params, headers)
             return own_api(url, params, headers)
         got, err, calls, said_own = own_walk(api=own_blocked)
-        check(type(err).__name__ == "RuntimeError" and "blocks the requests for posts" in str(err) and pixivfanbox._held() and not pixivfanbox._verdict["own"],
+        check(type(err).__name__ == "RuntimeError" and "blocks the requests for posts" in str(err) and pixivfanbox._held() and not pixivfanbox._verdict["gdl"] and calls == [],
               "the site's block page for Sourcerer's own request is said and remembered, not tried again creator by creator", err)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
+        got, err, calls, said_own = own_walk(api=lambda url, params=None, headers=None: answers(403, "application/json", '{"error": "forbidden"}')(url, params, headers))
+        check(type(err).__name__ == "LoginRequired" and calls == [], "a JSON refusal of the creator's list asks for a new login", err)
     finally:
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
         with db.connect() as con:
             con.execute("DELETE FROM files WHERE artist_id = 81")
             con.execute("DELETE FROM sources WHERE artist_id = 81")
             con.execute("DELETE FROM artists WHERE id = 81")
+    # the own listing numbers a post's files as gallery-dl does (cover, the pictures an old entry's html links, images, files): a file with no id is keyed
+    # by its number, and remote_key is forever -- gallery-dl's own code is asked for its numbers here, in-process (a check, nothing of it ships)
+    try:
+        from gallery_dl.extractor import fanbox as gdl_fanbox
+    except ImportError:
+        gdl_fanbox = None
+    if gdl_fanbox:
+        import html as _html
+        entry = {"id": "3", "creatorId": "artist-a", "feeRequired": 0, "publishedDatetime": "2020-01-02T03:04:05+09:00", "type": "entry", "title": "Old",
+                 "coverImageUrl": "https://pixiv.pximg.net/c/1200x630_90_a2_g5/fanbox/public/images/post/3/cover/c.jpeg",
+                 "body": {"html": '<p><a href="https://downloads.fanbox.cc/images/post/3/x.jpeg?a=1&amp;b=2"><img src="t.jpeg"></a> <a href="https://example.org/">a link</a></p>'
+                                  '<img data-src-original="https://fanbox.pixiv.net/images/entry/3/y.png">',
+                          "images": [img("3", "i3")], "files": [{"id": "f3", "url": "https://downloads.fanbox.cc/files/post/3/f3.pdf", "name": "notes", "extension": "pdf"}]}}
+        fake = types.SimpleNamespace(_meta_user=False, _meta_plan=False, _meta_comments=False, embeds=False, parse_datetime_iso=lambda s: s,
+                                     _sort_map=lambda body, key, ids: gdl_fanbox.FanboxExtractor._sort_map(None, body, key, ids))
+        for info in (entry, dict(infos["7"]["body"]["post"], type="article"), dict(infos["8"]["body"]["post"], type="image")):
+            body, post = gdl_fanbox.FanboxExtractor._extract_post(fake, copy.deepcopy(info))
+            theirs = [(p["num"], p.get("fileId"), _html.unescape(url)) for _msg, url, p in gdl_fanbox.FanboxExtractor._get_urls_from_post(fake, body, post) if not p["isCoverImage"]]
+            ours = [(f["num"], f["file"], f["url"]) for f in pixivfanbox._post_files(copy.deepcopy(info), {})]
+            check(ours == theirs, "post %s: the own listing's files carry gallery-dl's numbers and ids" % info["id"], (ours, theirs))
     # v0.85: gallery-dl asks post.info of EVERY post, the ones the account's plan does not open too (a request each, 2-4 s apart): `fee-max` leaves them out. The list of plans is the
     # site's, written from other tools, so anything unreadable means "not known" and nothing is left out.
     asked, answer = [], {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}, {"creatorId": "Artist-B", "fee": "1000"}, {"creatorId": "artist-b", "fee": 300}]}}
@@ -2339,6 +2398,7 @@ def fanbox_checks():
         _gdl.items, _gdl.available, accounts.logged_in, sync.event = closed_walk, (lambda: True), (lambda key: True), (lambda level, text, artist=None: said.append(text))
         pixivfanbox._told.clear()
         fresh_plans()
+        via_gdl()
         try:
             got = [m for page in pixivfanbox.pages("https://artist-a.fanbox.cc") for m in page]
         finally:
@@ -2397,6 +2457,7 @@ def fanbox_checks():
     answer = {"body": {"plans": [{"creatorId": "artist-a", "fee": 500}]}}
     net.get_json = get_plans
     fresh_plans()
+    via_gdl()
     try:
         site = types.SimpleNamespace(pages=pixivfanbox.pages, LABEL="pixivFanbox")
         fresh, walked, capped, listed = _sync._scan({"id": 0, "url": "https://artist-a.fanbox.cc", "complete": 1, "artist_id": 0}, site, known, {"found": 0})
@@ -2404,6 +2465,7 @@ def fanbox_checks():
         _gdl.items, _gdl.available, accounts.logged_in = real[:3]
         net.get_json = real_get
         fresh_plans()
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
     got = sorted({m.remote_key.split(":")[1] for m in fresh})
     check(got == ["5", "6", "7", "8"] and walked, "a complete source reads past a known pinned post: the new files on the second page are fetched, it stops at the first page whose posts are older and known", (got, walked))
     folder = db.config.USERDATA / "Accounts"
@@ -4189,7 +4251,7 @@ def fanbox_stop_checks():
     real = (_gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json)
     _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = gen, (lambda: True), (lambda key: True), (lambda *a, **k: None), (lambda url, params=None, headers=None: {"body": {}})
     net._state["paused"] = {}
-    pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+    pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
     pixivfanbox._told.clear()
     try:
         walk, value, err = pixivfanbox._walk("https://artist-a.fanbox.cc", "artist-a", None, False), None, None
@@ -4202,9 +4264,10 @@ def fanbox_stop_checks():
             err = e
     finally:
         _gdl.items, _gdl.available, accounts.logged_in, sync.event, net.get_json = real
-        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", own=False)
+        pixivfanbox._verdict.update(stamp=None, at=0.0, text="", gdl=False)
     check(len(asked) == pixivfanbox.SKIP_LIMIT, "the listing stops at the third refused post (not after all of a creator's)", len(asked))
-    check(value == "own" and err is None, "... and the refusal is looked into: Sourcerer's own request is answered, so it lists the creator itself", (value, err))
+    check(value is None and isinstance(err, RuntimeError) and "lists the creator itself" in str(err) and not pixivfanbox._gdl_now(),
+          "... and the refusal is looked into: Sourcerer's own request is answered, so the next look is its own listing again", (value, err))
 
 
 def guard_checks():
