@@ -232,21 +232,24 @@ class _Twins:
     (`apart`), whatever the evidence."""
     MIN = 3                                   # a shorter name says too little (and CJK names are short)
 
-    def __init__(self):
+    def __init__(self, asks=0):
         self.names, self.handles, self.kinds, self.listed, self.attached = {}, {}, {}, {}, 0
         self.owner, self.urls, self.declared, self.named_by, self.alias = {}, {}, {}, {}, {}
         self.keys, self.hkeys, self.close = {}, {}, {}  # card -> its name keys / account-name keys; variant -> cards (`near`)
-        self.mentions, self.pictures, self.asks = {}, {}, PICTURE_ASKS
+        self.mentions, self.pictures, self.wearers, self.looked, self.asks = {}, {}, {}, set(), asks   # asks: pictures it may fetch (`_picture`)
         self.stems = {}                           # stem -> [(card, whether the account is the plain stem)]
         with db.connect() as c:
             for r in c.execute("SELECT id, name, listed, avatar_hash FROM artists ORDER BY id"):
                 self.register(r["id"], r["name"], bool(r["listed"]))
-                if _bits(r["avatar_hash"]) is not None:
-                    self.pictures[r["id"]] = {r["avatar_hash"]}
+                self._wears(r["id"], r["avatar_hash"])
             for r in c.execute("SELECT artist_id, url, links, alias, mentions FROM sources"):
                 self.attach(r["artist_id"], sources.kind_of(r["url"]), r["url"], _loads(r["links"]), r["alias"], _loads(r["mentions"]))
             self.apart = {(r[0], r[1]) for r in c.execute("SELECT a, b FROM apart")}
-        self.common = collections.Counter(h for hs in self.pictures.values() for h in hs)
+
+    def _wears(self, card, h):
+        if _bits(h) is not None:
+            self.pictures.setdefault(card, set()).add(h)
+            self.wearers.setdefault(h, set()).add(card)
 
     def _name(self, artist_id, key):
         if len(key) >= self.MIN:
@@ -345,14 +348,27 @@ class _Twins:
         return bool(self.mentions.get(a, set()) & self.urls.get(b, set()) or self.mentions.get(b, set()) & self.urls.get(a, set()))
 
     def _picture(self, card):
-        """The card's picture hashes -- fetched once when none is kept, while this look may still ask (`asks`)."""
-        if card not in self.pictures and self.asks > 0:
-            self.asks -= 1
-            h = avatars.fingerprint(card)
-            self.pictures[card] = {h} if _bits(h) is not None else set()
-            if h:
-                self.common[h] += 1
-        return {h for h in self.pictures.get(card, ()) if self.common[h] < 3}        # (a picture three cards wear is a site's default)
+        """The card's picture hashes -- a card without one kept asks `avatars.fingerprint`, which fetches only while this combine
+        may still ask (`asks`: only a request counts, never a card that has no picture to fetch)."""
+        if card not in self.looked:
+            self.looked.add(card)
+            h, asked = avatars.fingerprint(card, ask=self.asks > 0)
+            self.asks -= asked
+            self._wears(card, h)
+        return {h for h in self.pictures.get(card, ()) if not self._default(h)}
+
+    def _default(self, h):
+        """A picture three cards wear is a site's default -- unless their names link them into one artist (one artist's pixiv, X
+        and Bluesky often wear one picture). More than MAX_ALIKE cards are never one artist."""
+        cards = sorted(self.wearers.get(h, ()))
+        if len(cards) < 3:
+            return False
+        if len(cards) > MAX_ALIKE:
+            return True
+        group = cards[:1]
+        for a in group:
+            group += [b for b in cards if b not in group and self.related(self.keys.get(a, set()), self.hkeys.get(a, set()), b)]
+        return len(group) < len(cards)
 
     def same_picture(self, a, b):
         return any(bin(_bits(x) ^ _bits(y)).count("1") <= PICTURE_SAME for x in self._picture(a) for y in self._picture(b))
@@ -363,8 +379,9 @@ class _Twins:
 
     def find(self, name, kinds, url=None, links=()):
         """The one card that takes an account called name (at url, naming links) with sources of these kinds, or None.
-        An unsupported site never conflicts. Only what is sure by itself: a name that only says "maybe" gets a card of its own,
-        and `combine` -- after the look -- joins it when its picture or a bio confirms it."""
+        An unsupported site never conflicts. Only what is sure by itself -- the name without its digits (`by_stem`) is, whatever
+        else the names say: a name that only says "maybe" gets a card of its own, and `combine` -- after the look -- joins it when
+        its picture or a bio confirms it."""
         kinds = kinds - {"unsupported"}
         said = self.said(links, url, kinds)
         if said:
@@ -373,9 +390,7 @@ class _Twins:
         handles = {handle_key(url or "")} - {""}
         sure = [i for i in sorted({i for h in handles for i in self.handles.get(h, ())})
                 if not (self.kinds[i] & kinds) and self.sure_handle(names, handles, i)]
-        if sure:
-            return self.pick(sure)
-        return None if any(self.related(names, handles, i) for i in self.candidates(names, handles)) else self.by_stem(url, name, kinds)
+        return self.pick(sure) if sure else self.by_stem(url, name, kinds)
 
     def absorb(self, target, card):
         """The card went into target: its accounts, names, kinds, links and pictures are target's now."""
@@ -394,7 +409,9 @@ class _Twins:
             self.hkeys.setdefault(target, set()).add(h)
         self.declared.setdefault(target, set()).update(self.declared.pop(card, ()))
         self.mentions.setdefault(target, set()).update(self.mentions.pop(card, ()))
-        self.pictures[target] = self.pictures.get(target, set()) | self.pictures.pop(card, set())
+        for h in self.pictures.pop(card, set()):
+            self.wearers[h].discard(card)
+            self._wears(target, h)
         for named in self.named_by.values():
             if card in named:
                 named.discard(card)
@@ -570,15 +587,16 @@ def _look(key):
     return total
 
 
-def combine():
+def combine(fetch=False):
     """Put the cards that are one artist together: every *listed* card (nobody has touched it) joins a card that is the
     same artist and has no source on the same site -- by what the profiles name, by an account name that is sure by itself,
-    or by names that say "maybe" when the cards wear the same picture or a bio names the other (`_Twins`, which fetches up to
-    PICTURE_ASKS pictures to compare); else by the name without its digits (`by_stem`). The older listed card keeps the name when
-    both are listed, a card the user made always does; two of the user's cards that fit are left to them (the merge dialog
-    suggests it), and so is every pair the user said is not one artist. A card that is syncing is skipped until the next time.
-    Returns how many cards went."""
-    twins, gone, done = _Twins(), set(), 0
+    or by names that say "maybe" when the cards wear the same picture or a bio names the other (`_Twins`); else by the name
+    without its digits (`by_stem`). The older listed card keeps the name when both are listed, a card the user made always does;
+    two of the user's cards that fit are left to them (the merge dialog suggests it), and so is every pair the user said is not
+    one artist. A card that is syncing is skipped until the next time. Returns how many cards went.
+    fetch: merge nothing, only fetch (and keep) the pictures the pairs need, up to PICTURE_ASKS -- `look` does that before it
+    takes `_adding`, so a slow picture server never holds the cards of another look back; the real run fetches nothing."""
+    twins, gone, done = _Twins(PICTURE_ASKS if fetch else 0), set(), 0
     with db.connect() as con:
         listed = [r[0] for r in con.execute("SELECT id FROM artists WHERE listed = 1 ORDER BY id")]
         names = {r[0]: r[1] for r in con.execute("SELECT id, name FROM artists")}
@@ -598,15 +616,14 @@ def combine():
             target = twins.pick(said)
         else:
             mine, handles = twins.keys.get(card, set()), twins.hkeys.get(card, set())
-            alike = [i for i in sorted(twins.candidates(mine, handles) - {card} - gone) if twins.related(mine, handles, i)]
-            maybe = [i for i in alike if fits(i)]
+            maybe = [i for i in sorted(twins.candidates(mine, handles)) if fits(i) and twins.related(mine, handles, i)]
             sure = [i for i in maybe if twins.sure_handle(mine, handles, i)] or \
                 [i for i in maybe if len(maybe) <= MAX_ALIKE and twins.confirmed(card, i)]     # (a name many cards have says nothing, and costs pictures)
             target = twins.pick(sure)
-            if target is None and not alike:       # nothing by name: the name without its digits, the weakest evidence (by_stem)
+            if target is None:       # the name without its digits (by_stem), also where the names said "maybe": it is sure by itself
                 target = next((t for t in (twins.by_stem(u, names[card], kinds, {card} | gone, below=card)
                                            for u in sorted(twins.urls.get(card, ()))) if t and not twins.is_apart(card, t)), None)
-        if target is None:
+        if fetch or target is None:
             continue
         try:
             sync.merge(target, card, auto=True)
@@ -711,9 +728,11 @@ def look(only=None, asked=False):
             t.start()
         for t in threads:
             t.join()
-    with _lock, _adding:                                  # (never between two pages of a look that is still adding cards)
-        combine()
-        rename_listed()
+    with _lock:
+        combine(fetch=True)                               # the pictures, before _adding: requests must not hold a look's new cards back
+        with _adding:                                     # (never between two pages of a look that is still adding cards)
+            combine()
+            rename_listed()
 
 
 def _look_one(key):

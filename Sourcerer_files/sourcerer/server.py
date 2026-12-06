@@ -653,11 +653,6 @@ _avatar_gate = threading.Semaphore(3)    # ... at most three at once: a page of 
 _avatar_lock = threading.Lock()
 
 
-def _avatar_make(artist_id, url, headers):
-    """Fetch the picture from the address a site gave, make it 128 px and keep it (avatars.py)."""
-    return avatars.fetch(artist_id, url, headers)
-
-
 def _avatar_again(artist_id, url, headers):
     """A kept picture older than avatars.DAYS: shown as it is, looked for again in the background (once at a time per card; a failure
     keeps the old file and waits ten minutes)."""
@@ -670,7 +665,7 @@ def _avatar_again(artist_id, url, headers):
     def run():
         try:
             with _avatar_gate:
-                _avatar_make(artist_id, url, headers)
+                avatars.fetch(artist_id, url, headers)
         except Exception:
             _avatar_failed[key] = time.monotonic()
         finally:
@@ -698,7 +693,7 @@ def avatar(artist_id):
         if time.monotonic() - _avatar_failed.get(key, -1e9) < 600:
             abort(404)
         try:
-            data = _avatar_make(artist_id, url, row["avatar_headers"])
+            data = avatars.fetch(artist_id, url, row["avatar_headers"])
         except net.SlowDown:
             abort(503)                          # (the site rests: no line per card, and no ten minutes of "failed" -- the picture comes as soon as the rest ends)
         except Exception as e:

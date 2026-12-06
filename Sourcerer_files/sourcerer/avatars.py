@@ -119,20 +119,35 @@ def fetch(artist_id, url, headers):
     return data
 
 
+_no_picture = {}                         # artist id -> the address that gave no picture: not asked again this run (combine looks every few hours)
+
+
 def fingerprint(artist_id, ask=True):
-    """The card's picture hash: the kept file's, else (ask) the picture fetched and kept now. None when it has none or it does not come."""
+    """(the card's picture hash, whether a request was made): the hash kept, else the kept file's, else (ask) the picture fetched and
+    kept now. The hash is None when the card has no picture, a plain one, or it does not come."""
     with db.connect() as con:
         row = con.execute("SELECT avatar_url, avatar_headers, avatar_for, avatar_hash FROM artists WHERE id = ?", (artist_id,)).fetchone()
-    if not row or row["avatar_hash"] or not row["avatar_url"] or not ask:
-        return row and row["avatar_hash"]
+    if not row or row["avatar_hash"] or not row["avatar_url"]:
+        return (row["avatar_hash"] if row else None), False
+    kept = read(artist_id, row["avatar_for"], row["avatar_url"])
+    if kept:                                 # kept before it had a hash (fingerprint_all may not have got to it yet)
+        return _hash_kept(artist_id, kept[0]), False
+    if not ask or _no_picture.get(artist_id) == row["avatar_url"]:
+        return None, False
     try:
-        if not read(artist_id, row["avatar_for"], row["avatar_url"]):
-            fetch(artist_id, row["avatar_url"], row["avatar_headers"])
-            with db.connect() as con:
-                return con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (artist_id,)).fetchone()[0]
+        return imaging.picture_hash(fetch(artist_id, row["avatar_url"], row["avatar_headers"])), True
     except Exception as e:
+        _no_picture[artist_id] = row["avatar_url"]
         log.info("profile picture of card %d: %s", artist_id, net.reason(e))
-    return None
+        return None, True
+
+
+def _hash_kept(artist_id, data):
+    h = imaging.picture_hash(data)
+    if h:
+        with db.connect() as con:
+            con.execute("UPDATE artists SET avatar_hash = ? WHERE id = ?", (h, artist_id))
+    return h
 
 
 def fingerprint_all():
@@ -141,12 +156,8 @@ def fingerprint_all():
         rows = con.execute("SELECT id, avatar_url, avatar_for FROM artists WHERE avatar_for IS NOT NULL AND avatar_hash IS NULL").fetchall()
     done = 0
     for r in rows:
-        kept = read(r["id"], r["avatar_for"], r["avatar_for"])
-        h = kept and imaging.picture_hash(kept[0])
-        if h:
-            with db.connect() as con:
-                con.execute("UPDATE artists SET avatar_hash = ? WHERE id = ?", (h, r["id"]))
-            done += 1
+        kept = read(r["id"], r["avatar_for"], r["avatar_url"])      # (a file of an address the card no longer has is no evidence)
+        done += bool(kept and _hash_kept(r["id"], kept[0]))
     if done:
         log.info("%d kept profile pictures fingerprinted", done)
 

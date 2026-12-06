@@ -481,15 +481,26 @@ function picOf(a) {
   var hi = parseInt(h.slice(0, 8), 16), lo = parseInt(h.slice(8), 16), n = pop32(hi) + pop32(lo);
   return n >= 6 && n <= 58 ? [hi, lo, h] : null;
 }
-// A picture three cards wear is a site's default, not the artist's (follows._Twins: the same rule).
-var PICS = { list: null, common: null };
-function commonPictures() {
+// A picture three cards wear is a site's default, not the artist's -- unless their names link them into one artist: one artist's
+// pixiv, X and Bluesky often wear one picture. More than MAX_SHARERS cards are never one artist. (follows._Twins._default: the same rule.)
+var PICS = { list: null, defaults: null };
+function defaultPictures() {
   if (PICS.list !== S.artists) {
-    var n = Object.create(null);
-    (S.artists || []).forEach(function (a) { if (a.avatar_hash) n[a.avatar_hash] = (n[a.avatar_hash] || 0) + 1; });
-    PICS = { list: S.artists, common: n };
+    var by = Object.create(null), d = Object.create(null);
+    (S.artists || []).forEach(function (a) { if (a.avatar_hash) (by[a.avatar_hash] = by[a.avatar_hash] || []).push(a); });
+    Object.keys(by).forEach(function (h) { if (by[h].length >= 3 && (by[h].length > MAX_SHARERS || !oneByName(by[h]))) d[h] = true; });
+    PICS = { list: S.artists, defaults: d };
   }
-  return PICS.common;
+  return PICS.defaults;
+}
+// Whether the cards' names (in common, or a letter apart) link them all into one group.
+function oneByName(cards) {
+  var ps = cards.map(function (a) { var p = { names: namesOf(a), handles: handlesOf(a), shown: {} }; p.all = p.names.concat(p.handles); return p; });
+  var group = [0];
+  for (var i = 0; i < group.length; i++) for (var j = 0; j < ps.length; j++) {
+    if (group.indexOf(j) < 0 && (common(ps[group[i]].all, ps[j].all) || nearNames(ps[group[i]], ps[j]))) group.push(j);
+  }
+  return group.length === ps.length;
 }
 function picDistance(p, q) { return p.pic && q.pic ? pop32((p.pic[0] ^ q.pic[0]) >>> 0) + pop32((p.pic[1] ^ q.pic[1]) >>> 0) : -1; }
 function samePicture(p, q) { var d = picDistance(p, q); return d >= 0 && d <= 6; }      // (follows.PICTURE_SAME)
@@ -497,7 +508,7 @@ function samePicture(p, q) { var d = picDistance(p, q); return d >= 0 && d <= 6;
 function profileOf(a) {
   var shown = {}, at = {}, names = namesOf(a, shown), handles = handlesOf(a, at), pic = picOf(a);
   return { a: a, key: nameKey(a.name), names: names, shown: shown, handles: handles, at: at, stems: stemsOf(handles),
-           links: linksOf(a), mentions: mentionsOf(a), urls: urlsOf(a), pic: pic && (commonPictures()[pic[2]] || 0) < 3 ? pic : null };
+           links: linksOf(a), mentions: mentionsOf(a), urls: urlsOf(a), pic: pic && !defaultPictures()[pic[2]] ? pic : null };
 }
 
 // ---- why two cards look like one artist ---------------------------------------------------
