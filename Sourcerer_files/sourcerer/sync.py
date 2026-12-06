@@ -741,10 +741,10 @@ def merge(into_id, other_id, auto=False):
         # file (path NULL) and the other card holds the real one, the file goes to the record -- or it
         # would stay in the folder with no card knowing it, and be downloaded a second time.
         for f in con.execute("SELECT * FROM files WHERE artist_id = ? AND path IS NOT NULL", (other_id,)).fetchall():
-            con.execute("UPDATE files SET path = ?, sha256 = ?, phash = ?, width = ?, height = ?, size = ?, "
+            con.execute("UPDATE files SET path = ?, sha256 = ?, phash = ?, width = ?, height = ?, size = ?, adopted = ?, "
                         "post_url = COALESCE(post_url, ?), posted = COALESCE(posted, ?) "
                         "WHERE artist_id = ? AND remote_key = ? AND path IS NULL",
-                        (f["path"], f["sha256"], f["phash"], f["width"], f["height"], f["size"],
+                        (f["path"], f["sha256"], f["phash"], f["width"], f["height"], f["size"], f["adopted"],
                          f["post_url"], f["posted"], into_id, f["remote_key"]))
         con.execute("UPDATE OR IGNORE failures SET artist_id = ? WHERE artist_id = ?", (into_id, other_id))
         master = a["master_source_id"]
@@ -1580,7 +1580,7 @@ def _record(con, artist, src, media, sha, path, phash, width, height, size, stam
     elif not (old["path"] and os.path.isfile(old["path"])):
         if path:
             con.execute("UPDATE files SET source_id = ?, sha256 = ?, path = ?, phash = ?, width = ?, height = ?, size = ?, "
-                        "stamp = COALESCE(?, stamp) WHERE id = ?", (src["id"], sha, path, phash, width, height, size, stamp, old["id"]))
+                        "stamp = COALESCE(?, stamp), adopted = 0 WHERE id = ?", (src["id"], sha, path, phash, width, height, size, stamp, old["id"]))
         elif old["path"]:                      # fetched again and it is a copy of a file kept elsewhere: no path left, so it stays known
             con.execute("UPDATE files SET path = NULL WHERE id = ?", (old["id"],))
 
@@ -1649,6 +1649,9 @@ def _adopt(artist, src, media, folder, cur):
         if known and not con.execute("SELECT 1 FROM archive WHERE remote_key = ?", (media.remote_key,)).fetchone():
             return False                                      # ... or adopted it from the archive: one file, one row
         _record(con, artist, src, media, sha, path, phash, width, height, size)
+        # A file that was there before Sourcerer is the user's: _decide never deletes it for a better copy (one from the archive keeps its mark).
+        con.execute("UPDATE files SET adopted = ? WHERE artist_id = ? AND remote_key = ? AND path = ?",
+                    (known["adopted"] if known else 1, artist["id"], media.remote_key, path))
         con.execute("DELETE FROM archive WHERE remote_key = ?", (media.remote_key,))
     with _lock:
         cur["existing"] += 1
@@ -1664,7 +1667,8 @@ def _sha256(path):
 
 
 def _decide(artist, src, sha, phash, width, height, size):
-    """(keep the new file?, files it replaces)."""
+    """(keep the new file?, files it replaces). A file that was in the folder before Sourcerer (adopted) is never replaced: the better
+    copy is kept beside it."""
     if artist["dedupe"] == "keep_all":
         return True, []
     # Not every file of the artist is statted for every new file (quadratic, and under the save lock): the sha is an
@@ -1677,15 +1681,16 @@ def _decide(artist, src, sha, phash, width, height, size):
         if not phash:
             return True, []
         rows = con.execute(
-            "SELECT id, source_id, path, phash, width, height, size FROM files "
+            "SELECT id, source_id, path, phash, width, height, size, adopted FROM files "
             "WHERE artist_id = ? AND path IS NOT NULL AND phash IS NOT NULL AND source_id IS NOT ?",
             (artist["id"], src["id"])).fetchall()
     same = [r for r in rows if imaging.distance(r["phash"], phash) <= imaging.SIMILAR and os.path.exists(r["path"])]
     if not same:
         return True, []
     master = artist["master_source_id"] if artist["dedupe"] == "master" else None
+    mine = [r for r in same if not r["adopted"]]
     if master and src["id"] == master:
-        return True, same
+        return True, mine
     if master and any(r["source_id"] == master for r in same):
         return False, []
 
@@ -1693,7 +1698,7 @@ def _decide(artist, src, sha, phash, width, height, size):
         return ((w or 0) * (h or 0), s or 0)
     best = max(quality(r["width"], r["height"], r["size"]) for r in same)
     if quality(width, height, size) > best:
-        return True, same
+        return True, mine
     return False, []
 
 
@@ -1936,7 +1941,7 @@ def restamp():
 
 
 def _remove(path):
-    """A copy that lost to a better one. Only ever a file Sourcerer itself put there."""
+    """A copy that lost to a better one. Only ever a file Sourcerer itself put there (_decide leaves an adopted one alone)."""
     try:
         os.remove(path)
     except OSError as e:

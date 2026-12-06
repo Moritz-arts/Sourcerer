@@ -167,6 +167,10 @@ COLUMNS = {
         "height": "INTEGER",
         "size": "INTEGER",
         "stamp": "REAL",                  # the time its saved file was given (sync._stamp): the order it was posted in, kept for the next run and for a file fetched again
+        "adopted": "INTEGER NOT NULL DEFAULT 0",   # 1: the file was in the folder before Sourcerer took it over (sync._adopt): never deleted for a better copy
+    },
+    "archive": {
+        "adopted": "INTEGER NOT NULL DEFAULT 0",   # (carried from files, so a card made again knows the file is the user's own)
     },
 }
 

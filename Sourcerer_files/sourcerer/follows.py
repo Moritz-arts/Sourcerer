@@ -860,8 +860,8 @@ def _drop(mine_of, keys, label):
     with db.connect() as con:
         con.executemany("DELETE FROM sources WHERE id = ?", [(i,) for i in drop])
         for a in gone:
-            con.execute("INSERT OR REPLACE INTO archive (remote_key, sha256, path, post_url, posted, phash, width, height, size) SELECT remote_key, sha256, "
-                        "path, post_url, posted, phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL", (a,))
+            con.execute("INSERT OR REPLACE INTO archive (remote_key, sha256, path, post_url, posted, phash, width, height, size, adopted) SELECT remote_key, sha256, "
+                        "path, post_url, posted, phash, width, height, size, adopted FROM files WHERE artist_id = ? AND path IS NOT NULL", (a,))
             con.execute("DELETE FROM artists WHERE id = ?", (a,))
         con.executemany("DELETE FROM followed WHERE url = ?", [(u,) for u in mine])
         for key in keys:

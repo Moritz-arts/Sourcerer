@@ -638,8 +638,8 @@ def delete_artist(artist_id):
     avatars.forget(artist_id)                    # (the kept profile picture goes with the card -- first: the card's name is what finds the file)
     with db.connect() as con:
         con.execute("INSERT OR REPLACE INTO archive (remote_key, sha256, path, post_url, posted, "
-                    "phash, width, height, size) SELECT remote_key, sha256, path, post_url, posted, "
-                    "phash, width, height, size FROM files WHERE artist_id = ? AND path IS NOT NULL",
+                    "phash, width, height, size, adopted) SELECT remote_key, sha256, path, post_url, posted, "
+                    "phash, width, height, size, adopted FROM files WHERE artist_id = ? AND path IS NOT NULL",
                     (artist_id,))
         con.execute("DELETE FROM artists WHERE id = ?", (artist_id,))
     return jsonify(ok=True)
