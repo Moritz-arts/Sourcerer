@@ -1600,6 +1600,13 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
 - **A refused Mastodon token is sent once** (`mastodon._dead`): net counts a
   login's 401s, three rest the whole server, and the visitor fallback made
   every request send the dead token first. A new login is another token.
+- **An artist on a Mastodon server one has no account on is read through one's own** (v0.106, `mastodon.pages` -> `_pages_via`, `_through`, `_read`; README's plan): a server that shows its
+  accounts to its own users only answers a visitor 401, and the card said "log in to that server". With a Mastodon login elsewhere (`_mine`, not when the artist's own server has a login), its
+  server is asked for its copy of the account (`_their_id`: `accounts/lookup` with `user@host`, else a resolving search) and of its statuses -- **what that server knows**, which is what reached
+  it, not always the whole history (said once a run in the log). The artist's own original (`remote_url`) is fetched first, and **a file keeps the key the artist's own server gives it** (Mastodon
+  writes the media id into the address in groups of three digits, `_PARTITION`), so the files are not fetched again the day that server answers; an address with no id (another software) is
+  keyed `via:<the login server's id>`. The walk's cursor is `via:<id>` and is only used by such a walk. `profile` goes the same way. `checks.py` (`mastodon_via_checks`); **not seen against a real
+  server that refuses visitors**.
 - **Browse is the gallery, and the window** (`#browse`; there is no Cards view): the
   artists left, one artist's posts -- or "All artists", one timeline over every card
   (`gallery.open_gallery(None)`) -- right. The filter is **by site** (`G.hidden`, a label
