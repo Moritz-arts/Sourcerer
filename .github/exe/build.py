@@ -49,6 +49,7 @@ def freeze(out, onefile):
         "--specpath", str(spec_dir), "--paths", str(FILES),
         "--add-data", "%s%sstatic" % (FILES / "static", sep),
         "--add-data", "%s%s." % (FILES / "VERSION", sep),
+        "--add-data", "%s%s." % (FILES / "LICENSE.txt", sep),
         # gallery-dl loads its extractors by name at run time, which no import scan sees.
         "--collect-submodules", "gallery_dl", "--copy-metadata", "gallery-dl",
         # Pulled in by libraries that only mention them; a build tool is not part of a program.
