@@ -29,7 +29,10 @@ one is shown as a warning until the user logs in again.
 Forums behind Cloudflare's bot check let only a browser through. The login
 window is one: the pass it earns (cf_clearance) is saved with its cookies,
 and with it the window's User-Agent, which the pass is bound to -- requests
-to that forum then carry both.
+to that forum then carry both. A forum that shows its pages to visitors needs no
+login for that: *Pass the check only* opens its front page in the window and keeps
+the pass alone (a "visitor pass": no login, `visitor` in the file, logged_in() is
+False); the forum's check met again marks it run out (pass_ran_out).
 """
 import datetime
 import json
@@ -82,6 +85,7 @@ _lock = threading.Lock()
 CHANGED = []                    # callbacks(key, how): "new", "renewed" or "logout"
 _pending = {}                   # key -> "waiting" | "done" | "failed: why" | "cancelled"
 _bases = {}                     # forum key -> base URL a login window was opened with
+_passing = set()                # forum keys whose window passes the check only (login_in_window(visitor=True))
 
 
 def waiting(key):
@@ -373,6 +377,14 @@ def _fresh(cookie):
     return not expires or expires > time.time()
 
 
+def pass_ran_out(url):
+    """A forum read with a visitor pass showed its Cloudflare check again: the pass ran out (its row says to renew it). Once, not per request."""
+    key = account_for(url)
+    data = load(key) if key and key.startswith("xenforo:") else None
+    if data and data.get("visitor") and data.get("state") != "expired" and not logged_in(key):
+        mark(key, False, "the forum showed its Cloudflare check again")
+
+
 def secrets(key):
     """A token or key login's saved data while it is logged in, else None."""
     return load(key) if logged_in(key) else None
@@ -394,12 +406,16 @@ def accounts():
     for key in sorted(fixed + rest, key=lambda k: (ORDER.index(k.split(":", 1)[0]), k)):
         data = load(key) or {}
         is_in = logged_in(key)
+        visitor = bool(data.get("visitor")) and not is_in
+        if visitor and not any(c["name"] == "cf_clearance" and _fresh(c) for c in data.get("cookies") or []):
+            data = dict(data, state="expired", why=data.get("why") or "the pass's time is up")     # (by the cookie's own date: nothing is asked)
         group = key.split(":", 1)[0]
         out.append({"key": key, "label": label(key), "kind": kind(key), "group": GROUPS.get(group, ""),
                     "logged_in": is_in, "saved": data.get("saved", ""), "how": data.get("how", ""),
-                    "pending": _pending.get(key, ""), "state": data.get("state", "") if is_in else "",
+                    "pending": _pending.get(key, ""), "state": data.get("state", "") if is_in or visitor else "",
                     "why": data.get("why", ""), "checked": data.get("checked", ""),
-                    "base": data.get("base", ""), "user": data.get("user", "") if is_in else ""})
+                    "base": data.get("base", ""), "user": data.get("user", "") if is_in else "",
+                    "visitor": visitor, "passing": key in _passing})
     return out
 
 
@@ -413,7 +429,7 @@ def _known(key):
 
 # ---- logging in in a window --------------------------------------------------------
 
-def login_in_window(key, base=None, url=None, finish=None, ask=None):
+def login_in_window(key, base=None, url=None, finish=None, ask=None, visitor=False):
     """Open a login page in a window of its own and wait, in the background,
     for the login to show. Returns at once.
 
@@ -422,6 +438,8 @@ def login_in_window(key, base=None, url=None, finish=None, ask=None):
     the page that shows the code, and finish turns it into the saved login.
     ask(window) says where the answer is instead (Misskey's MiAuth has none on
     the page: Sourcerer asks the server): it returns what finish takes, or None.
+    visitor: a forum's front page instead of its login, kept once Cloudflare's pass is there
+    (a login made in that window anyway is kept as a login).
     """
     import webview
     if base and key.startswith("xenforo:"):
@@ -430,14 +448,18 @@ def login_in_window(key, base=None, url=None, finish=None, ask=None):
         title, ok = label(key), None
     else:
         title, url, _domains, ok = describe(key, base)
+    visitor = visitor and key.startswith("xenforo:")
     with _lock:
         if _pending.get(key) == "waiting":
             return
         _pending[key] = "waiting"
-    window = webview.create_window("Log in to %s - Sourcerer" % title, url, width=520, height=760)
+        (_passing.add if visitor else _passing.discard)(key)
+    extra = {"base": url[:-len(XF_LOGIN)]} if key.startswith("xenforo:") else {}
+    if visitor:
+        url, extra["visitor"] = extra["base"] + "/", True
+    window = webview.create_window(("Pass the check of %s - Sourcerer" if visitor else "Log in to %s - Sourcerer") % title, url, width=520, height=760)
     closed = threading.Event()
     window.events.closed += closed.set
-    extra = {"base": url[:-len(XF_LOGIN)]} if key.startswith("xenforo:") else {}
     threading.Thread(target=_watch, args=(key, window, ok, closed, extra, finish, ask),
                      daemon=True, name="login-" + key).start()
 
@@ -456,6 +478,14 @@ def _page_says_logged_in(key, window):
     script = next((js for prefix, js in _PAGE_SAYS.items() if key.startswith(prefix)), None)
     try:
         return bool(script) and window.evaluate_js(script) is True
+    except Exception:
+        return False
+
+
+def _forum_page(window):
+    """Whether the window shows one of the forum's own pages (XenForo's <html id="XF">), not a check of Cloudflare's."""
+    try:
+        return window.evaluate_js("document.documentElement.id === 'XF'") is True
     except Exception:
         return False
 
@@ -495,7 +525,8 @@ def _oauth_code(window, host):
 def _watch(key, window, ok, closed, extra, finish, ask=None):
     deadline = time.monotonic() + LOGIN_MINUTES * 60
     found = code = at = None
-    rerouted = not (key.startswith("xenforo:") and extra.get("base"))      # a forum's login page is tried by its other route once
+    plain = 0                           # looks at a forum page with no pass (visitor): the forum asks no check
+    rerouted = extra.get("visitor") or not (key.startswith("xenforo:") and extra.get("base"))      # a forum's login page is tried by its other route once
     while not closed.is_set() and time.monotonic() < deadline:
         time.sleep(1.5 if rerouted else 0.4)         # a bare 403 is swapped quickly: the window shows it meanwhile
         try:        # where the window is, for the log: a forum's 403 page has no address bar to read
@@ -526,10 +557,19 @@ def _watch(key, window, ok, closed, extra, finish, ask=None):
             continue
         if ok({c["name"]: c["value"] for c in cookies}):
             found = cookies
+            extra.pop("visitor", None)          # (logged in after all: a login, not a pass)
             break
         if _page_says_logged_in(key, window):
             found, extra["page_login"] = cookies, True
+            extra.pop("visitor", None)
             break
+        if extra.get("visitor") and _forum_page(window):
+            if any(c["name"] == "cf_clearance" for c in cookies):
+                found = cookies
+                break
+            plain += 1
+            if plain >= 4:              # (six seconds of the forum's pages and no pass: there is no check to pass)
+                break
     if code:
         _finish(key, finish, code)
     elif found:
@@ -537,10 +577,13 @@ def _watch(key, window, ok, closed, extra, finish, ask=None):
             extra["ua"] = window.evaluate_js("navigator.userAgent") or ""
         except Exception:
             pass
-        save(key, found, "login window", **extra)
+        save(key, found, "visitor pass" if extra.get("visitor") else "login window", **extra)
         _pending[key] = "done"
+    elif plain >= 4:
+        _pending[key] = "failed: the forum showed its pages without a Cloudflare check -- Sourcerer needs no pass for it"
     else:
         _pending[key] = "cancelled" if closed.is_set() else "failed: no login within %d minutes" % LOGIN_MINUTES
+    _passing.discard(key)
     if not closed.is_set():
         try:
             window.destroy()

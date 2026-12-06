@@ -1821,7 +1821,7 @@ def get_accounts():
     open, a window closed too early) -- and what "Add account" offers. A site without a
     login has no row; it is added from the list of types."""
     from .sources import booru
-    rows = [a for a in accounts.accounts() if _shown(a["key"]) and (a["logged_in"] or a["pending"])]
+    rows = [a for a in accounts.accounts() if _shown(a["key"]) and (a["logged_in"] or a["pending"] or a["visitor"])]
     for a in rows:
         if a["kind"] == "api_key":
             a.update(booru.login_help(a["key"]))
@@ -1923,7 +1923,7 @@ def account_login():
                                  "Is it a Mastodon server?" % (server, net.reason(e))), 502
         login(url, finish)
     else:
-        accounts.login_in_window(key, base)
+        accounts.login_in_window(key, base, visitor=bool(body.get("visitor")))     # (visitor: a forum's Cloudflare pass alone, no login)
         return jsonify(ok=True, key=key)
     return jsonify(ok=True, key=key, opened=url if WINDOW is None else "")
 

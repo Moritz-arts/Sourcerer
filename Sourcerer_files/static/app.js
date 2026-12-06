@@ -3170,13 +3170,17 @@ function paintUsage() {
 
 function accState(a) {
   var expired = a.logged_in && a.state === "expired";
-  return a.pending === "waiting" ? "Waiting for you to log in " + (S.window ? "in the other window…" : "on the page that opened in your browser…")
+  return a.pending === "waiting" && a.passing ? "Waiting for the forum's check in the other window – no need to log in…"
+    : a.pending === "waiting" ? "Waiting for you to log in " + (S.window ? "in the other window…" : "on the page that opened in your browser…")
     : a.pending === "code" ? "Allow Sourcerer on the page that opened in your browser, then paste the code it shows here."
     : expired ? "The login has run out" + (a.checked ? " (noticed " + ago(a.checked) + ")" : "") + " – log in again."
     : a.logged_in && a.rest ? "Works, but the site rests until " + restUntil(a.rest.until) + ": " + a.rest.why
     : a.logged_in ? "Logged in" + (a.user ? " as " + a.user : "") + (a.checked ? " · checked " + ago(a.checked) : "")
     : a.pending.indexOf("failed: ") === 0 ? a.pending.slice(8)
     : a.pending === "cancelled" ? "Login window closed before the login was finished."
+    : a.visitor && a.state === "expired" ? "The Cloudflare pass has run out (" + a.why + ") – renew it, or log in."
+    : a.visitor && a.rest ? "Visitor pass, but the forum rests until " + restUntil(a.rest.until) + ": " + a.rest.why
+    : a.visitor ? "Visitor pass: Sourcerer reads the forum as a visitor, with the Cloudflare pass the window earned"
     : "Not logged in";
 }
 
@@ -3204,11 +3208,11 @@ function accFields(a) {
 }
 
 function accBox(a, win) {
-  var expired = a.logged_in && a.state === "expired", waiting = a.pending === "waiting";
+  var expired = a.logged_in && a.state === "expired", waiting = a.pending === "waiting", ranOut = a.visitor && a.state === "expired";
   var key = esc(a.key), need = !a.logged_in || expired || a.pending === "code", fields = need && !waiting ? accFields(a) : "";
   var byWindow = a.kind === "window";      // (Mastodon and Misskey open the server's page in the browser when there is no window)
   // Green: the login works. Orange: it works but the site rests. Red: it ran out. Hollow: not logged in.
-  var dot = waiting || S.accChecking[a.key] ? "checking" : expired ? "error" : a.logged_in && a.rest ? "warn" : a.logged_in ? "ok" : "blank";
+  var dot = waiting || S.accChecking[a.key] ? "checking" : expired || ranOut ? "error" : (a.logged_in || a.visitor) && a.rest ? "warn" : a.logged_in || a.visitor ? "ok" : "blank";
   var btns = "";
   if (!waiting) {
     if (need) {
@@ -3221,14 +3225,17 @@ function accBox(a, win) {
       btns += '<button type="button" data-acc="check" title="Ask the site whether the login still works"' +
         (S.accChecking[a.key] ? " disabled" : "") + ">Check</button>" + '<button type="button" class="logout" data-acc="logout">Log out</button>';
     } else {
-      btns += '<button type="button" data-acc="drop" title="Forget this attempt">Remove</button>';   // a login that failed or was closed
+      // A forum behind Cloudflare that shows its pages to visitors: the pass alone, no login.
+      if (a.key.indexOf("xenforo:") === 0 && win) btns += '<button type="button" data-acc="pass" title="Open the forum in a window, pass its Cloudflare check there and keep only the pass">' +
+        (a.visitor ? "Renew pass" : "Pass the check only") + "</button>";
+      btns += '<button type="button" data-acc="drop" title="' + (a.visitor ? "Forget the pass" : "Forget this attempt") + '">Remove</button>';   // a login that failed or was closed, or a pass
     }
     // A forum may refuse the embedded window (403): its cookies.txt from a normal browser is the way in.
     if (a.kind === "window" && (!win || a.key.indexOf("xenforo:") === 0)) btns +='<button type="button" data-acc="import" title="Import a cookies.txt">Import&hellip;</button>';
   }
   var meter = accUsageBar(a);
-  return '<form class="accbox' + (expired ? " expired" : "") + (meter ? " metered" : "") + (a.key === S.accFocus ? " focus" : "") + '" data-key="' + key + '" data-kind="' + a.kind + '">' +
-    accId(a.key.split(":")[0], dot, a.group || a.label, a.group ? a.label : "", accState(a), dot === "warn" ? "warn" : expired ? "bad" : "", meter) +
+  return '<form class="accbox' + (expired || ranOut ? " expired" : "") + (meter ? " metered" : "") + (a.key === S.accFocus ? " focus" : "") + '" data-key="' + key + '" data-kind="' + a.kind + '">' +
+    accId(a.key.split(":")[0], dot, a.group || a.label, a.group ? a.label : "", accState(a), dot === "warn" ? "warn" : expired || ranOut ? "bad" : "", meter) +
     (fields ? '<div class="acc-fields">' + fields + "</div>" : "") +
     '<div class="acc-btns">' + btns + "</div>" +
     '<p class="error">' + esc(S.accError[a.key] || "") + "</p></form>";
@@ -3289,6 +3296,8 @@ function accAdd(d) {
   var needsWindow = window_ && !S.window;
   var btns = '<button type="submit" class="primary"' + (!go || S.accBusy.add || needsWindow ? " disabled" : "") +
     (needsWindow ? ' title="Needs Sourcerer\'s own window"' : "") + ">Log in</button>";
+  if (t && t.type === "xenforo" && S.window) btns += '<button type="button" data-acc="pass-add"' + (!go || S.accBusy.add ? " disabled" : "") +
+    ' title="A forum behind Cloudflare that shows its pages to visitors: open it in a window, pass the check there and keep only the pass">Pass the check only</button>';
   if (t && t.kind === "window" && (!S.window || t.type === "xenforo")) btns +='<button type="button" data-acc="import-add" title="Import a cookies.txt">Import&hellip;</button>';
   btns += '<button type="button" data-acc="cancel">Cancel</button>';
   return '<form class="accbox adding' + (S.accFocus === "add" ? " focus" : "") + '" data-key="add" data-add="1" data-kind="' + (t ? t.kind : "") + '">' +
@@ -3467,6 +3476,13 @@ $("acc-grid").addEventListener("click", function (e) {
     return $("acc-file").click();
   }
   if (act === "check") return accCheck([key]);
+  if (act === "pass" || act === "pass-add") {
+    var place = act === "pass-add" ? addPlace(b.form, "xenforo").trim() : "";
+    if (act === "pass-add" && !place) return (b.form.elements.forum || b.form.elements.pick).focus();
+    b.disabled = true;
+    return accLogin(place ? { forum: place, visitor: true } : { key: key, visitor: true })
+      .then(function () { if (act === "pass-add") { addClosed(); return loadAccounts(); } }).catch(fail).then(function () { b.disabled = false; });
+  }
   if (act === "login") {
     b.disabled = true;
     return accLogin({ key: key }).catch(fail).then(function () { b.disabled = false; });
