@@ -128,7 +128,7 @@ site's terms allow. X, forums, Fantia and PoiPiku are read with
 - pixivFanbox: edited posts picked up, and one feed of the supported creators' newest posts
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
-- Resuming a long first sync where it stopped, a date filter in the gallery
+- Resuming a long first sync where it stopped
 
 ## For developers
 

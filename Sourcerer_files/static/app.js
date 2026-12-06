@@ -1455,10 +1455,16 @@ function galEnd(g) {
     var since = new Date(g.since * 1000).toLocaleDateString();
     el.innerHTML = esc(g.items.length ? plural(g.items.length, "picture") + " since " + since : "Nothing posted since " + since) +
       ' <button type="button" class="mini" id="gal-older">Load older posts</button>';
+  } else if (whenOn() && g.items.length) {
+    var shown = g.items.filter(function (it) { return it && !whenOut(it); }).length;
+    el.innerHTML = g.pastWhen && !g.done ? esc(plural(shown, "picture") + " in these dates; the next posts are older") +
+      ' <button type="button" class="mini" id="gal-further">Look further</button>'
+      : esc(!g.done ? "" : plural(shown, "picture") + " in these dates – that is all");
   } else el.textContent = !g.done ? "" : g.items.length ? plural(g.items.length, "picture") + " – that is all" : "Nothing found.";
 }
 $("gal-end").addEventListener("click", function (e) {
   var g = G;
+  if (e.target.closest("#gal-further") && g) { g.pastWhen = false; moreGallery(); return; }
   if (!e.target.closest("#gal-older") || !g || !g.id) return;
   e.target.closest("#gal-older").disabled = true;
   api("POST", "/api/gallery/older", { gallery: g.id }).then(function (d) {
@@ -1496,14 +1502,15 @@ function moreGallery() {
     g.loading = d.loading; g.newPosts = d.new_posts;
     var start = g.items.length;
     g.items = g.items.concat(d.items);
+    g.pastWhen = WHEN.from !== null && d.items.length > 0 && d.items.every(function (it) { var at = itemDate(it); return at && at.getTime() < WHEN.from; });
     if (g !== G) return;                        // kept aside: shown from memory when it comes back
     $("gal-grid").insertAdjacentHTML("beforeend", d.items.map(function (it, k) { return tileHtml(it, start + k); }).join(""));
     galWatch(); galDays(); galLayout();
     galSources(d.sources); galHead();
     if (g.loading) galPoll(g);
     galEnd(g);
-    // The observer fires on a change only: while the end is still in sight, ask on.
-    if (!g.done && d.items.length && galEndNear()) setTimeout(moreGallery, 50);
+    // The observer fires on a change only: while the end is still in sight, ask on -- but not past the start of the date filter (galEnd offers to).
+    if (!g.done && d.items.length && !g.pastWhen && galEndNear()) setTimeout(moreGallery, 50);
   }).catch(function (e) {
     g.busy = false;
     if (g !== G) return;
@@ -1629,6 +1636,51 @@ function galFoldGroup(key) {
   galDays(); galLayout();
 }
 
+// ---- The date filter: only the posts of a time span -----------------------------------------------------------------------------------
+// It only hides, like the site chips: nothing is asked for it, and the gallery pages on while what it shows is not in reach yet (the end of the
+// grid stays in sight), up to a page that is all older than its start. A post with no date (PoiPiku's, some forums') has no place in a span, so
+// a filter hides it. Kept across artists for the session, never stored: a filter nobody remembers setting would read as missing posts.
+var WHEN = { from: null, to: null };                 // ms: the start of the first day, the end of the last; null is open
+function whenOn() { return WHEN.from !== null || WHEN.to !== null; }
+function whenOut(it) {
+  if (!whenOn()) return false;
+  var at = it && itemDate(it);
+  if (!at) return true;
+  var t = at.getTime();
+  return (WHEN.from !== null && t < WHEN.from) || (WHEN.to !== null && t > WHEN.to);
+}
+function tileOut(it) { return !!G.hidden[it.source] || whenOut(it); }
+function galFilter() {
+  $$("#gal-grid .gal-tile").forEach(function (t) { var it = G.items[+t.dataset.i]; t.classList.toggle("hidden", !it || tileOut(it)); });
+}
+function isoDay(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function whenSet(from, to) {
+  if (from && to && from > to) { var x = from; from = to; to = x; }
+  $("gal-from").value = from; $("gal-to").value = to;
+  WHEN.from = from ? postedDate(from).getTime() : null;
+  WHEN.to = to ? postedDate(to).getTime() + 864e5 - 1 : null;
+  $("gal-when").classList.toggle("on", whenOn());
+  $("gal-when-text").textContent = !whenOn() ? "Any date" : from && to ? (from === to ? from : from + " – " + to) : from ? "From " + from : "Until " + to;
+  if (!G) return;
+  G.pastWhen = false;
+  galFilter(); galDays(); galLayout(); galEnd(G);
+  if (galEndNear()) moreGallery();
+}
+$("gal-when").addEventListener("click", function () {
+  var pop = $("gal-when-pop");
+  pop.classList.toggle("hidden");
+  this.setAttribute("aria-expanded", !pop.classList.contains("hidden"));
+});
+$("gal-when-pop").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-days]");
+  if (b) { var now = new Date(); whenSet(isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (+b.dataset.days - 1))), ""); }
+  if (e.target.closest("#gal-when-clear")) whenSet("", "");
+});
+["gal-from", "gal-to"].forEach(function (id) { $(id).addEventListener("change", function () { whenSet($("gal-from").value, $("gal-to").value); }); });
+document.addEventListener("click", function (e) {
+  if (!e.target.closest(".gal-when")) { $("gal-when-pop").classList.add("hidden"); $("gal-when").setAttribute("aria-expanded", "false"); }
+});
+
 function tileHtml(it, i) {
   var proxied = /^\/api\/gallery\//.test(it.thumb || "");
   var picture = it.thumb
@@ -1636,7 +1688,7 @@ function tileHtml(it, i) {
     : '<span class="gal-noimg">' + icon(it.video ? "play" : "photo") + "</span>";
   var who = G.all ? it.artist + " · " + it.source : it.source;
   var name = G.all ? '<span class="gal-name">' + esc(it.artist) + "</span>" : "";      // "All artists": whose picture it is, beside the mark
-  return '<button type="button" class="gal-tile' + (G.hidden[it.source] ? " hidden" : "") + (G.sel && G.sel.has(i) ? " sel" : "") +
+  return '<button type="button" class="gal-tile' + (tileOut(it) ? " hidden" : "") + (G.sel && G.sel.has(i) ? " sel" : "") +
     (G.downloading[it.id] ? " busy" : "") + '" data-i="' + i +
     (it.ar ? '" data-ar="' + it.ar : it.w && it.h ? '" data-ar="' + galRatio(it.w, it.h) : "") +
     '" data-src="' + esc(it.source) + '" title="' + esc(who + (it.posted ? " · " + it.posted.slice(0, 10) : "") + (it.fname ? " · " + it.fname : "")) + '">' +
@@ -1888,7 +1940,7 @@ $("gal-sources").addEventListener("click", function (e) {
   G.hidden[label] = !G.hidden[label];
   try { localStorage.setItem(BR_HIDDEN, JSON.stringify(G.hidden)); } catch (e2) {}
   chip.classList.toggle("off", !!G.hidden[label]);
-  $$("#gal-grid .gal-tile").forEach(function (t) { if (t.dataset.src === label) t.classList.toggle("hidden", !!G.hidden[label]); });
+  galFilter();
   // The filter only hides: every site is asked whatever it says, so showing one again needs no request.
   if (!G.hidden[label]) galWatch();
   if (galEndNear()) moreGallery();
@@ -2129,7 +2181,7 @@ function selAll() {
   if (!G) return;
   // Every loaded picture the site filter shows, one already in the library too (Download skips it, as it does a picked one): left out, the
   // ticks of pictures somebody picked by hand were all "Select all" had to add, and the button seemed to do nothing.
-  G.items.forEach(function (it, i) { if (it && !G.hidden[it.source]) G.sel.add(i); });
+  G.items.forEach(function (it, i) { if (it && !tileOut(it)) G.sel.add(i); });
   selPaint();
 }
 $("br-select").addEventListener("click", function () {
