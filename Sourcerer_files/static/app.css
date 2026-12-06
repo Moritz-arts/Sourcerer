@@ -89,7 +89,7 @@ button.logout { background: #f4b9b9; color: #5c1717; border-color: #e89a9a; }
 button.logout:hover:not(:disabled) { background: #f8c9c9; }
 button.logout:active:not(:disabled) { background: #eea7a7; }
 
-input[type=text], input[type=password], input:not([type]), select {
+input[type=text], input[type=password], input[type=date], input:not([type]), select {
   font: inherit; font-size: 13px; height: 30px; padding: 4px 10px; width: 100%;
   background: var(--surface-2); color: var(--text-primary);
   border: .5px solid var(--border-strong); border-radius: 6px; outline: none;
@@ -211,6 +211,15 @@ img.ic.logo.fav { object-fit: contain; border-radius: 3px; }          /* a site'
 #gal-size, #av-size { width: 96px; }
 /* The picture controls stay together, and where the head runs out of width they wrap as one, to the right. */
 .br-view { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+/* The date filter: a button that says the span, and a small panel under it. */
+.gal-when { position: relative; }
+#gal-when { padding: 3px 10px; font-size: 12px; }
+#gal-when.on { border-color: var(--fill-accent); color: var(--fill-accent); }
+.menu.gal-when-pop { position: absolute; right: 0; top: calc(100% + 4px); min-width: 230px; gap: 8px; padding: 10px; }
+.gal-when-pop label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.gal-when-pop input[type="date"] { width: 150px; }
+.gal-when-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.gal-when-pop .gal-when-quick button, .gal-when-pop > button { width: auto; border: .5px solid var(--border-strong); justify-content: center; }
 .br-head .seg button { padding: 3px 10px; font-size: 12px; }
 #br-edit, #br-refresh, #br-folder { padding: 5px 7px; }
 /* No artist yet: the invitation instead of the gallery. */
