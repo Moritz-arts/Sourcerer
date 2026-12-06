@@ -125,7 +125,6 @@ site's terms allow. X, forums, Fantia and PoiPiku are read with
 ## Planned
 
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
-- pixivFanbox: edited posts picked up, and one feed of the supported creators' newest posts
 - Forums behind a Cloudflare challenge without a login; Mastodon artists on a server you have no account on; DeviantArt
 - macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
 
