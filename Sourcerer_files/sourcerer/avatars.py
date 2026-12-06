@@ -24,7 +24,6 @@ import logging
 import os
 import threading
 import time
-import urllib.parse
 
 from . import config, db, imaging, net
 
@@ -101,17 +100,11 @@ def store(artist_id, url, data):
                     (url, p.name, imaging.picture_hash(data), artist_id))
 
 
-_public = {}                             # host -> whether it is a public one (net.public_https), for the run
-
-
 def fetch(artist_id, url, headers):
     """Fetch the picture from the address a site gave (headers: the JSON it wants with the request), make it 128 px and keep it."""
     import io
     import json
-    host = urllib.parse.urlsplit(url).hostname or ""
-    if host not in _public:
-        _public[host] = net.public_https(url)                # an address a site handed out: never into this machine
-    if not _public[host]:
+    if not net.public_https(url):                            # an address a site handed out: never into this machine
         raise ValueError("not a public https address")
     _ctype, raw = net.fetch_picture(url, headers=json.loads(headers) if headers else None, limit=6 << 20, allow_video=False)
     data = imaging.avatar(io.BytesIO(raw))

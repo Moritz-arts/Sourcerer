@@ -1467,22 +1467,35 @@ def get_json_next(url, params=None, headers=None):
     return resp.json(), found
 
 
+_public = {}                    # (host, port) -> (verdict, until when it is kept): see public_https
+PUBLIC_KEPT = 600
+
+
 def public_https(url):
     """Whether url is an https address that leads out to the internet, not into this machine or its
     network -- for addresses a site hands out (an avatar, an account's home). The name is resolved
-    here; a name that does not resolve is let through (a proxy may know it) and so is a redirect."""
+    here; a name that does not resolve is let through (a proxy may know it) and so is a redirect.
+    A verdict is kept PUBLIC_KEPT seconds per host, not for the run: a hotel's network before its login page
+    answers every name with a private address, and a run-long "not public" kept a CDN's pictures away for weeks."""
     try:
         parts = urllib.parse.urlsplit(url)
         if parts.scheme != "https" or not parts.hostname:
             return False
-        for info in socket.getaddrinfo(parts.hostname, parts.port or 443, proto=socket.IPPROTO_TCP):
-            if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-                return False
-    except socket.gaierror:
-        return True
-    except (OSError, ValueError):
+        key = (parts.hostname, parts.port or 443)
+    except ValueError:
         return False
-    return True
+    kept = _public.get(key)
+    if kept and kept[1] > time.monotonic():
+        return kept[0]
+    try:
+        verdict = all(ipaddress.ip_address(info[4][0].split("%")[0]).is_global
+                      for info in socket.getaddrinfo(key[0], key[1], proto=socket.IPPROTO_TCP))
+    except socket.gaierror:
+        verdict = True
+    except (OSError, ValueError):
+        verdict = False
+    _public[key] = (verdict, time.monotonic() + PUBLIC_KEPT)
+    return verdict
 
 
 def post_json(url, data=None, json=None, headers=None):
