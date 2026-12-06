@@ -121,7 +121,7 @@ Traps:
 - **`--noconsole` means `sys.stdout is None`**: `app.py` points both at `Userdata/Logs/console.log`
   first. The `--gallery-dl` run has real pipes (`_gdl._start`) and must keep them.
 - **Not signed, not notarised.** Windows SmartScreen and macOS Gatekeeper warn once (the README says
-  how to get past it), some scanners remove PyInstaller programs. Signing is a decision for the user.
+  how to get past it), some scanners remove PyInstaller programs. Signing costs a yearly certificate; the user dropped it from the plan (2026-12-06).
 - **Linux's window is Qt, from pip** (`QtPy`, `PyQt6`, `PyQt6-WebEngine`, optional lines in
   `requirements.txt`; the venv has no GTK). Without it the log says "GTK cannot be loaded" and the page
   greys every window/OAuth login (`server.WINDOW is None`) -- v0.25 and before, in the launcher and
@@ -620,7 +620,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`OFFLINE_AGE`; Patreon's thumbnail links expire: 7 days), a source without one shows nothing and its chip says "N accounts not looked at yet";
   the chip is hollow with the tooltip "from the last look ... Open the artist (or its Refresh) to read it". **What asks the sites is an artist opened on its own, its Refresh and the
   syncs of auto-download cards** (nothing scans every card since v0.70, and there is no Refresh all since v0.85), and a finished sync opens the gallery again from the fresh snapshots. An artist opened on its own is read live -- unless its snapshot is fresh
-  (see *Browse opens from snapshots*: Automatic refresh's hours). The better design is one feed per login site (README *Planned*; not built): X's Following timeline (`HomeLatestTimeline`, mapped to the cards by author), pixiv's `follow_latest`, Patreon's stream, the Mastodon / Misskey home timeline, a forum's news feed -- filling a metadata-only timeline; **first measure with a real login whether a feed shows every post of every followed account**.
+  (see *Browse opens from snapshots*: Automatic refresh's hours). The better design would be one feed per login site (dropped from the plan by the user, 2026-12-06; not built): X's Following timeline (`HomeLatestTimeline`, mapped to the cards by author), pixiv's `follow_latest`, Patreon's stream, the Mastodon / Misskey home timeline, a forum's news feed -- filling a metadata-only timeline; **first measure with a real login whether a feed shows every post of every followed account**.
 - **A sweep leaves a source alone for Automatic refresh's hours after it was read** (v0.45, flat since v0.70, the hours are the user's choice since v0.85: `sync._cooling`, `db.refresh_hours`, `sources.looked_at`): the user's rule
   (2026-11-23) -- an artist rarely posts every few hours, so a source read less than that long ago is not read again by a *sweep* (the automatic refresh, the refresh at start),
   on every site, whatever the artist's activity and whatever a backlog (v0.45-v0.69 graded the gap by `sources.latest`:
@@ -1047,7 +1047,7 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   warnings read from gallery-dl's log, and `_gdl._Watch`'s counting of its request lines becomes one `net.spend` per call; (4) the pinned post by its flag, a post's plan and fee as metadata, text-only posts, embeds, `updatedDatetime` (an edited post gets
   new files -- detected by a changed date, never today); (5) no gallery-dl process per listing (~40 MB, 0.5 s) and a resumable walk (the cursor of a page url); (6) **a cheap "anything new?"**: a feed that lists the newest posts of every creator the account
   supports in one request (PixivFanboxDownloader, GPL -- ideas only -- uses `post.listSupporting`, and the site's home page a `post.listHome`; NOT verified, needs a login) would let a sweep skip every creator with nothing new, like X's Following timeline
-  (README *Planned*: one feed per login site). **What it must keep**: `remote_key` `fanbox:<post>:<fileId or n<num>>` (forever), the names (`<filename>.<ext>` from the file, else `<post>_<num>`), the date of the post, `ratelimit` (a 429 stops, never retried), the lane
+  (the per-login feed is off the plan, 2026-12-06). **What it must keep**: `remote_key` `fanbox:<post>:<fileId or n<num>>` (forever), the names (`<filename>.<ext>` from the file, else `<post>_<num>`), the date of the post, `ratelimit` (a 429 stops, never retried), the lane
   (`net`: pace, reading breaks, the day's `BUDGETS`, `net.guess()` around anything written from other tools), supporters' posts told once, the early stop of a complete source (pinned post first, see above), a walk that fails when posts could not be read.
   **Risks**: nothing here can be tried with a login, so every shape must be read tolerantly and logged by kind and field names when it does not fit (as `following` does); gallery-dl stays the fallback (above). fanbox-dl (hareku) sends a Chrome TLS
   profile (`bogdanfinn/tls-client`, Chrome 146) and says a 403 can come from a non-Japanese IP; whether either matters to a Python client is unknown -- Sourcerer's own TLS 1.3 context (`net._Tls13`) is not a browser's. fanbox-dl's other ideas are small: a 500 with the text
