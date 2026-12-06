@@ -22,6 +22,7 @@ saved is not asked for again (SKIPS_KNOWN).
 import functools
 import hashlib
 import io
+import logging
 import os
 import re
 import threading
@@ -30,6 +31,8 @@ import urllib.parse
 import requests
 
 from .. import accounts, net
+
+log = logging.getLogger(__name__)
 
 KIND = "pixiv"
 LABEL = "Pixiv"
@@ -124,6 +127,22 @@ def following(key):
                 return
     yield "show", pages("show")
     yield "hide", pages("hide")
+
+
+def suggestions():
+    """The users pixiv's Discovery page recommends to the login (ajax/discovery/users), less those it follows. Written from the page's own requests,
+    never run with a login here: a 403 is no verdict on the login (net.guess), and an answer whose shape does not fit says so in the log."""
+    with net.guess():
+        body = _ajax("discovery/users", {"limit": 30})
+    users = body.get("users") if isinstance(body, dict) else None
+    if not isinstance(users, list):
+        log.warning("pixiv: discovery/users answered with %s, and no user could be read from it",
+                    "an object with " + ", ".join(sorted(map(str, body))[:12]) if isinstance(body, dict) else type(body).__name__)
+        raise RuntimeError("pixiv's suggestions could not be read")
+    return [{"url": "https://www.pixiv.net/users/%s" % u["userId"], "name": u.get("name") or u.get("userName") or str(u["userId"]),
+             "handle": "pixiv.net/users/%s" % u["userId"], "avatar": u.get("imageBig") or u.get("image") or u.get("profileImageUrl") or "",
+             "avatar_headers": REFERER, "note": u.get("comment") or ""}
+            for u in users if isinstance(u, dict) and str(u.get("userId") or "").isdigit() and not (u.get("isFollowed") or u.get("following"))]
 
 
 def profile(url):

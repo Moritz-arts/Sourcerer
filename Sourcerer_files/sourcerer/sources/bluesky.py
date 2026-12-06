@@ -446,9 +446,21 @@ def react(post_url, what, on):
     return out
 
 
+def _entry(a):
+    return {"url": "https://bsky.app/profile/%s" % a["handle"], "name": a.get("displayName") or a["handle"],
+            "handle": "@" + a["handle"], "avatar": a.get("avatar") or "", "note": a.get("description") or ""}
+
+
 def search(query):
     if not _me():
         return []
     found = _get("app.bsky.actor.searchActors", {"q": query.lstrip("@"), "limit": 10}).get("actors") or []
-    return [{"url": "https://bsky.app/profile/%s" % a["handle"], "name": a.get("displayName") or a["handle"],
-             "handle": "@" + a["handle"], "avatar": a.get("avatar") or ""} for a in found if a.get("handle")]
+    return [_entry(a) for a in found if a.get("handle")]
+
+
+def suggestions():
+    """Whom Bluesky suggests to the login (the Recommended view, recommend.py), less those it follows already; None without a login."""
+    if not _me():
+        return None
+    found = _get("app.bsky.actor.getSuggestions", {"limit": 30}).get("actors") or []
+    return [_entry(a) for a in found if a.get("handle") and not (a.get("viewer") or {}).get("following")]

@@ -486,7 +486,16 @@ def search(query):
     if not server:
         return []
     found = _call(server, "GET", "search", {"q": query, "type": "accounts", "resolve": "true", "limit": 10}, version="v2").get("accounts") or []
-    return [{"url": a["url"], "name": re.sub(r":[\w+-]+:", "", a.get("display_name") or "").strip() or a.get("username", ""),
-             "handle": "@" + a.get("acct", "") + ("" if "@" in a.get("acct", "") else "@" + server),
-             "avatar": "" if (a.get("avatar_static") or "").endswith("/missing.png") else a.get("avatar_static") or ""}
-            for a in found if a.get("url")]
+    return [_entry(a, server) for a in found if a.get("url")]
+
+
+def _entry(a, server):
+    return {"url": a["url"], "name": re.sub(r":[\w+-]+:", "", a.get("display_name") or "").strip() or a.get("username", ""),
+            "handle": "@" + a.get("acct", "") + ("" if "@" in a.get("acct", "") else "@" + server),
+            "avatar": "" if (a.get("avatar_static") or "").endswith("/missing.png") else a.get("avatar_static") or "", "note": a.get("note") or ""}
+
+
+def suggestions(server):
+    """Whom the login's server suggests (/api/v2/suggestions: its staff's picks, accounts the login met, the server's popular ones)."""
+    found = _call(server, "GET", "suggestions", {"limit": 40}, version="v2") or []
+    return [_entry(s["account"], server) for s in found if isinstance(s, dict) and isinstance(s.get("account"), dict) and s["account"].get("url")]

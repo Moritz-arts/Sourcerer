@@ -3884,7 +3884,7 @@ $("promo-go").addEventListener("click", function () {
 
 // ---- the three views: Artists | Gallery | Recommended ---------------------------------------------------------------------------
 // Gallery is Browse as it was. Artists is every card as a wide row with its newest pictures (from the snapshots the looks saved and
-// the library: no site is asked); a click opens the artist in the gallery. Recommended is not built yet: a page that says so.
+// the library: no site is asked); a click opens the artist in the gallery. Recommended is what the logins' sites suggest (renderRecommended).
 
 var VIEW_KEY = "sourcerer.view";
 S.view = "gallery";
@@ -3921,10 +3921,82 @@ $("views").addEventListener("click", function (e) {
   if (b) setView(b.dataset.view);
 });
 
-function renderRecommended() {
-  var on = (S.fields || []).filter(function (f) { return f.logged_in; }).map(function (f) { return f.label; });
-  $("rec-sites").textContent = on.length ? "Logged in now: " + on.join(", ") + "." : "No site is logged in yet (Manage Accounts).";
+// What the sites the user is logged in to suggest (recommend.py): asked when the view opens (the server keeps a login's list for half an hour) and
+// by Refresh; each suggestion can be followed (Mastodon, Misskey, Bluesky: their APIs are made for it), made a card of, or dismissed for good.
+var REC = { data: null, asking: false, done: {} };      // done: url -> "following" | "card" (what a click did, until the next listing)
+function renderRecommended(fresh) {
+  if (REC.asking) return;
+  if (!REC.data || fresh) {
+    REC.asking = true;
+    if (!REC.data || fresh) $("rec-list").innerHTML = '<div class="rec-empty"><span class="spin"></span> Asking the sites…</div>';
+    api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) { REC.data = d; REC.done = {}; })
+      .catch(function (e) { REC.data = REC.data || { logins: [], dismissed: 0 }; fail(e); })
+      .then(function () { REC.asking = false; drawRecommended(); });
+    return;
+  }
+  drawRecommended();
 }
+function recItem(it, g) {
+  var did = REC.done[it.url], pic = it.picture == null ? initialsHtml(it.name, "avatar") :
+    '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + g + "/" + it.picture + '">';
+  var acts = "";
+  if (it.follow) acts += did === "following" ? '<button type="button" class="done" disabled>' + icon("check") + " Following</button>"
+    : '<button type="button" class="primary" data-rec="follow">' + icon("user-plus") + " Follow</button>";
+  acts += it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
+    : '<button type="button" data-rec="card" title="Make a card of this account">' + icon("plus") + " Make a card</button>";
+  acts += '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest it again">Dismiss</button>';
+  return '<div class="rec-card" data-url="' + esc(it.url) + '"><div class="rec-who">' + pic + '<div class="rec-text"><span class="rec-name">' + esc(it.name) + "</span>" +
+    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + "</div></div>" +
+    (it.note ? '<p class="rec-note">' + esc(it.note) + "</p>" : "") + '<div class="rec-acts">' + acts + "</div></div>";
+}
+function drawRecommended() {
+  var d = REC.data || { logins: [], dismissed: 0 }, html = "";
+  $("rec-back").classList.toggle("hidden", !d.dismissed);
+  $("rec-back").textContent = "Bring back " + d.dismissed + " dismissed";
+  d.logins.forEach(function (l) {
+    var items = l.items || [];
+    html += '<h3 class="rec-group">' + (siteLogo(l.kind === "x" ? "X" : l.label.replace(/ \(.*\)$/, ""), l.kind) || "") + esc(l.label) +
+      (items.length ? ' <span class="muted">' + items.length + "</span>" : "") + "</h3>";
+    if (l.none) html += '<p class="rec-say">' + esc(l.none) + ".</p>";
+    else if (l.error) html += '<p class="rec-say bad">Could not be read: ' + esc(l.error) + "</p>";
+    else if (!items.length) html += '<p class="rec-say">Nothing to suggest right now.</p>';
+    else html += '<div class="rec-grid">' + items.map(function (it) { return recItem(it, d.generation); }).join("") + "</div>";
+  });
+  if (!d.logins.length) html = '<div class="rec-empty">Log in to Bluesky, Mastodon, Misskey, pixiv or pixivFanbox to see what they suggest.<br><br>' +
+    '<button type="button" class="primary" data-rec="accounts">Manage Accounts</button></div>';
+  $("rec-list").innerHTML = html;
+}
+$("rec-refresh").addEventListener("click", function () { renderRecommended(true); });
+$("rec-back").addEventListener("click", function () {
+  api("POST", "/api/recommended/dismiss", { on: false }).then(function () { return renderRecommended(true); }).catch(fail);
+});
+$("rec-list").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-rec]");
+  if (!b) return;
+  var act = b.dataset.rec, card = b.closest(".rec-card"), url = card ? card.dataset.url : "";
+  if (act === "accounts") return openAccounts();
+  if (act === "open") return avOpen(+b.dataset.id);
+  b.disabled = true;
+  if (act === "follow") {
+    api("POST", "/api/follow", { url: url }).then(function (r) {
+      if (r && r.following) REC.done[url] = "following";
+      drawRecommended();
+    }).catch(function (err) { b.disabled = false; fail(err); });
+  } else if (act === "card") {
+    api("POST", "/api/artists", { sources: [url] }).then(function (r) {
+      (REC.data.logins || []).forEach(function (l) { (l.items || []).forEach(function (it) { if (it.url === url) it.card = r.id; }); });
+      toast("Card made");
+      drawRecommended();
+      return load();
+    }).catch(function (err) { b.disabled = false; fail(err); });
+  } else if (act === "dismiss") {
+    api("POST", "/api/recommended/dismiss", { url: url }).then(function (r) {
+      (REC.data.logins || []).forEach(function (l) { if (l.items) l.items = l.items.filter(function (it) { return it.url !== url; }); });
+      REC.data.dismissed = r.dismissed;
+      drawRecommended();
+    }).catch(function (err) { b.disabled = false; fail(err); });
+  }
+});
 
 // One card per artist, wide, with the artist's eight newest pictures. The list is built again only when what it shows changed
 // (its order, the names, the marks); the numbers beside a name are written in place, and a picture once asked for stays.

@@ -379,7 +379,16 @@ def search(query):
     if not host:
         return []
     found = _call(host, "users/search", {"query": query.lstrip("@"), "limit": 10, "origin": "combined"}) or []
-    return [{"url": "https://%s/@%s" % (u.get("host") or host, u["username"]),
-             "name": re.sub(r":[\w+-]+:", "", u.get("name") or "").strip() or u["username"],
-             "handle": "@%s@%s" % (u["username"], u.get("host") or host), "avatar": u.get("avatarUrl") or ""}
-            for u in found if u.get("username")]
+    return [_entry(u, host) for u in found if u.get("username")]
+
+
+def _entry(u, host):
+    return {"url": "https://%s/@%s" % (u.get("host") or host, u["username"]),
+            "name": re.sub(r":[\w+-]+:", "", u.get("name") or "").strip() or u["username"],
+            "handle": "@%s@%s" % (u["username"], u.get("host") or host), "avatar": u.get("avatarUrl") or "", "note": u.get("description") or ""}
+
+
+def suggestions(host):
+    """Whom the login's server recommends (users/recommendation), less those it follows already."""
+    found = _call(host, "users/recommendation", {"limit": 30}) or []
+    return [_entry(u, host) for u in found if isinstance(u, dict) and u.get("username") and not u.get("isFollowing")]

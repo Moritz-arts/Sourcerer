@@ -145,6 +145,24 @@ def following(key):
     yield "", pages()
 
 
+def suggestions():
+    """The creators pixivFanbox recommends (creator.listRecommended, the list its front page shows). Not documented and not run with a login here:
+    read tolerantly (_entries), inside net.guess, and an answer nothing can be read from says so in the log."""
+    with net.guess():
+        body = net.get_json(API + "creator.listRecommended", headers={"Origin": HOME}).get("body")
+    out = []
+    for item in _entries(body):
+        if not isinstance(item, dict) or not item.get("creatorId"):
+            continue
+        user = item["user"] if isinstance(item.get("user"), dict) else item
+        out.append({"url": "https://%s.fanbox.cc" % item["creatorId"], "name": user.get("name") or item["creatorId"], "handle": "%s.fanbox.cc" % item["creatorId"],
+                    "avatar": user.get("iconUrl") or "", "avatar_headers": HEADERS, "note": item.get("description") or ""})
+    if not out and body:
+        log.warning("pixivFanbox: creator.listRecommended answered with %s, and no creator could be read from it", _shape(body))
+        raise RuntimeError("pixivFanbox's suggestions could not be read")
+    return out
+
+
 def profile(url):
     from . import LoginRequired
     name = _creator(url)
