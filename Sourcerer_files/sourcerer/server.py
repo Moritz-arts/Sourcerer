@@ -313,6 +313,11 @@ def _same_origin():
     host = urllib.parse.urlsplit("//" + (request.host or ""))
     if host.hostname not in _LOCAL:
         abort(403)
+    # A read from another site's page: a <script> of /api/ui.js would hand it the page's preferences (a script runs in the page that
+    # loads it), an <img> of /api/recommended?fresh=1 makes Sourcerer ask the sites with the user's logins. Only the page itself may
+    # be reached from elsewhere (a link to it). "same-site" is another port of this machine: another program's page, not ours.
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and request.path != "/":
+        abort(403)
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return None
     origin = request.headers.get("Origin")
