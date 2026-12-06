@@ -2877,7 +2877,7 @@ def refresh_checks():
     real_keys, real_site, real_paused, real_one = follows.keys, follows._site, net.paused, follows._look_one
     real_after = follows.combine, follows.rename_listed
     try:
-        follows.combine = follows.rename_listed = lambda *a: 0
+        follows.combine = follows.rename_listed = lambda *a, **k: 0
         follows.keys = lambda: ["x"]
         follows._site = lambda key: types.SimpleNamespace(FOLLOWS_HOURS=23, LABEL="X")
         net.paused = lambda url: False
@@ -4559,8 +4559,9 @@ def twin_checks():
     """Cards of one artist join by themselves only on what is sure (v0.103; the user: "Artistqz" on pixiv and "Artistyqz" @artistqz412 on X stayed apart,
     and a same-named stranger's account was joined now and then): a profile's own link, X's website field, an account name of six letters or more;
     a name in common, a name that is the other's account name or names a letter apart join only when the cards wear the same picture or a bio
-    names the other -- never against a pair marked "not the same", never by a picture three cards wear."""
-    from sourcerer import avatars, follows, imaging
+    names the other -- never against a pair marked "not the same", never by a picture three cards of different names wear (a site's default).
+    The name without its digits (@name, @name_77) is sure, whatever the display names say."""
+    from sourcerer import avatars, follows, imaging, sync
     from sourcerer.sources import x
     check(follows.near("artistqz", "artistyqz") and follows.near("artistyqz", "artistqz") and follows.near("artsy", "artys"), "names a letter apart are near (one more, a swap)")
     check(not follows.near("mochi", "mochi") and not follows.near("abcd", "abce") and not follows.near("artistqz", "artistyqzi") and not follows.near("12345", "12346")
@@ -4571,7 +4572,7 @@ def twin_checks():
           "X: the website field of a followed account is a link the profile declares, not a bio's mention", got)
     check(x._website({"url": "https://bsky.app/profile/artistyqz.bsky.social"}) == ["https://bsky.app/profile/artistyqz.bsky.social"], "X: gallery-dl's `url` of a profile counts too")
     check(imaging.picture_hash(jpeg((40, 40, 40), (64, 64))) is None, "a plain picture has no hash: it would look like every other")
-    H1, H1b, H2, H5 = "a5a5a5a5a5a5a5a5", "a5a5a5a5a5a5a5a6", "5a5a5a5a5a5a5a5a", "c3c3c3c3c3c3c3c3"
+    H1, H1b, H2, H5, H6 = "a5a5a5a5a5a5a5a5", "a5a5a5a5a5a5a5a6", "5a5a5a5a5a5a5a5a", "c3c3c3c3c3c3c3c3", "3c3c3c3c3c3c3c3c"
     made = []
 
     def card(name, url, alias=None, pic=None, mentions=None, listed=1):
@@ -4586,6 +4587,9 @@ def twin_checks():
         with db.connect() as con:
             r = con.execute("SELECT artist_id FROM sources WHERE url = ?", (url,)).fetchone()
         return r and r[0]
+    with db.connect() as con:          # combine walks every listed card: the other checks' must not join (or be joined by) these
+        others = [r[0] for r in con.execute("SELECT id FROM artists WHERE listed = 1")]
+        con.execute("UPDATE artists SET listed = 0 WHERE listed = 1")
     try:
         fox = card("Artistqz", "https://www.pixiv.net/users/990001", "Artistqz", H1)
         card("artistqz412", "https://x.com/artistqz412", "Artistyqz", H1b)
@@ -4602,8 +4606,18 @@ def twin_checks():
         gli = card("Glimmerax", "https://www.pixiv.net/users/990005", "Glimmerax", H5)
         card("glimmerax_x", "https://x.com/glimmerax_x", "Glimmerax", H5)
         card("anotherone", "https://bsky.app/profile/anotherone.bsky.social", "Another", H5)
+        quill = card("Starquillz", "https://www.pixiv.net/users/990006", "Starquillz", H6)
+        card("sqart_z", "https://x.com/sqart_z", "Starquillz", H6)
+        card("quillartz", "https://bsky.app/profile/quillartz.bsky.social", "Starquillzy", H6)
+        ink = card("inkwhiskq", "https://x.com/inkwhiskq", "Inkwhiskq")
+        card("inkwhiskq_77", "https://mastodon.social/@inkwhiskq_77", "Inkwhiskq")
+        follows.combine(fetch=True)
+        check(card_of("https://x.com/artistqz412") != fox, "combine(fetch=True) only looks at the pictures, it merges nothing")
         follows.combine()
         check(card_of("https://x.com/artistqz412") == fox, "Artistqz (pixiv) and Artistyqz (@artistqz412, X) are one card: names a letter apart, one picture")
+        check(card_of("https://x.com/sqart_z") == quill and card_of("https://bsky.app/profile/quillartz.bsky.social") == quill,
+              "one artist on three sites wearing one picture is one card: a picture three cards wear is a default only when their names differ")
+        check(card_of("https://mastodon.social/@inkwhiskq_77") == ink, "@inkwhiskq and @inkwhiskq_77 are one card by the name without its digits, also when the display names agree")
         check(card_of("https://x.com/twinmochi_x") != moc, "the same display name with another picture is not joined by itself")
         check(card_of("https://x.com/longhandle") == lon, "the same account name of six letters or more joins without a picture")
         check(card_of("https://x.com/sorasketchy") == sor, "a bio that names the other account confirms the same name")
@@ -4614,11 +4628,25 @@ def twin_checks():
               "a new follow whose display name only matches gets a card of its own (combine decides with the pictures)")
         check(tw.find("Whoever", {"bluesky"}, "https://bsky.app/profile/sorasketchy.bsky.social") == sor,
               "... and one whose account name is sure joins at once")
+        check(tw.find("Inkwhiskq", {"bluesky"}, "https://bsky.app/profile/inkwhiskq7.bsky.social") == ink,
+              "... and so does @name7 by the name without its digits, though its display name only says 'maybe'")
+        tw = follows._Twins(1)
+        tw._picture(sor)
+        check(tw.asks == 1, "a card with no picture to fetch costs combine none of its requests")
         aid = made[0]
-        avatars.store(aid, "https://example.invalid/pic.jpg", _pattern_jpeg())
+        url = "https://example.invalid/pic.jpg"
+        avatars.store(aid, url, _pattern_jpeg())
         with db.connect() as con:
             h = con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (aid,)).fetchone()[0]
-        check(h and len(h) == 16, "a kept profile picture gets its hash with the file", h)
+            check(h and len(h) == 16, "a kept profile picture gets its hash with the file", h)
+            con.execute("UPDATE artists SET avatar_url = ?, avatar_hash = NULL WHERE id = ?", (url, aid))
+        check(avatars.fingerprint(aid) == (h, False), "a kept file without its hash yet is hashed from the file, no request")
+        sync._set_avatar(aid, url)
+        check(avatars.fingerprint(aid, ask=False) == (h, False), "the same address keeps the hash")
+        sync._set_avatar(aid, "https://example.invalid/new.jpg")
+        avatars._public["example.invalid"] = False              # (refused before any request)
+        check(avatars.fingerprint(aid) == (None, True) and avatars.fingerprint(aid) == (None, False),
+              "a new address drops the old hash, and one that gave no picture is not asked again")
         avatars.forget(aid)
         with db.connect() as con:
             check(con.execute("SELECT avatar_hash FROM artists WHERE id = ?", (aid,)).fetchone()[0] is None, "... and loses it with the file")
@@ -4627,6 +4655,8 @@ def twin_checks():
             avatars.drop(aid)                                   # (before the row: the card's name finds its file)
             with db.connect() as con:
                 con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+        with db.connect() as con:
+            con.executemany("UPDATE artists SET listed = 1 WHERE id = ?", [(i,) for i in others])
 
 
 def _pattern_jpeg():

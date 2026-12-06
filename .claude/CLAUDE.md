@@ -522,12 +522,18 @@ Every job after an optional one carries `if: ${{ !cancelled() && needs.<job>.res
   (`sync.merge(..., auto=True)`: one summary line in the log, the result stays listed when both were). **Since v0.103 only what is
   sure joins by itself** (the user, 2026-12-04: "Artist" on pixiv and "Artisty" (@artist412) on X stayed apart, and now and then a stranger of the
   same name was joined): a profile's own link (below; **X's website field is one now**, `x._website`, not a bio mention), the same account
-  name on two sites from `HANDLE_SURE` (6) letters or with the display names agreeing too, the name without its digits (`by_stem`, as below).
+  name on two sites from `HANDLE_SURE` (6) letters or with the display names agreeing too, the name without its digits (`by_stem`, as below --
+  **also where the display names agree**: v0.103's first version tried it only when no name matched, so @artist and @artist_77 who are both
+  "Artist" never joined without a picture).
   **A display name in common, a name that is the other's account name or names a letter apart** (`follows.near`: one more, one less, another,
   two swapped; 5 letters, no CJK) **only say "maybe"** -- `_add` gives such an account a card of its own and `combine` joins it when
   something confirms it: **the same profile picture** (`artists.avatar_hash`, the dHash of the kept 128 px file, `imaging.picture_hash`;
-  at most `PICTURE_SAME` 6 bits apart; a plain picture has no hash and one three cards wear is a site's default; `_Twins._picture` fetches
-  up to `PICTURE_ASKS` pictures a combine for cards that have none kept, `avatars.fingerprint`) **or a bio of one naming the other's
+  at most `PICTURE_SAME` 6 bits apart; a plain picture has no hash; **one three cards wear is a site's default unless their names link them
+  all into one artist**, more than `MAX_ALIKE` never are -- `_Twins._default`, `defaultPictures` in app.js: an artist on pixiv, X and Bluesky
+  wearing one picture was "nobody's"; up to `PICTURE_ASKS` pictures a combine for cards that have none kept, `avatars.fingerprint`, which
+  says whether it made a request -- only a request counts -- and asks an address that gave nothing once a run, `_no_picture`; **the fetching is
+  a run of its own before `_adding`** (`combine(fetch=True)` in `look`, merging nothing): under the lock it held every other look's new cards
+  back; a new address drops the old hash, `sync._set_avatar`) **or a bio of one naming the other's
   account** (`sources.mentions`). More than `MAX_ALIKE` cards that "maybe" fit: nothing joins. **A pair marked "Not the same" is never
   joined automatically** (it was: `combine` did not read `apart`). The merge dialogs read the same: *names a letter apart* (`nearNames`, 3),
   *the same picture* (alone 4.8, with any name evidence 5.8), *their pictures differ* (one less, said in the reason). The hashes of pictures

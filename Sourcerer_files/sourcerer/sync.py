@@ -698,8 +698,9 @@ def _set_avatar(artist_id, url, headers=None):
     if not isinstance(url, str) or not url.startswith("https://"):
         return
     with db.connect() as con:
-        con.execute("UPDATE artists SET avatar_url = ?, avatar_headers = ?, avatar_checked = ? WHERE id = ?",
-                    (url, json.dumps(headers) if headers else None, _now(), artist_id))
+        con.execute("UPDATE artists SET avatar_url = ?, avatar_headers = ?, avatar_checked = ?, "
+                    "avatar_hash = CASE WHEN avatar_url = ? THEN avatar_hash END WHERE id = ?",      # (a new picture: the old hash is no evidence)
+                    (url, json.dumps(headers) if headers else None, _now(), url, artist_id))
 
 
 class Busy(Exception):
@@ -750,11 +751,12 @@ def merge(into_id, other_id, auto=False):
         if not master and b["master_source_id"] and con.execute(
                 "SELECT 1 FROM sources WHERE id = ? AND artist_id = ?", (b["master_source_id"], into_id)).fetchone():
             master = b["master_source_id"]
-        con.execute("UPDATE artists SET listed = ?, master_source_id = ?, avatar_url = ?, avatar_headers = ?, "
+        con.execute("UPDATE artists SET listed = ?, master_source_id = ?, avatar_url = ?, avatar_headers = ?, avatar_hash = ?, "
                     "last_activity = ?, favorite = ?, "
                     "pending = (SELECT COALESCE(SUM(pending), 0) FROM sources WHERE artist_id = ?) WHERE id = ?",
                     (1 if auto and a["listed"] and b["listed"] else 0, master,
                      a["avatar_url"] or b["avatar_url"], a["avatar_headers"] if a["avatar_url"] else b["avatar_headers"],
+                     a["avatar_hash"] if a["avatar_url"] else b["avatar_hash"],          # (the hash of the picture the address shows)
                      max(filter(None, [a["last_activity"], b["last_activity"]]), default=None),
                      1 if a["favorite"] or b["favorite"] else 0, into_id, into_id))      # a star stays on the merged card
         # "Not the same artist" said about the card that goes holds for the one it joins.
