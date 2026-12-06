@@ -86,9 +86,9 @@ def _after_update():
         lines = (config.LOG_DIR / "update.log").read_text(encoding="utf-8").splitlines()
     except OSError:
         return
-    # HELPER opens its block with the first line, the Windows installer's script (updater.SETUP_CMD) with the second.
+    # HELPER opens its block with the first line, the Windows installer's script (updater.SETUP_CMD) with the second, an AppImage's or app's own update the third.
     starts = [i for i, line in enumerate(lines)
-              if line.endswith(("  waiting for Sourcerer to close", "  update by Setup"))]
+              if line.endswith(("  waiting for Sourcerer to close", "  update by Setup", "  update of the app"))]
     if not starts:
         return
     block = lines[starts[-1]:]

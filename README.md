@@ -20,8 +20,8 @@ library works as it is) — each picture once, even if it is posted on several s
 | System | Download | Updates |
 |---|---|---|
 | **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Windows.exe) (installer) | by itself |
-| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-arm64.dmg) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-x86_64.dmg) (Intel) | Sourcerer says when one is out; drag the new app over the old one |
-| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Linux.AppImage) | Sourcerer says when one is out; replace the file |
+| **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-arm64.dmg) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-x86_64.dmg) (Intel) | by itself (keep the app in Applications) |
+| **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Linux.AppImage) | by itself |
 
 Nothing else to install, and your logins, cards and settings stay through every update. All files of a version: [Releases](https://github.com/Moritz-arts/Sourcerer/releases/latest).
 The files are not signed, so the first start shows a warning once:
@@ -42,7 +42,7 @@ Without them Sourcerer opens in your browser instead, and Activity names the lib
 The same program as plain files, run by the Python on your computer. Take it when the apps above do not fit:
 
 - **any system with Python 3.11+** — also Linux on ARM (Raspberry Pi) or a Linux older than Ubuntu 22.04, where the AppImage does not start;
-- **updates itself on every system**, with a **Beta** channel (the newest state of the work) beside Stable;
+- **a Beta channel** (the newest state of the work) beside Stable — the apps follow the releases only;
 - **gallery-dl, which reads X, Instagram, DeviantArt, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
 
 Install Python 3.11 or newer (the newest is best), unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
@@ -109,7 +109,7 @@ tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per art
 Thumbnails and previews of posts are never saved: they are fetched when you look and kept in memory only.
 
 *Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest `main`.
-Windows: **Install** does everything. macOS and the AppImage: replace the app or file — your data stays.
+**Install** does everything, on every system: the new version takes the old one's place and your data stays. An app macOS runs from the disk image, or from a folder you cannot write to, says so — then replace it by hand.
 Copy the data folder to back everything up.
 
 ## Gentle with sites
@@ -126,7 +126,7 @@ site's terms allow. X, Instagram, DeviantArt, forums, Fantia and PoiPiku are rea
 ## Planned
 
 - The *Recommended* view: suggestions per login (X, Bluesky, Mastodon, pixiv, pixivFanbox, Patreon), each to follow, make a card of, or dismiss
-- macOS and Linux: in-app updates for the app and the AppImage, starting in the background with an icon in the menu bar or tray
+- macOS and Linux: starting in the background with an icon in the menu bar or tray
 
 ## For developers
 
