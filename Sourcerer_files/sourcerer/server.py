@@ -271,9 +271,7 @@ def ui_script():
 
 @app.post("/api/ui")
 def ui_save():
-    sent = request.get_json(silent=True)
-    if not isinstance(sent, dict):
-        abort(400)
+    sent = _body()
     with _ui_lock:
         saved = _ui_prefs()
         for key, value in sent.items():
@@ -357,7 +355,7 @@ def lock_state():
 @app.post("/api/unlock")
 def unlock():
     try:
-        token = security.unlock(str((request.get_json(silent=True) or {}).get("password") or ""))
+        token = security.unlock(str(_body().get("password") or ""))
     except security.Locked as e:
         return jsonify(error=str(e), wait=e.wait), 429
     if token is None:
@@ -368,7 +366,7 @@ def unlock():
 @app.post("/api/security/password")
 def master_password():
     """Set, change or (new empty) remove the master password; the one who does it stays unlocked."""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     try:
         token = security.set_password(str(body.get("new") or ""), str(body.get("current") or ""))
     except ValueError as e:
@@ -387,7 +385,7 @@ def reset_everything():
     """A fresh install: logged out of everything, cards, settings, caches, logs and the master password
     gone; the library stays. Answers while locked too -- a forgotten password must not end the program --
     and asks for the word RESET so no click does it by accident."""
-    if str((request.get_json(silent=True) or {}).get("confirm") or "") != "RESET":
+    if str(_body().get("confirm") or "") != "RESET":
         return jsonify(error="Type RESET to confirm."), 400
     if sync.status()["running"]:
         return jsonify(error="Wait for the running sync to finish, or cancel it."), 409
@@ -517,7 +515,7 @@ def state():
 @app.post("/api/detect")
 def detect():
     """What a pasted link is, and whether the account behind it answers."""
-    url = sources.normalize((request.get_json(force=True) or {}).get("url"))
+    url = sources.normalize(_body().get("url"))
     if not url:
         return jsonify(error="That is not a link."), 400
     info = dict(url=url, name=_display_name(name_from_url(url)), **sources.describe(url))
@@ -559,7 +557,7 @@ def _login_note(url, status):
 
 @app.post("/api/artists")
 def create_artist():
-    body = request.get_json(force=True) or {}
+    body = _body()
     data, error = _clean(body)
     if error:
         return jsonify(error=error), 400
@@ -576,7 +574,7 @@ def create_artist():
 
 @app.put("/api/artists/<int:artist_id>")
 def update_artist(artist_id):
-    body = request.get_json(force=True) or {}
+    body = _body()
     data, error = _clean(body)
     if error:
         return jsonify(error=error), 400
@@ -858,7 +856,7 @@ def site_icon(host):
 
 @app.post("/api/sync")
 def start_sync():
-    body = request.get_json(silent=True) or {}
+    body = _body()
     ids = [int(body["artist_id"])] if body.get("artist_id") else None
     # sources: only these of the card (Browse: download what the filter shows). mode: "download" to
     # download, "refresh" to only look, "order" to put the saved files in the listing's order; none: the card's auto-download decides.
@@ -1028,7 +1026,7 @@ def focus_sync():
 
 @app.post("/api/sync/cancel")
 def cancel_sync():
-    body = request.get_json(silent=True) or {}
+    body = _body()
     if body.get("all"):
         sync.cancel_all()
         return jsonify(ok=True)
@@ -1098,7 +1096,7 @@ def gallery_open():
 
 @app.post("/api/gallery/more")
 def gallery_more():
-    body = request.get_json(force=True) or {}
+    body = _body()
     try:
         return jsonify(gallery.more(body.get("gallery") or "", body.get("n") or gallery.PAGE))
     except KeyError:
@@ -1216,7 +1214,7 @@ def gallery_file(file_id):
 
 @app.post("/api/gallery/download")
 def gallery_download():
-    body = request.get_json(force=True) or {}
+    body = _body()
     try:
         item, kept = gallery.download(body.get("gallery") or "", int(body.get("item") or 0))
         return jsonify(item=item, kept=kept)
@@ -1228,7 +1226,7 @@ def gallery_download():
 
 @app.post("/api/gallery/close")
 def gallery_close():
-    gallery.close((request.get_json(force=True) or {}).get("gallery") or "")
+    gallery.close(_body().get("gallery") or "")
     return jsonify(ok=True)
 
 
@@ -1494,7 +1492,7 @@ def tear_off(cx, cy, width, ratio):
 def window_action():
     """The page's own title bar (CUSTOM_FRAME): minimize, maximize and back, close; "tearoff" and "drop" are the two ends of a drag of the
     bar (docking, above); "state" only reads."""
-    data = request.get_json(silent=True) or {}
+    data = _body()
     action = data.get("action")
     if WINDOW is None or action not in ("minimize", "maximize", "close", "state", "tearoff", "drop"):
         abort(400)
@@ -1524,7 +1522,7 @@ def window_action():
 @app.post("/api/open-url")
 def open_url():
     """A source's page in the system's browser -- not inside Sourcerer's window."""
-    url = (request.get_json(force=True) or {}).get("url") or ""
+    url = _body().get("url") or ""
     if not re.match(r"^https?://", url):
         abort(400)
     import webbrowser
@@ -1542,7 +1540,7 @@ def get_settings():
 
 @app.put("/api/settings")
 def save_settings():
-    body = request.get_json(force=True) or {}
+    body = _body()
     clean = {}
     for key, value in body.items():
         value = str(value).strip()
@@ -1587,7 +1585,7 @@ def save_speed():
     """The sliders of Settings > Speed & safety. {"tune": {knob: number, ...}} moves some (null takes one back to its level), {"reset": "sliders" | "limits"}
     takes all of the one kind back; {"guards": {key: true | false}} switches guards (net.GUARDS) on and off, {"guards_all": true | false} all of them. What is sent is checked and clamped
     (net.clean_tune); the answer is the new state, the same the page gets with /api/state."""
-    body = request.get_json(force=True) or {}
+    body = _body()
     # Everything is checked before anything is written: a refused slider must not leave the guards of the same call saved but not applied.
     changes = body.get("guards")
     if changes is not None and not isinstance(changes, dict):
@@ -1636,7 +1634,7 @@ def pick_folder():
     if WINDOW is None:
         return jsonify(error="Type the path in; the browser cannot show a folder dialog."), 501
     import webview
-    start = ((request.get_json(silent=True) or {}).get("start") or "").strip()
+    start = (_body().get("start") or "").strip()
     while start and not os.path.isdir(start):          # a folder not made yet: its parent
         parent = os.path.dirname(start.rstrip("\\/"))
         start = parent if parent != start else ""
@@ -1649,7 +1647,7 @@ def pick_folder():
 
 @app.post("/api/open")
 def open_path():
-    body = request.get_json(silent=True) or {}
+    body = _body()
     target = body.get("target")
     if target == "artist":
         with db.connect() as con:
@@ -1875,7 +1873,7 @@ def _login_choices(have):
 @app.post("/api/accounts/login")
 def account_login():
     """Log in: a window for cookie and Mastodon logins; the fields for the others."""
-    body = request.get_json(force=True) or {}
+    body = _body()
     key, base = _account_key(body)
     how = accounts.kind(key)
     try:
@@ -1932,7 +1930,7 @@ def account_login():
 
 @app.post("/api/accounts/check")
 def account_check():
-    key, _base = _account_key(request.get_json(force=True) or {})
+    key, _base = _account_key_body()
     sync.check_accounts([key])
     return get_accounts()
 
@@ -1940,7 +1938,7 @@ def account_check():
 @app.post("/api/accounts/logout")
 def account_logout():
     """Forget a login -- after asking its site to end it, where the site has a way."""
-    key = _account_key(request.get_json(force=True) or {})[0]
+    key = _account_key_body()[0]
     site = next((s for s in sources.SITES if s.KIND == key.split(":", 1)[0]), None)
     if getattr(site, "logout", None):
         site.logout(key)
@@ -1955,7 +1953,7 @@ def account_logout():
 
 @app.post("/api/accounts/import")
 def account_import():
-    body = request.get_json(force=True) or {}
+    body = _body()
     key, base = _account_key(body)
     if accounts.kind(key) != "window":
         return jsonify(error="This site logs in another way."), 400
@@ -1990,7 +1988,7 @@ def update_check():
 
 @app.post("/api/update/install")
 def update_install():
-    channel = (request.get_json(silent=True) or {}).get("channel") or db.get_setting("channel")
+    channel = _body().get("channel") or db.get_setting("channel")
     if sync.status()["running"]:
         return jsonify(error="Wait for the running sync to finish, or cancel it."), 409
     try:
@@ -2004,7 +2002,7 @@ def update_install():
 
 @app.post("/api/repair")
 def repair():
-    action = (request.get_json(silent=True) or {}).get("action")
+    action = _body().get("action")
     if action == "avatars":
         with db.connect() as con:
             ids = [r[0] for r in con.execute("SELECT id FROM artists WHERE listed = 0")]

@@ -304,8 +304,7 @@ stays with the diff.
    (`updater._check_main`; `extract` accepts the `Sourcerer-<sha>/` wrapper and
    `export-ignore` keeps the workshop out of it). Nothing is uploaded for it. The standalone
    apps follow releases only (no binary of `main` exists; the page hides the channel choice).
-   `version-bump.yml` still carries a step that deletes the old `beta` release and tag (once,
-   from v0.21; remove it when nobody can have one any more).
+   (The old `beta` release and tag of v0.20 and before are gone; the step of `version-bump.yml` that removed them went in v0.103.)
 
 **On command -- Actions > Publish (`publish.yml`, `workflow_dispatch`).** Inputs: `branch`
 (its open pull request is merged, rebased so every commit stays one changelog line; a

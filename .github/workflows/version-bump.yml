@@ -45,20 +45,6 @@ jobs:
     outputs:
       version: ${{ steps.bump.outputs.version }}
     steps:
-      # Until v0.20 every version also went onto a prerelease called "beta". Beta is the main
-      # branch now -- the updater reads it, nothing is uploaded -- and GitHub's releases hold
-      # the Stable version only. This removes what the old arrangement left behind (the release
-      # and its tag); nothing makes them again, so after the first run it finds nothing.
-      - name: Retire the old beta release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release delete beta --cleanup-tag --yes 2>/dev/null || true
-          # The release may be gone already (deleted by hand) with its tag left behind, and
-          # --cleanup-tag only works through a release that still exists.
-          gh api -X DELETE "repos/$GH_REPO/git/refs/tags/beta" 2>/dev/null || true
-
       - uses: actions/checkout@v7
         with:
           ref: main

@@ -622,7 +622,6 @@ _type_of = kinds.type_of                                                   # (th
 
 
 _gallery_route = {}            # host -> whether its media gallery exists (only what was settled is kept)
-_public_hosts = {}             # host -> whether it is a public one (net.public_https), for the run
 
 
 def _get(url):
@@ -662,11 +661,8 @@ def _thumb(base, src):
     machine or its network. "" when it would."""
     url = urllib.parse.urljoin(base + "/", src)
     host = urllib.parse.urlsplit(url).hostname or ""
-    if host != urllib.parse.urlsplit(base).hostname:
-        if host not in _public_hosts:
-            _public_hosts[host] = net.public_https(url)
-        if not _public_hosts[host]:
-            return ""
+    if host != urllib.parse.urlsplit(base).hostname and not net.public_https(url):
+        return ""
     return url
 
 

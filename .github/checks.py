@@ -2440,7 +2440,8 @@ def avatar_checks():
             self.end_headers()
             self.wfile.write(body)
     base = serve(Srv)
-    avatars._public["127.0.0.1"] = True                         # (a made-up site on this machine: the public-address check would refuse it)
+    real_public = net.public_https
+    net.public_https = lambda url: url.startswith(base) or real_public(url)    # (a made-up site on this machine: the public-address check would refuse it)
     with db.connect() as con:
         con.execute("INSERT INTO artists (name, avatar_url) VALUES ('Pictured A', ?)", (base + "/a.png",))
         aid = con.execute("SELECT max(id) FROM artists").fetchone()[0]
@@ -2499,6 +2500,11 @@ def avatar_checks():
     (config_dir / "5.tmp").write_bytes(b"x")
     avatars.prune()
     check(not (config_dir / "98765.jpg").exists() and not (config_dir / "5.tmp").exists(), "files no card owns are removed at the start")
+    net.public_https = real_public
+    net._public[("held.invalid", 443)] = (False, float("inf"))
+    net._public[("stale.invalid", 443)] = (False, 0)
+    check(not net.public_https("https://held.invalid/a.png") and net.public_https("https://stale.invalid/a.png") and not net.public_https("http://stale.invalid/a.png"),
+          "a host's public-address verdict is kept a while, not for the run: a private answer of a hotel's network does not stay (a name that does not resolve is let through, plain http never)")
 
 
 def queue_checks():
@@ -4644,7 +4650,7 @@ def twin_checks():
         sync._set_avatar(aid, url)
         check(avatars.fingerprint(aid, ask=False) == (h, False), "the same address keeps the hash")
         sync._set_avatar(aid, "https://example.invalid/new.jpg")
-        avatars._public["example.invalid"] = False              # (refused before any request)
+        net._public[("example.invalid", 443)] = (False, float("inf"))  # (refused before any request)
         check(avatars.fingerprint(aid) == (None, True) and avatars.fingerprint(aid) == (None, False),
               "a new address drops the old hash, and one that gave no picture is not asked again")
         avatars.forget(aid)
