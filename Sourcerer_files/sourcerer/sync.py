@@ -850,6 +850,17 @@ def _cooling(src, sweep, hours=None):
     return not hours or _hours_since(src["looked_at"].replace(" ", "T") + "+00:00") < hours
 
 
+def _unchanged(site, src):
+    """Whether a site can tell without reading the source that nothing came since its last read (pixivFanbox: one feed of every supported creator's newest posts): a sweep
+    leaves it alone then. Not with files of the card still to come (they are read where they stand), nor when its weekly walk to the end is due."""
+    ask = getattr(site, "unchanged", None)
+    try:
+        return bool(ask and ask(src))
+    except Exception:                                  # (no answer is "read it")
+        log.exception("asking whether %s changed", src["url"])
+        return False
+
+
 def _space_out(where, artist_id, focused=False):
     """A card after a card on the same login site: a pause first, as a person
     moving on to the next artist would take -- not the next request at once."""
@@ -1035,6 +1046,8 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         elif _cooling(src, auto):
             with _lock:
                 _cooled[where] += 1
+            return None
+        elif auto and not pending and not _walk_again(src, site) and _unchanged(site, src):
             return None
         else:
             if careful:

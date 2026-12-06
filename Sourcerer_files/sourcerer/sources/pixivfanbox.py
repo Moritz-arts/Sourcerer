@@ -53,6 +53,10 @@ class _Unfit(Exception):
 PLANS_KEPT = 600          # seconds the account's list of plans is kept: one request for every creator of a sweep
 _plans = {"at": 0.0, "stamp": None, "fees": None}
 _plans_mu, _kept_mu = threading.Lock(), threading.Lock()
+FULL_WALK_DAYS = 7        # a complete creator is walked to its first post this often (sync._walk_again): the list pages only, post.info for an edited post -- edits come at any depth
+FEED_KEPT = 600           # seconds the feed of the supported creators' newest posts is kept: one request for a whole sweep
+_feed = {"at": 0.0, "stamp": None, "posts": None}
+_feed_mu = threading.Lock()
 
 
 def _creator(url):
@@ -431,12 +435,14 @@ def _utc(text):
 
 
 def _is_complete(url):
-    """Whether the source was read to its end by an earlier sync: only then is a saved post the end of what is new."""
+    """Whether the source was read to its end by an earlier sync: only then is a saved post the end of what is new -- and not when its weekly walk to the end is due
+    (FULL_WALK_DAYS: a post edited deep in the list is only found that way)."""
     try:
-        from .. import db
+        import sys
+        from .. import db, sync
         with db.connect() as con:
-            row = con.execute("SELECT complete FROM sources WHERE lower(url) = lower(?)", (url,)).fetchone()
-        return bool(row and row[0])
+            row = con.execute("SELECT complete, walked FROM sources WHERE lower(url) = lower(?)", (url,)).fetchone()
+        return bool(row and row[0]) and not sync._walk_again(row, sys.modules[__name__])
     except Exception:                          # noqa: BLE001
         return False
 
@@ -452,6 +458,84 @@ def _saved(post):
         return bool(rows) and not failed and all(os.path.exists(r[0]) for r in rows)
     except Exception:                          # noqa: BLE001
         return False
+
+
+def _edited(post, item):
+    """A post whose files are saved: its `updatedDatetime` (UTC, gallery-dl's form) when the creator changed it since -- after its files were saved, or after the
+    last read of an edit -- so post.info is asked again and what it added comes; False when it was not. An edit replaces or adds pictures, and the new ones have new keys."""
+    updated, published = _utc(item.get("updatedDatetime")), _utc(item.get("publishedDatetime"))
+    if not updated or updated <= published:
+        return False
+    try:
+        from .. import db
+        read = (json.loads(db.get_setting("fanbox_edits") or "{}") or {}).get(post)
+        if not read:
+            with db.connect() as con:
+                saved = con.execute("SELECT MIN(created) FROM files WHERE remote_key GLOB ?", ("fanbox:%s:*" % post,)).fetchone()[0]
+            read = saved.replace(" ", "T") + "Z" if saved else ""
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return updated if read and updated > read else False
+
+
+def _read_edit(post, updated):
+    """An edited post read again: its edit is not asked for twice (setting fanbox_edits, post -> the updatedDatetime that was read)."""
+    from .. import db
+    with _kept_mu:
+        try:
+            kept = json.loads(db.get_setting("fanbox_edits") or "{}")
+        except (ValueError, TypeError):
+            kept = {}
+        kept = kept if isinstance(kept, dict) else {}
+        kept[post] = updated
+        db.set_setting("fanbox_edits", json.dumps(kept))
+
+
+def unchanged(src):
+    """A sweep's question before it reads a creator (sync.look): True when the feed of the newest posts of every creator the account supports -- one request for all of
+    them, post.listSupporting -- reaches back past the source's last read and holds no post of this creator published or changed since. A creator the account does not
+    support is not in that feed: it is read as ever, and so is every creator when the feed cannot be read or has a shape nothing here reads."""
+    looked = (src["looked_at"] or "").replace(" ", "T") + "Z" if src["looked_at"] else ""
+    creator = (_creator(src["url"]) or "").lower()
+    fees = _plan_fees()
+    if not (looked and creator and src["complete"] and fees and creator in fees):
+        return False
+    feed = _supporting()
+    if not feed or not feed["oldest"] or feed["oldest"] > looked:
+        return False                           # (the feed does not reach back to the last read: something may lie between)
+    if any(max(published, updated) > looked for published, updated in feed["posts"].get(creator, ())):
+        return False
+    log.info("pixivFanbox %s: nothing in the supported creators' feed since its last read; not read", creator)
+    return True
+
+
+def _supporting():
+    """{"oldest": the oldest post's time, "posts": {creator: [(published, updated), ...]}} of the feed of the supported creators' newest posts, kept FEED_KEPT per login; None
+    when it cannot be read or an entry names no creator or time (the shape is the site's, written from other tools and not seen with a login)."""
+    stamp = accounts.saved(KIND)
+    with _feed_mu:
+        if _feed["stamp"] == stamp and time.time() - _feed["at"] < FEED_KEPT:
+            return _feed["posts"]
+        feed = None
+        try:
+            with net.guess():                  # (a guess of ours: a 403 on it is no verdict on the login)
+                body = net.get_json(API + "post.listSupporting", {"limit": 50}, headers={"Origin": HOME}).get("body")
+            listed = next((body[k] for k in ("posts", "items") if isinstance(body.get(k), list)), None) if isinstance(body, dict) else body
+            posts, times = {}, []
+            for item in listed if isinstance(listed, list) else ():
+                creator = str(item.get("creatorId") or "").lower() if isinstance(item, dict) else ""
+                published = _utc(item.get("publishedDatetime")) if creator else ""
+                if not published:
+                    raise ValueError("an entry with no creator or time: %s" % _shape([item]))
+                posts.setdefault(creator, []).append((published, _utc(item.get("updatedDatetime")) or published))
+                times.append(published)
+            feed = {"oldest": min(times), "posts": posts} if times else None
+            if feed is None:
+                log.info("pixivFanbox: post.listSupporting answered with %s, and no post could be read from it; every creator is read", _shape(body))
+        except Exception as e:                 # noqa: BLE001
+            log.info("pixivFanbox: the supported creators' feed could not be read (%s); every creator is read", net.reason(e))
+        _feed.update(at=time.time(), stamp=stamp, posts=feed)
+        return feed
 
 
 def _post_files(info, item):
@@ -509,11 +593,14 @@ def _own_items(url, creator, limit, closed):
             if item.get("isRestricted") or (limit is not None and fee > limit):
                 closed[post] = fee
                 continue
-            if _saved(post):
+            edit = _edited(post, item) if _saved(post) else None
+            if edit is False:
                 if complete and not item.get("isPinned"):
                     stop = True
                     break
                 continue
+            if edit:
+                log.info("pixivFanbox %s: post %s was edited since its files were saved; it is read again", creator, post)
             try:
                 got = _api("post.info", {"postId": post}).get("body")
             except requests.HTTPError as e:
@@ -528,6 +615,8 @@ def _own_items(url, creator, limit, closed):
                 closed[post] = fee
                 continue
             out += _post_files(info, item)
+            if edit:
+                _read_edit(post, edit)
         if out:
             yield out
         if stop:

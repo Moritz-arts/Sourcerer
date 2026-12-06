@@ -2278,12 +2278,37 @@ def fanbox_checks():
         foreign.clear()
         # a source read to its end stops at the first post it has saved, but not at the pinned post (it stands first whatever its date)
         with db.connect() as con:
-            con.execute("UPDATE sources SET complete = 1 WHERE id = 81")
+            con.execute("UPDATE sources SET complete = 1, walked = datetime('now') WHERE id = 81")     # (walked lately: the weekly walk to the end is not due)
             con.execute("INSERT INTO files (artist_id, source_id, remote_key, sha256, path) VALUES (81, 81, 'fanbox:9:i9', 'h9', ?)", (str(saved_file),))
         got, err, calls, said_own = own_walk()
         asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
         check(err is None and asked_info == ["8", "7"] and [m.remote_key for m in got] == ["fanbox:8:a8", "fanbox:8:b8", "fanbox:7:b", "fanbox:7:a", "fanbox:7:f1"],
               "a complete source stops at the first saved post, the saved pinned post on top does not stop it, and nothing older is asked for", (err, asked_info))
+        # v0.106: a saved post the creator edited since (updatedDatetime) is read again, once; its new picture comes
+        with db.connect() as con:
+            con.executemany("INSERT INTO files (artist_id, source_id, remote_key, sha256, path, created) VALUES (81, 81, ?, ?, ?, '2026-11-28 00:00:00')",
+                            [("fanbox:8:a8", "h8a", str(saved_file)), ("fanbox:8:b8", "h8b", str(saved_file))])
+        listed["1"][1].update(publishedDatetime="2026-11-27T18:48:17+09:00", updatedDatetime="2026-12-01T10:00:00+09:00")
+        infos["8"]["body"]["post"]["body"]["images"].append(img("8", "c8"))
+        db.set_setting("fanbox_edits", "")
+        got, err, calls, said_own = own_walk()
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(err is None and asked_info == ["8", "7"] and "fanbox:8:c8" in [m.remote_key for m in got], "a saved post edited after its files were saved is read again, and its new picture is listed", (err, asked_info))
+        got, err, calls, said_own = own_walk()
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(err is None and asked_info == [], "...once: the next walk stops at it as at any saved post", (err, asked_info))
+        with db.connect() as con:
+            con.execute("UPDATE sources SET walked = '2026-01-01 00:00:00' WHERE id = 81")
+        got, err, calls, said_own = own_walk()
+        asked_info = [p["postId"] for u, p, h in seen if u.endswith("post.info")]
+        check(err is None and asked_info == ["7", "4"], "a complete source whose weekly walk is due goes to its first post (an edit may be anywhere); saved posts cost no post.info", (err, asked_info))
+        with db.connect() as con:
+            con.execute("UPDATE sources SET walked = datetime('now') WHERE id = 81")
+            con.execute("DELETE FROM files WHERE remote_key IN ('fanbox:8:a8', 'fanbox:8:b8')")
+        for k in ("publishedDatetime", "updatedDatetime"):
+            listed["1"][1].pop(k)
+        infos["8"]["body"]["post"]["body"]["images"].pop()
+        db.set_setting("fanbox_edits", "")
         saved_file.unlink()
         with db.connect() as con:
             con.execute("UPDATE sources SET complete = 0 WHERE id = 81")
@@ -2604,6 +2629,36 @@ def queue_checks():
         with db.connect() as con:
             con.execute("DELETE FROM sources WHERE artist_id IN (71, 72, 73)")
             con.execute("DELETE FROM artists WHERE id IN (71, 72, 73)")
+
+
+def fanbox_feed_checks():
+    """v0.106: a sweep asks pixivFanbox's feed of the supported creators' newest posts once, and leaves a creator alone that has nothing in it since its last read."""
+    from sourcerer import accounts
+    from sourcerer.sources import pixivfanbox
+    feed = {"body": []}
+    real = net.get_json
+    net.get_json = lambda url, params=None, headers=None: feed
+    src = {"url": "https://artist-a.fanbox.cc", "looked_at": "2026-12-02 00:00:00", "complete": 1}
+
+    def ask(items, fees={"artist-a": 500}, **more):
+        pixivfanbox._plans.update(at=time.time(), stamp=accounts.saved(pixivfanbox.KIND), fees=fees)
+        pixivfanbox._feed.update(at=0.0, stamp=None, posts=None)
+        feed["body"] = items
+        return pixivfanbox.unchanged(dict(src, **more))
+    post = lambda who, when, **k: dict({"id": "1", "creatorId": who, "publishedDatetime": when}, **k)
+    try:
+        check(ask([post("other", "2026-12-03T10:00:00+09:00"), post("artist-a", "2026-11-20T10:00:00+09:00"), post("other", "2026-11-01T10:00:00+09:00")]),
+              "nothing of the creator in the feed since its last read, and the feed reaches back past it: a sweep leaves it alone")
+        check(not ask([post("artist-a", "2026-12-03T10:00:00+09:00"), post("other", "2026-11-01T10:00:00+09:00")]), "a post of it since: it is read")
+        check(not ask([post("artist-a", "2026-11-20T10:00:00+09:00", updatedDatetime="2026-12-04T10:00:00+09:00"), post("other", "2026-11-01T10:00:00+09:00")]), "a post of it changed since: it is read")
+        check(not ask([post("other", "2026-12-03T10:00:00+09:00")]), "a feed that does not reach back to the last read says nothing: it is read")
+        check(not ask([post("other", "2026-11-01T10:00:00+09:00")], fees={"other": 500}), "a creator the account does not support is not in the feed: it is read")
+        check(not ask([{"id": "1"}, post("other", "2026-11-01T10:00:00+09:00")]), "an entry with no creator or time: the feed is not trusted, it is read")
+        check(not ask([post("other", "2026-11-01T10:00:00+09:00")], complete=0), "a source not read to its end is read")
+    finally:
+        net.get_json = real
+        pixivfanbox._plans.update(at=0.0, stamp=None, fees=None)
+        pixivfanbox._feed.update(at=0.0, stamp=None, posts=None)
 
 
 def walk_resume_checks():
@@ -5057,7 +5112,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, instagram_checks, twin_checks, login_choices_checks, login_ways_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
