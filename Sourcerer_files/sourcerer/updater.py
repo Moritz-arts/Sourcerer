@@ -400,7 +400,7 @@ def install(channel):
         raise RuntimeError("This channel has no Sourcerer.zip to install.")
     if not info["available"]:
         raise RuntimeError("Sourcerer is up to date.")
-    _stage(info["url"], info["version"])
+    _stage(info["url"], info["version"], info.get("sha256", ""))
     _launch_helper(swap=True)
     return info
 
@@ -426,12 +426,15 @@ def restart():
     _launch_helper(swap=False)
 
 
-def _stage(url, version):
+def _stage(url, version, expected_sha=""):
     shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)
     config.UPDATE_DIR.mkdir(parents=True)
-    part, _sha, _ext, _name = net.download(url, config.UPDATE_DIR)
+    part, sha, _ext, _name = net.download(url, config.UPDATE_DIR)
     archive = config.UPDATE_DIR / "Sourcerer.zip"
     os.replace(part, archive)
+    # GitHub states the release asset's SHA-256 (Beta and a repair take GitHub's own archive, which has none): as the installers do.
+    if expected_sha and sha != expected_sha:
+        raise RuntimeError("The download does not match the release's checksum.")
     extract(archive, config.ROOT / STAGE_REL, version)
     log.info("update to v%s staged", version)
 
