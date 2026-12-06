@@ -407,9 +407,10 @@ def main():
         if ping:
             info = json.loads((data / "running.json").read_text(encoding="utf-8"))
             check(info.get("background") is True and info.get("port") == PORT + 2, "... and running.json says it runs in the background", info)
-            if os.name == "nt":
-                # The icon beside the clock (tray.py) says in the log what became of it. Whether the area shows it is not for a runner to tell (a taskbar that refuses an icon is a line in the log, not
-                # a failure), but the code must have run and not raised: the Win32 prototypes are the one thing nothing else here exercises. On the runner it says "in the notification area".
+            if True:
+                # The icon beside the clock, in the menu bar or the tray (tray.py) says in the log what became of it. Whether the desktop shows it is not for a runner to tell (a taskbar
+                # that refuses an icon, a Linux without a tray is a line in the log, not a failure), but the code must have run and not raised: the Win32 prototypes and AppKit's
+                # status item are what nothing else here exercises. On the Windows runner it says "in the notification area".
                 lines = []
                 for _ in range(10):
                     try:

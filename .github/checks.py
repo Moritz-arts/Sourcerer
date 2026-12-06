@@ -3459,11 +3459,12 @@ def autostart_checks():
             raise FileNotFoundError(name)
         del store[key.path][name]
     reg.DeleteValue = delete
-    real = {"winreg": sys.modules.get("winreg"), "supported": autostart.supported, "exe": sys.executable, "frozen": config.FROZEN}
+    real = {"winreg": sys.modules.get("winreg"), "supported": autostart.supported, "exe": sys.executable, "frozen": config.FROZEN, "platform": sys.platform}
     was = db.get_setting("autostart")
     sys.modules["winreg"] = reg
     try:
-        check(autostart.supported() is (sys.platform == "win32"), "starting with the computer is set up for Windows only")
+        check(autostart.supported() is (sys.platform in ("win32", "darwin") or sys.platform.startswith("linux")), "starting with the computer is set up for Windows, macOS and Linux")
+        sys.platform = "win32"                    # (the registry's way: the fake winreg above)
         # not Windows: nothing is touched, and the switch is refused
         autostart.supported = lambda: False
         client = server.app.test_client()
@@ -3579,8 +3580,62 @@ def autostart_checks():
         sys.modules.pop("winreg", None)
         if real["winreg"] is not None:
             sys.modules["winreg"] = real["winreg"]
-        autostart.supported, sys.executable, config.FROZEN = real["supported"], real["exe"], real["frozen"]
+        autostart.supported, sys.executable, config.FROZEN, sys.platform = real["supported"], real["exe"], real["frozen"], real["platform"]
         db.set_setting("autostart", was)
+
+
+def autostart_unix_checks():
+    """v0.106: macOS and Linux start Sourcerer at the login too -- a launch agent, an entry in the desktop's autostart list -- and a Sourcerer without a window
+    shows its icon in the menu bar or the tray, whose event loop is then the rest of the process's life (tray.run); where none can be shown, the idle loop."""
+    import os
+    import plistlib
+    from unittest import mock
+    from sourcerer import autostart, config, desktop, tray
+    home = WORK / "unix-home"
+    for system in ("linux", "darwin"):
+        with mock.patch.object(sys, "platform", system), mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home / "cfg")}), \
+                mock.patch.object(config, "FROZEN", True), mock.patch.object(config, "APPIMAGE", "/opt/my apps/$weird \\ \"Sourcerer\".AppImage" if system == "linux" else None), \
+                mock.patch.object(sys, "executable", "/Applications/Sourcerer.app/Contents/MacOS/Sourcerer"):
+            check(autostart.supported() and autostart.apply(True) is None and autostart.enabled(), "%s: turning the switch on writes the start-at-login entry" % system, autostart.path())
+            data = autostart.path().read_bytes()
+            if system == "darwin":
+                plist = plistlib.loads(data)
+                check(autostart.path().parent == home / "Library" / "LaunchAgents" and plist["ProgramArguments"] == ["/Applications/Sourcerer.app/Contents/MacOS/Sourcerer", "--background"]
+                      and plist["RunAtLoad"] is True and plist["Label"] == autostart.LABEL and "KeepAlive" not in plist, "macOS: a launch agent that runs the app with --background at the login", plist)
+            else:
+                text = data.decode("utf-8")
+                line = next(l for l in text.splitlines() if l.startswith("Exec="))
+                check(autostart.path() == home / "cfg" / "autostart" / "sourcerer.desktop" and "[Desktop Entry]" in text
+                      and line == 'Exec="/opt/my apps/\\\\$weird \\\\\\\\ \\\\"Sourcerer\\\\".AppImage" "--background"',
+                      "Linux: the desktop's autostart entry runs the AppImage itself, quoted and escaped as the spec says", line)
+            check(autostart.when() == "you log in", "%s: the switch says 'when you log in'" % system)
+            check(autostart.apply(False) is None and not autostart.enabled() and autostart.apply(False) is None, "%s: off takes it out, and again is no error" % system)
+            autostart.apply(True)
+            autostart.refresh(False)
+            check(not autostart.enabled(), "%s: a start (or a Reset) with the setting off leaves nothing behind" % system)
+    # Without a window: the icon's event loop is the rest of the process's life; no icon -- the idle loop.
+    ran, idle = [], []
+    real = tray.run, desktop._serve_until_idle, desktop._window_problem, server.HEADLESS
+    try:
+        desktop._serve_until_idle = lambda: idle.append(1) or 0
+        desktop._window_problem = lambda: None
+        server.HEADLESS = True
+        with mock.patch.object(sys, "platform", "linux"):
+            tray.run = lambda on_open, on_quit, tip, until, problem=None: ran.append((tip, until is desktop._over, problem)) or True
+            check(desktop._wait() == 0 and ran and ran[0][1] and not idle, "Linux in the background: the tray icon's loop runs, asked with the idle check", ran)
+            tray.run = lambda *a, **k: False
+            check(desktop._wait() == 0 and idle == [1], "... and where no icon can be shown the idle loop takes over", idle)
+            desktop._window_problem = lambda: ("no display", False)
+            tray.run = real[0]
+            check(tray.run(None, None, "t", lambda: True, "no display") is False, "no display: no icon, and Qt (which would abort the process) is never started")
+        server.HEADLESS = False
+        idle.clear()
+        with mock.patch.object(sys, "platform", "darwin"):
+            tray.run = lambda *a, **k: ran.append("mac") or True
+            check(desktop._wait() == 0 and idle == [1] and "mac" not in ran, "a browser-only Sourcerer (not in the background) shows no icon", ran)
+    finally:
+        tray.run, desktop._serve_until_idle, desktop._window_problem, server.HEADLESS = real
+    check(not tray.supported() or sys.platform == "win32", "the thread-run icon stays Windows' (tray.supported); macOS and Linux run theirs on the main thread")
 
 
 def changelog_checks():
@@ -5350,7 +5405,7 @@ def logout_follows_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

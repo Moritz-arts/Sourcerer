@@ -263,3 +263,115 @@ class _Tray:
             except Exception:
                 log.exception("tray icon")
         threading.Thread(target=run, daemon=True, name="tray-action").start()
+
+
+# ---- macOS's menu bar and Linux's tray (v0.106) ----------------------------------------------------------------------------------------------
+# A Sourcerer in the background on macOS or Linux (it started at the login, or its window was closed with "run in the background" on) shows its
+# icon there. Both want the event loop of the process's first thread, so run() IS the rest of such a process's life (desktop._wait): it returns
+# when until() says Sourcerer has nothing left to wait for (asked every UNTIL_EVERY seconds), True when an icon was shown -- False at once when
+# none can be (no tray, no display, no Qt), and the idle loop takes over. Open hands over to a window (server.come_forward), Quit ends Sourcerer.
+# macOS: AppKit through pyobjc (pywebview's own window bridge brings it), an NSStatusItem, and no Dock icon. Linux: Qt's QSystemTrayIcon (PyQt6,
+# the window's own toolkit), which a desktop shows when it has a tray -- GNOME only with its AppIndicator extension.
+
+UNTIL_EVERY = 30
+
+
+def runs_here():
+    return sys.platform == "darwin" or sys.platform.startswith("linux")
+
+
+def _act(fn):
+    threading.Thread(target=fn, daemon=True, name="tray-action").start()       # (the event loop never waits for the page or a restart)
+
+
+def run(on_open, on_quit, tip, until, problem=None):
+    """Show the icon and run the event loop until until() is true. problem: why no window can be opened here (Linux: Qt would abort the process)."""
+    try:
+        if sys.platform == "darwin":
+            return _run_mac(on_open, on_quit, tip, until)
+        if problem:
+            log.info("tray icon: none (%s)", problem)
+            return False
+        return _run_qt(on_open, on_quit, tip, until)
+    except Exception as e:
+        log.warning("tray icon: could not be shown (%s)", e)
+        return False
+
+
+def _run_qt(on_open, on_quit, tip, until):
+    import importlib.util
+    if importlib.util.find_spec("gi") or not importlib.util.find_spec("PyQt6"):
+        log.info("tray icon: none (Qt is not this program's toolkit here)")
+        return False
+    from PyQt6 import QtCore, QtGui, QtWidgets
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["Sourcerer"])
+    app.setQuitOnLastWindowClosed(False)
+    if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+        log.info("tray icon: none (the desktop shows no tray; on GNOME the AppIndicator extension adds one)")
+        return False
+    icon = QtWidgets.QSystemTrayIcon(QtGui.QIcon(str(config.STATIC / "icon.png")))
+    icon.setToolTip(tip)
+    menu = QtWidgets.QMenu()
+    menu.addAction("Open Sourcerer").triggered.connect(lambda *_a: _act(on_open))
+    menu.addSeparator()
+    menu.addAction("Quit Sourcerer").triggered.connect(lambda *_a: _act(on_quit))
+    icon.setContextMenu(menu)
+    icon.activated.connect(lambda reason: reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger and _act(on_open))
+    icon.show()
+    timer = QtCore.QTimer()
+    timer.timeout.connect(lambda: until() and app.quit())
+    timer.start(UNTIL_EVERY * 1000)
+    log.info("tray icon: in the tray")
+    app.exec()
+    timer.stop()
+    icon.hide()
+    return True
+
+
+_MAC = []                                  # the target class: an Objective-C class can be defined once per process
+
+
+def _run_mac(on_open, on_quit, tip, until):
+    import AppKit
+    import Foundation
+    from PyObjCTools import AppHelper
+    if not _MAC:
+        class SourcererMenuTarget(Foundation.NSObject):
+            def openSourcerer_(self, _sender):
+                _act(self.calls[0])
+
+            def quitSourcerer_(self, _sender):
+                _act(self.calls[1])
+
+            def tick_(self, _timer):
+                if self.calls[2]():
+                    AppHelper.stopEventLoop()
+        _MAC.append(SourcererMenuTarget)
+    target = _MAC[0].alloc().init()
+    target.calls = (on_open, on_quit, until)
+    app = AppKit.NSApplication.sharedApplication()
+    app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)     # no Dock icon: a program in the background lives in the menu bar
+    bar = AppKit.NSStatusBar.systemStatusBar()
+    item = bar.statusItemWithLength_(AppKit.NSVariableStatusItemLength)
+    image = AppKit.NSImage.alloc().initWithContentsOfFile_(str(config.STATIC / "icon.png"))
+    if image is not None:
+        image.setSize_((18, 18))
+        item.button().setImage_(image)
+    else:
+        item.button().setTitle_("Sourcerer")
+    item.button().setToolTip_(tip)
+    menu = AppKit.NSMenu.alloc().init()
+    for title, action in (("Open Sourcerer", "openSourcerer:"), (None, None), ("Quit Sourcerer", "quitSourcerer:")):
+        if title is None:
+            menu.addItem_(AppKit.NSMenuItem.separatorItem())
+            continue
+        entry = AppKit.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
+        entry.setTarget_(target)
+        menu.addItem_(entry)
+    item.setMenu_(menu)
+    timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(float(UNTIL_EVERY), target, "tick:", None, True)
+    log.info("tray icon: in the menu bar")
+    AppHelper.runEventLoop(installInterrupt=False)
+    timer.invalidate()
+    bar.removeStatusItem_(item)
+    return True

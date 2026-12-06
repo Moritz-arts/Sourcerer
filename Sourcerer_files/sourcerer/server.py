@@ -507,7 +507,7 @@ def state():
                    fields=[{"label": label, "example": example, "logged_in": on.get(label, False)}
                            for label, example in sources.FIELDS],
                    logins=accounts.problems(rows), pauses=net.pauses(),
-                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, autostart=autostart.supported(), **window_state())
+                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, autostart=autostart.supported(), autostart_when=autostart.when(), **window_state())
 
 
 # ---- artist cards --------------------------------------------------------------

@@ -10,7 +10,7 @@ In the browser there is then no console to close: the page's Quit button ends
 Sourcerer, and so does a page that has not been open for IDLE_MINUTES.
 
 --background is the same without any window or page: the start with Windows (autostart.py) -- the server and the schedulers run, nothing is
-shown but an icon in the notification area (tray.py), and it never stops by itself while "Run in the background when Windows starts" is on. A
+shown but an icon in the notification area, the menu bar or the tray (tray.py), and it never stops by itself while "Run in the background when Windows starts" is on. A
 window that is closed while that setting is on leaves Sourcerer running the same way.
 """
 import argparse
@@ -301,22 +301,40 @@ def _idle_over():
         time.monotonic() - server.LAST_SEEN[0] > IDLE_MINUTES * 60
 
 
+_IDLE_FAILED = [False]
+
+
+def _over():
+    """_idle_over() that never raises: this check is what keeps a background Sourcerer alive -- whatever it trips on, it is asked again in 30 seconds."""
+    try:
+        over = _idle_over()
+        _IDLE_FAILED[0] = False
+    except Exception:
+        if not _IDLE_FAILED[0]:
+            log.exception("the idle check")
+            _IDLE_FAILED[0] = True
+        return False
+    if over:
+        log.info("No page open for %d minutes -- Sourcerer stops.", IDLE_MINUTES)
+    return over
+
+
 def _serve_until_idle():
     """Browser mode without a console: run while a page is open, or a sync is -- and always while Sourcerer is to stay in the background."""
-    failed = False
     while True:
         time.sleep(30)
-        try:
-            over = _idle_over()
-            failed = False
-        except Exception:                   # this loop is what keeps a background Sourcerer alive: whatever the check trips on, it asks again in 30 seconds
-            if not failed:
-                log.exception("the idle check")
-                failed = True
-            continue
-        if over:
-            log.info("No page open for %d minutes -- Sourcerer stops.", IDLE_MINUTES)
+        if _over():
             return 0
+
+
+def _wait():
+    """The rest of a Sourcerer's life once it has no window (and none comes): on macOS and Linux with its icon in the menu bar or the tray where one
+    can be shown -- the icon wants this thread's event loop (tray.run) --, else the idle loop."""
+    if server.HEADLESS and tray.runs_here():
+        problem = _window_problem() if sys.platform.startswith("linux") else None
+        if tray.run(server.come_forward, server._shutdown, "Sourcerer v%s" % config.VERSION, _over, problem and problem[0]):
+            return 0
+    return _serve_until_idle()
 
 
 def main(argv=None):
@@ -405,7 +423,7 @@ def main(argv=None):
                 server.WINDOW = None
                 server.HEADLESS = True
                 _announce(httpd.server_port, True)
-                return _serve_until_idle()
+                return _wait()
             except Exception as e:
                 server.WINDOW = None
                 log.info("No app window (%s) -- opening the browser instead.", e)
@@ -413,7 +431,7 @@ def main(argv=None):
             webbrowser.open(url)
         if not os.environ.get("SOURCERER_DETACHED"):
             print("\n  Sourcerer runs at %s -- close this window to stop it.\n" % url, flush=True)
-        return _serve_until_idle()
+        return _wait()
     except KeyboardInterrupt:
         return 0
     finally:

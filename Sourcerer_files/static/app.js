@@ -326,7 +326,7 @@ var lastLoad = 0, loadTimer = 0, LOAD_GAP = 4000;
 function load() {
   lastLoad = Date.now();
   return api("GET", "/api/state" + (S.speed && S.speed.knobs ? "" : "?speed=full")).then(function (d) {
-    S.artists = d.artists; S.apart = apartSet(d.apart); S.sync = d.sync; S.library = d.library; S.window = d.window; S.autostart = !!d.autostart;
+    S.artists = d.artists; S.apart = apartSet(d.apart); S.sync = d.sync; S.library = d.library; S.window = d.window; S.autostart = !!d.autostart; S.autostartWhen = d.autostart_when;
     S.frame = d.frame; applyFrame();
     S.sep = d.sep; S.sites = d.sites; S.fields = d.fields; S.settings = d.settings; S.speed = Object.assign({}, S.speed && S.speed.knobs ? S.speed : {}, d.speed || {}); S.logins = d.logins || []; S.pauses = d.pauses || [];
     $("version").textContent = "v" + d.version;
@@ -2974,6 +2974,7 @@ function fillSettings() {
   fillFollows();
   $("set-scanstart").checked = st.scan_on_start !== "0";
   $("row-autostart").classList.toggle("hidden", !S.autostart);
+  $("autostart-when").textContent = S.autostartWhen || "Windows starts";
   $("set-autostart").checked = st.autostart === "1";
   $("set-tilelogo").checked = st.tile_logo !== "0";
   $("set-hours").value = st.refresh_hours;
