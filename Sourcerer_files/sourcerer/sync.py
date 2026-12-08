@@ -1084,7 +1084,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                     # (walked None: no word about completeness), or one stuck at "not complete" -- a few files that never came -- was read page by page to its very first post at every start.
                     fresh, out["walked"], capped, out["order"] = _scan(src, site, known, cur, skip, bool(pending), shallow=auto and download and not pending,
                                                                        emit=(lambda items: hand_over(src, site, items)) if stream else None,
-                                                                       frontier=frontier if download else None)
+                                                                       frontier=frontier if download else None, whole=mode == "download")
                     if stream:
                         fresh = []                                    # (all of it is on its way: nothing is left for the classic path)
                 else:
@@ -1442,7 +1442,7 @@ def _resume_at(src, site):
     return cursor if cursor and kind == site.KIND and not src["complete"] else None
 
 
-def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, emit=None, frontier=None):
+def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, emit=None, frontier=None, whole=False):
     """What this source has that is new: (media newest first, walked-to-the-end
     flag, stopped-at-a-cap flag, the listing as it was walked, known posts too: _timeline places the new ones among them). skip: what a site that can skip what is known
     without asking for it (pixiv's chunks) may leave out; retry: some file is
@@ -1452,7 +1452,10 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
     emit: a function that is given the new files of each page as soon as the page is read (a streamed download: the first files are on their way while the rest of the history is still
     being read); what the site's cap leaves of a page is all it gets.
     frontier: a download's _Frontier -- the pages are told to it, and a source with a cursor kept from an earlier walk (_resume_at) is read from its top only to
-    the first page with a known post (what came since), then from that cursor on."""
+    the first page with a known post (what came since), then from that cursor on.
+    whole: a download asked for by name (Download whole artist, the menu, the card's "download now") -- a complete source is walked to its end too, not stopped
+    at its first page with a known post: a source called complete with posts missing (a walk that ended early, a file saved from the gallery on top) got
+    only the newest page, while the gallery showed the older posts undownloaded."""
     fresh, seen, order = [], set(), []
     skips = getattr(site, "SKIPS_KNOWN", False)
     resume = _resume_at(src, site) if frontier else None
@@ -1483,7 +1486,7 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
             return fresh[:cap], False, True, order
         # Newest first: once a page holds something already seen, everything
         # older was seen too -- but only after one sync has gone all the way.
-        if src["complete"] and len(new) < len(page) and not (skips and retry) and not _walk_again(src, site):
+        if src["complete"] and not whole and len(new) < len(page) and not (skips and retry) and not _walk_again(src, site):
             return fresh, True, False, order
         if shallow and not src["complete"] and len(new) < len(page) and not (skips and retry):
             return fresh, None, False, order

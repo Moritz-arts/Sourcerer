@@ -90,7 +90,10 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   stayed at 24 while attachments went 219 -> 634 and post pages 77 -> 198 in 35 minutes): it was a DOWNLOAD of a backlog of hundreds of files, which holds its site's exclusive lane while the cards behind it wait. So a
   sweep downloads at most `SWEEP_FILES` (200) files of one card, the newest first; the rest is held (`_held`: `failures` rows with count 0, so `pending` is not empty and the next sweep walks on), its sources are not
   complete, the card says "N of M new files this time", and the sources are NOT stamped as read lately (`looked_at = NULL`: the next sweep -- the next start, the automatic refresh -- goes on at once, not after the hours).
-  `checks.py` (`sweep_checks`). The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
+  `checks.py` (`sweep_checks`). **Download whole artist walks a COMPLETE source to its end too** (`_scan(whole=)`, set for `mode == "download"`: the button, the menu, the card's
+  "download now"; 2026-12-08, the user: "it downloads only what is loaded and visible, the gallery shows newer pictures when I scroll that are never downloaded"). A
+  complete source stopped at its first page with a known post -- right only if everything older was saved, wrong for a source called complete with posts missing
+  (a walk that ended early, a picture saved from the gallery on top). A sweep and a card's Refresh keep the early stop. The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
 - **Refresh works on up to `WORKERS` (3) cards at once -- on different sites** (`sync._pick`, `_spawn`, `_running`,
   `_cancels`; the page's `S.sync.active`): a card never starts while another running one shares an *exclusive* site
   (`sync._exclusive`: a cookie login's, or one gallery-dl reads -- `GDL_KINDS` -- whose lock would turn a second listing
