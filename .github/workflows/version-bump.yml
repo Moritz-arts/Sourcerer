@@ -4,8 +4,9 @@
 # today in CHANGELOG.md -- one section per day), and tags it.
 # It does NOT publish a release: whether a version is good enough to hand to
 # people is a judgement, and a judgement is not something a push gets to make.
-# The Beta channel is simply main (the updater reads the branch), and GitHub's
-# releases hold the Stable version only. When you decide a version is ready, the
+# Sourcerer.zip's Beta channel is simply main (the updater reads the branch); the
+# standalone apps' Beta is the one rolling "beta" release, whose files the job "beta"
+# below rebuilds for each new version (build-exe.yml). When you decide a version is ready, the
 # tag is already sitting there -- run Actions > Publish with "release" ticked
 # (publish.yml), or draft a release from it by hand and paste its section out of
 # CHANGELOG.md.
@@ -62,7 +63,7 @@ jobs:
           # top of that push -- retagging the old entry would tag code its
           # changelog never mentions.
           for attempt in 1 2 3; do
-            git fetch -q --tags origin main
+            git fetch -q --tags --force origin main  # --force: the rolling "beta" tag moves; a moved one would fail the fetch
             git reset -q --hard origin/main
             # Two pushes close together: the run for the second can start after
             # the first run already versioned both. Nothing new -> no version.
@@ -105,3 +106,17 @@ jobs:
           done
           echo "main kept moving; the next push raises the version."
           exit 1
+
+  # The apps' Beta: this version's installer, disk images and AppImage replace those of the one
+  # "beta" release. Called from here because the tag above was pushed with GITHUB_TOKEN, which starts no run.
+  # On a push only: publish.yml calls the same itself, beside its bump -- here, its Stable release would wait
+  # for these builds and be skipped when one failed (a called workflow's result is that of all its jobs).
+  beta:
+    needs: bump
+    if: ${{ github.event_name == 'push' && needs.bump.outputs.version != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-exe.yml
+    with:
+      ref: v${{ needs.bump.outputs.version }}
+      release: beta

@@ -73,6 +73,17 @@ jobs:
       contents: write
     uses: ./.github/workflows/version-bump.yml
 
+  # The apps' Beta for the new version (version-bump.yml does this on a push to main, not when called).
+  beta:
+    needs: bump
+    if: ${{ !cancelled() && needs.bump.result == 'success' && needs.bump.outputs.version != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-exe.yml
+    with:
+      ref: v${{ needs.bump.outputs.version }}
+      release: beta
+
   release:
     needs: bump
     if: ${{ inputs.release && !cancelled() && needs.bump.result == 'success' }}
@@ -96,7 +107,7 @@ jobs:
           NEW_VERSION: ${{ needs.bump.outputs.version }}
         run: |
           set -eu
-          git fetch -q --tags origin
+          git fetch -q --tags --force origin    # --force: the rolling "beta" tag moves
           VER="$NEW_VERSION"
           # Main was already versioned (nothing merged, or merged by hand earlier): release the newest.
           [ -n "$VER" ] || VER=$(git tag --list 'v*' --sort=-v:refname | head -1 | sed 's/^v//')

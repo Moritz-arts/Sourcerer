@@ -42,7 +42,7 @@ Without them Sourcerer opens in your browser instead, and Activity names the lib
 The same program as plain files, run by the Python on your computer. Take it when the apps above do not fit:
 
 - **any system with Python 3.11+** — also Linux on ARM (Raspberry Pi) or a Linux older than Ubuntu 22.04, where the AppImage does not start;
-- **a Beta channel** (the newest state of the work) beside Stable — the apps follow the releases only;
+- **a Beta of every change** (the newest state of the work) — the apps' Beta comes with each new version;
 - **gallery-dl, which reads X, Instagram, DeviantArt, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
 
 Install Python 3.11 or newer (the newest is best), unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
@@ -108,7 +108,7 @@ What is inside the data folder: `sourcerer.db` (cards, sources, what was downloa
 tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per artist), `Logs/`, `gallery-dl/` (its login cache) and `Library/` (your downloads, unless you chose another folder).
 Thumbnails and previews of posts are never saved: they are fetched when you look and kept in memory only.
 
-*Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest `main`.
+*Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest version (the apps take it from the one *Beta* release).
 **Install** does everything, on every system: the new version takes the old one's place and your data stays. An app macOS runs from the disk image, or from a folder you cannot write to, says so — then replace it by hand.
 Copy the data folder to back everything up.
 
