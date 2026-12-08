@@ -4,8 +4,9 @@ Two channels, chosen in Settings:
 
     stable   the newest published release and its Sourcerer.zip
     beta     the main branch: GitHub's own archive of its newest commit (nothing is
-             uploaded for it). The standalone apps take the one rolling prerelease
-             "beta" instead, whose files are rebuilt for every new version of main.
+             uploaded for it). The Windows app takes the one rolling prerelease
+             "beta" instead, rebuilt for every new version of main; the macOS and
+             Linux apps have no Beta (built and tested for a Stable release only).
 
 A new version cannot be put in place while Sourcerer runs -- on Windows a
 running program locks its folder, and the venv's python.exe lives inside it.
@@ -58,11 +59,15 @@ def version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or ""))
 
 
+# The user, 2026-12-08: Beta for Windows only; the disk images and the AppImage are built at a Stable release.
+HAS_BETA = not config.FROZEN or sys.platform == "win32"
+
+
 def check(channel):
     """What the channel offers: {"version", "available", "url", "notes", "page"}."""
-    # Sourcerer.zip's Beta is main itself; the standalone apps take the one rolling "beta" release,
-    # whose files version-bump.yml rebuilds for every new version of main.
-    if channel == "beta":
+    # Sourcerer.zip's Beta is main itself; the Windows app takes the one rolling "beta" release,
+    # whose installer version-bump.yml rebuilds for every new version of main.
+    if channel == "beta" and HAS_BETA:
         return _check_release(BETA) if config.FROZEN else _check_main()
     return _check_release()
 

@@ -4647,12 +4647,16 @@ def bundle_update_checks():
     fake = {"body": body}
     info = {"url": "https://github.example/Sourcerer-Linux.AppImage", "available": True, "version": "9.9", "sha256": hashlib.sha256(body).hexdigest()}
     beta = {"tag_name": "beta", "body": "Sourcerer v9.9 -- the newest version.\n\nWhat changed: https://github.example/blob/v9.9/CHANGELOG.md",
-            "assets": [{"name": "Sourcerer-Linux.AppImage", "browser_download_url": "https://github.example/beta.AppImage", "digest": "sha256:ab"}]}
-    with mock.patch.object(config, "FROZEN", True), mock.patch.object(updater, "ASSET", "Sourcerer-Linux.AppImage"), \
+            "assets": [{"name": "Sourcerer-Windows.exe", "browser_download_url": "https://github.example/beta.exe", "digest": "sha256:ab"}]}
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(updater, "ASSET", "Sourcerer-Windows.exe"), mock.patch.object(updater, "HAS_BETA", True), \
             mock.patch.object(updater.net, "get_json", lambda url, *a, **k: beta if url.endswith("/releases/tags/beta") else {}):
         got = updater.check("beta")
-    check(got["channel"] == "beta" and got["version"] == "9.9" and got["available"] and got["url"].endswith("beta.AppImage") and got["sha256"] == "ab",
-          "the apps' Beta reads the one rolling beta release: the version from its notes, this system's file and checksum", got)
+    check(got["channel"] == "beta" and got["version"] == "9.9" and got["available"] and got["url"].endswith("beta.exe") and got["sha256"] == "ab",
+          "the Windows app's Beta reads the one rolling beta release: the version from its notes, its file and checksum", got)
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(updater, "HAS_BETA", False), \
+            mock.patch.object(updater.net, "get_json", lambda url, *a, **k: {"tag_name": "v1.0"} if url.endswith("/releases/latest") else beta):
+        got = updater.check("beta")
+    check(got["channel"] == "stable" and got["version"] == "1.0", "the macOS and Linux apps have no Beta: a Beta setting reads the Stable release", got)
     with mock.patch.object(config, "FROZEN", True), mock.patch.object(config, "APPIMAGE", str(image)), mock.patch.object(sys, "platform", "linux"), \
             mock.patch.object(config, "LOG_DIR", logs), mock.patch.object(config, "UPDATE_DIR", WORK / "appimage-update"), \
             mock.patch.object(updater, "ASSET", "Sourcerer-Linux.AppImage"), mock.patch.object(updater, "_check_release", lambda: dict(info)), \

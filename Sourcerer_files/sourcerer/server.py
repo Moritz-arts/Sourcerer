@@ -1784,7 +1784,7 @@ def info():
                    system="%s %s" % (platform.system(), platform.release()),
                    program=str(config.INSTALL), userdata=str(config.USERDATA),
                    library=sync.library(), repo="https://github.com/%s" % config.REPO,
-                   update_log=lines, window=WINDOW is not None, frozen=config.FROZEN, updatable=updater.updates_itself(), update_problem=updater.bundle_problem() if updater.bundle() else "")
+                   update_log=lines, window=WINDOW is not None, frozen=config.FROZEN, beta=updater.HAS_BETA, updatable=updater.updates_itself(), update_problem=updater.bundle_problem() if updater.bundle() else "")
 
 
 # ---- accounts -----------------------------------------------------------------------
