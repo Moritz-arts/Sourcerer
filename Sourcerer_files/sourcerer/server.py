@@ -61,7 +61,7 @@ def _status(s):
 
 def _has_files(folder):
     """True at the first file under the folder; False when it is gone or holds none. Stops at that first file:
-    the list asks this for every auto-download card on every poll, and a folder can hold thousands."""
+    the list asks this for every card on every poll, and a folder can hold thousands (a card with none is one failed call)."""
     dirs = []
     try:
         with os.scandir(folder) as it:
@@ -104,8 +104,9 @@ def _artists():
                 s["status"] = _status(s)
                 a["sources"].append(s)
             a["path"] = str(sync.artist_folder(a, lib))
-            # Auto-download on, but nothing on disk (the folder emptied, deleted, or never filled): the cloud turns amber.
-            a["empty"] = bool(a["auto_download"]) and not _has_files(a["path"])
+            # Nothing on disk (the folder emptied, deleted, or never filled): an auto-download cloud is amber. Asked of every card, not
+            # only of those with auto-download on: the page turns that on without reading the list again, and kept green.
+            a["empty"] = not _has_files(a["path"])
             a["folder"] = a["folder"] or ""
             a["avatar"] = 1 if a.pop("avatar_url", None) else 0      # the page only needs to know there is one (/api/avatar)
             a.pop("avatar_headers", None)
