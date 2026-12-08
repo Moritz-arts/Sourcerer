@@ -1905,6 +1905,9 @@ def sweep_checks():
         reads.clear()
         sync._sync_artist(42, mode="download")                             # Download whole artist on a complete source whose older posts are missing
         check(len(reads) == 3 and count(42) == (30, 1), "Download whole artist walks a complete source to its end and gets the older posts it lacks", (reads, count(42)))
+        reads.clear()
+        sync._sync_artist(42, mode="download")                             # pressed again: every page again, nothing fetched twice
+        check(len(reads) == 3 and count(42) == (30, 1), "... and on every press: a second one reads every page again and saves nothing twice", (reads, count(42)))
         # a backlog is not downloaded in one go by a sweep: SWEEP_FILES of it, the rest held for the next sweep, which walks on (nothing is complete until it is all there)
         real_cap, sync.SWEEP_FILES = sync.SWEEP_FILES, 12
         try:

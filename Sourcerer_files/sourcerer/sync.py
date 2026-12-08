@@ -1455,7 +1455,7 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
     the first page with a known post (what came since), then from that cursor on.
     whole: a download asked for by name (Download whole artist, the menu, the card's "download now") -- a complete source is walked to its end too, not stopped
     at its first page with a known post: a source called complete with posts missing (a walk that ended early, a file saved from the gallery on top) got
-    only the newest page, while the gallery showed the older posts undownloaded."""
+    only the newest page, while the gallery showed the older posts undownloaded. On every press: what is saved already is not fetched again, only listed."""
     fresh, seen, order = [], set(), []
     skips = getattr(site, "SKIPS_KNOWN", False)
     resume = _resume_at(src, site) if frontier else None

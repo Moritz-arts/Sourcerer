@@ -1195,7 +1195,7 @@ function browseClose() {
 var brHtml = "";
 function cloudHtml(a, cls) {
   // (not "empty": that class is the page's empty-state block, and its margin made the row 170 px tall)
-  var run = (S.sync.active || []).some(function (c) { return c.artist_id === a.id; }),
+  var run = (S.sync.active || []).some(function (c) { return c.artist_id === a.id && c.mode !== "order"; }),     // (order only sorts the saved files)
       open = a.sources.filter(function (s) { return s.supported && !s.complete; }).length;
   var why = run ? "Auto-download on: downloading now"
     : (S.sync.queue || []).indexOf(a.id) >= 0 ? "Auto-download on: waiting in the queue to download"
