@@ -37,6 +37,13 @@ Read before working on dedupe, folders, file names and times, adopted files, pro
   again in the listing's order (a dated post's files get its date); sites whose posts all carry a date (`MAX_NEW`: booru, Patreon, pixiv, X) are skipped.
   `restamp` (setting `file_times_v1`) dated the older files with a post date once, only files Sourcerer saved and nobody touched (their time within ten minutes of
   their row's `created`): an adopted or edited file keeps its time. A post with a date in the future is undated. Checked by `.github/checks.py` (`library_checks`).
+  **Every file has a time in the listing's order from the moment it is there** (v0.107, `prov` in `_sync_artist`, the stamp after `_fetch` in `one`; the user, 2026-12-08:
+  a forum card made again over its old folder, "Windows Explorer shows ALL pictures completely mixed, by created and by modified time"): a streamed run's undated
+  file carried the time it was saved until `_stamp_run` at the run's end -- hours on a forum, never when the run was cut off -- and a file `_adopt` took over
+  kept whatever time it had, for good in a sweep (the classic path has no `_stamp_run`). Now `hand_over` gives each job a provisional time (its post's date,
+  else 0.01 s below the one listed before it) and `one` puts it, or a sweep's `_timeline` time, on a kept file whose row has no `stamp` yet. A provisional time
+  is never stored as `stamp` (the run's end must still place the file between its neighbours: `_timeline` keeps a stored stamp as it is); a sweep's is.
+  `stream_checks` (62, 67, 68: mid-run, adopted in a download, adopted in a sweep).
 - **A deleted artist folder is fetched again, a deleted file is not** (v0.65, `sync._saved_keys`): every post in `files` was "known" whether its
   file was still on disk or not, so after the user deleted a card's folder Download said "Checking 1 source ... Finished" with nothing new and made no
   folder (the user's log, 2026-11-19: `Checking` -> `Finished` in 1-6 s, three times). A card **asked for by name** (`not auto`: Refresh, Download, the

@@ -2847,18 +2847,19 @@ def stream_checks():
                     mine["go"].wait(30)
                 if mine.get("fail"):
                     raise RuntimeError("the site went away")
-            yield [Media(remote_key="%s%d" % (tag, n), url="%s/%d.jpg" % (base, n), post_url="%s/p%d" % (tag, n // 3), name="n%d" % n, filename="",
+            yield [Media(remote_key="%s%d" % (tag, n), url="%s/%d.jpg" % (base, n), post_url="%s/p%d" % (tag, n // 3), name="n%d" % n,
+                         filename="art-%05d.jpg" % n if mine.get("named") else "",
                          posted="2026-03-%02dT10:00:00Z" % (28 - n // 3) if mine.get("dated") else "") for n in range(first, first + 10)]
     fake = types.SimpleNamespace(KIND="fake", LABEL="Streamsite", match=lambda url: url.startswith("https://stream.test/"), pages=pages, profile=lambda url: {})
     sources.SITES.insert(0, fake)
-    ids = (61, 62, 63, 64, 65, 66)
+    ids = (61, 62, 63, 64, 65, 66, 67, 68)
 
-    def card(aid, url, dated=False, gate=False, fail=False, complete=0, known=0, dedupe="keep_all", extra=()):
+    def card(aid, url, dated=False, gate=False, fail=False, complete=0, known=0, dedupe="keep_all", extra=(), named=False):
         folder = root / ("Stream %d" % aid)
         folder.mkdir()
         tag = url.rsplit("/", 1)[1]
         for u in (url,) + tuple(extra):
-            plan[u] = {"dated": dated, "gate": gate and u == url, "fail": fail, "reached": threading.Event(), "go": threading.Event()}
+            plan[u] = {"dated": dated, "gate": gate and u == url, "fail": fail, "named": named, "reached": threading.Event(), "go": threading.Event()}
         with db.connect() as con:
             con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (?, ?, ?, 'together', ?, 1, 0)", (aid, "Stream %d" % aid, str(folder), dedupe))
             for u in (url,) + tuple(extra):
@@ -2920,12 +2921,39 @@ def stream_checks():
         first = mtimes(61, "a", 0, 3)
         check(first[0] > first[1] > first[2] and abs(first[0] - post_time) < 0.05 and abs(mtimes(61, "a", 3, 4)[0] - sync._post_time("2026-03-27T10:00:00Z")) < 0.05,
               "the images of one post are a few milliseconds apart in the listing's order, each post at its date (set at the end of the run)", first)
-        # 62: undated posts: the run's times follow the listing's order whatever order the downloads finished in
-        card(62, "https://stream.test/b")
-        sync._sync_artist(62)
+        # 62: undated posts (a forum's): the files follow the listing's order whatever order the downloads finished in -- already while the run goes on
+        # (they carried the time each was saved until its end: the folder read "completely mixed" for the hours a forum's run takes)
+        card(62, "https://stream.test/b", gate=True)
+        t = start(62)
+        plan["https://stream.test/b"]["reached"].wait(20)
+        until(lambda: (sync._running.get(62) or {}).get("done", 0) >= 20)
+        times = mtimes(62, "b", 0, 20)
+        check(all(a > b for a, b in zip(times, times[1:])), "while a run goes on, its undated files are in the listing's order already", [round(x - times[-1], 2) for x in times][:6])
+        plan["https://stream.test/b"]["go"].set()
+        t.join(30)
         times = mtimes(62, "b", 0, 30)
         check(saved(62) == 30 and complete(62) == 1 and all(a > b for a, b in zip(times, times[1:])),
               "undated posts get their times from the listing at the end of the run: the newest listed has the newest time", [round(x - times[-1], 1) for x in times][:6])
+        # 67, 68: a card made again over its old folder (the user's: every file was "completely mixed"): the files taken over get the listing's order --
+        # while a download goes on, and for good in a sweep (_adopt set no time: they kept whatever they had)
+        for aid, tag, auto in ((67, "h", False), (68, "i", True)):
+            folder = card(aid, "https://stream.test/" + tag, gate=not auto, named=True)
+            for n in range(30):
+                (folder / ("art-%05d.jpg" % n)).write_bytes(jpeg((n, 9, 9), (8, 8)))
+                os.utime(folder / ("art-%05d.jpg" % n), (1600000000 + (n * 7919) % 30 * 1000,) * 2)
+            if auto:
+                sync._sync_artist(aid, auto=True)
+            else:
+                t = start(aid)
+                plan["https://stream.test/" + tag]["reached"].wait(20)
+                until(lambda: (sync._running.get(aid) or {}).get("done", 0) >= 20)
+                times = mtimes(aid, tag, 0, 20)
+                check(all(a > b for a, b in zip(times, times[1:])), "files taken over from the folder are in the listing's order while the download goes on", [round(x - times[-1], 2) for x in times][:6])
+                plan["https://stream.test/" + tag]["go"].set()
+                t.join(30)
+            times = mtimes(aid, tag, 0, 30)
+            check(len(list(folder.iterdir())) == 30 and all(a > b for a, b in zip(times, times[1:])),
+                  "files taken over from the folder end in the listing's order (%s)" % ("a sweep" if auto else "a download"), (len(list(folder.iterdir())), [round(x - times[-1], 2) for x in times][:6]))
         # 63: Cancel while the listing is reading: nothing breaks, what came stays, the source is not complete
         card(63, "https://stream.test/c", dated=True, gate=True)
         sync._cancels[63] = threading.Event()
