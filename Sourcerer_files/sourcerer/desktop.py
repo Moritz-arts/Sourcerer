@@ -377,11 +377,13 @@ def main(argv=None):
     follows.start()
     httpd = make_server("127.0.0.1", args.port, server.app, threaded=True)
     url = "http://127.0.0.1:%d/" % httpd.server_port
-    threading.Thread(target=httpd.serve_forever, daemon=True, name="server").start()
     log.info("Sourcerer v%s at %s", config.VERSION, url)
     server.URL = url
     server.HEADLESS = args.background
+    # running.json before the first answer (the port is bound already: a ping waits in its queue): served first, a start that pinged and then read
+    # running.json read the last Sourcerer's, and the smoke test's --background start failed on it.
     _announce(httpd.server_port, args.background)
+    threading.Thread(target=httpd.serve_forever, daemon=True, name="server").start()
     server.tray_follow()                    # (Windows: the icon beside the clock while Sourcerer is in the background; a window open and the switch on, too)
     no_open = args.no_open or args.background
     try:

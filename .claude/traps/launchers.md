@@ -28,6 +28,8 @@ Read before working on the three start scripts and `launch.py`: finding Python, 
   running one to come forward (`/api/focus`) and leaves. Requests to the
   local server go through no proxy: `launch.py` builds its opener with an
   empty `ProxyHandler`, since a system proxy would swallow 127.0.0.1.
+  **`running.json` is written before the server answers** (`desktop.main`: `_announce`, then `serve_forever`; v0.107): served first, a start that
+  pinged the port and then read the file got the last Sourcerer's (the smoke test's `--background` start on macOS: `"background": false`, an old pid).
 - **In the browser there is no console to close Sourcerer with.** The page
   shows a Quit button there, and a detached Sourcerer without an open page
   stops after 15 minutes when no sync runs.
