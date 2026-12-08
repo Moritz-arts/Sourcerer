@@ -37,7 +37,7 @@ DEDUPES = ("keep_all", "best", "master")
 CHOICES = {"name_base": ("original", "number"), "name_prefix": ("none", "artist", "date"), "name_suffix": ("none", "artist", "date"),
            "theme": ("system", "light", "dark"), "refresh_hours": tuple(str(h) for h in config.REFRESH_CHOICES),
            "autostart": ("0", "1"), "import_follows": ("0", "1"), "channel": ("stable", "beta"),
-           "tile_logo": ("0", "1"), "scan_on_start": ("0", "1"), "grid_quality": ("best", "fast"),
+           "tile_logo": ("0", "1"), "scan_on_start": ("0", "1"),
            "speed": tuple(net.PROFILES), "day_limits": ("0", "1"),
            "browse_window": ("0", "7", "14", "30", "90")}
 
