@@ -1609,8 +1609,8 @@ function galDays() {
   var grid = $("gal-grid");
   Array.prototype.forEach.call(grid.querySelectorAll(".gal-day"), function (el) { el.remove(); });
   if (!G) return;
-  // Newest on top whatever the lines say: the server hands posts out newest first only per source (a slow source's later page brings newer
-  // posts below older ones), and testers read that as "the gallery is random".
+  // Newest on top whatever the lines say: the server waits for a slow source's next page only HOLD seconds (gallery.py), then hands the others'
+  // older posts out -- that page's newer posts come below them, and testers read that as "the gallery is random".
   galOrder(grid);
   var tiles = Array.prototype.slice.call(grid.children);
   // Two passes: which group each tile is in (an undated post stays with the one before it), then the heads with their counts.
