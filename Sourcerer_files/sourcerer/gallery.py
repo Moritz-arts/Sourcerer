@@ -66,6 +66,7 @@ PAGE = 60                    # items a page asks for at a time
 SLOW = 2.5                   # seconds the first page waits for a source that is not ready, once something can be shown
 SLOW_LATER = 0.8             # ... and every later page: the sources are mid-way, a slow one must not hold the rest up
 FAST = 0.3                   # ... when snapshots show the first page at once
+HOLD = 15                    # seconds a post waits at most for a source that may still have newer ones (see _Gallery.more); then it goes, the page sorts
 FRESH = 5 * 60               # a snapshot younger than this stands in for a source's first live page: opening an artist again within minutes asks no site
 FRESH_LOGIN = 60 * 60        # ... an hour on a cookie login's site (X, pixiv, Patreon, pixivFanbox, Fantia, PoiPiku, forums), where every request is the account's
 # ... but an artist opened on its own is read by that click and then left alone for Automatic refresh's hours (fresh_artist; every site; the sweeps' look gap is the same,
@@ -480,7 +481,7 @@ class _Gallery:
                 s.start_fill()
 
     def more(self, n):
-        out, deadline = [], None
+        out, deadline, hold = [], None, None
         # Nothing shown yet and nothing kept to show: wait for the first source (SLOW for the rest).
         # With snapshots to show at once there is nothing to wait for.
         grace = SLOW if not self.items and not any(s.buffer for s in self.sources) else \
@@ -504,6 +505,18 @@ class _Gallery:
             dated = [s.buffer[0][0] for s in live if s.buffer[0][0] is not None]
             newest = max(dated) if dated else float("-inf")
             s = max(live, key=lambda s: (newest if s.buffer[0][0] is None else s.buffer[0][0], -s.turn))
+            # Pages come newest first, so a source whose next page is still on its way may yet have posts down to the last one it gave: a post
+            # older than that waits for it (HOLD at most). Handed out at once, the fast source filled the grid's end on its own and the slow
+            # one's posts of the same days were slipped in above it later -- "the gallery cannot put the sources' posts in order".
+            head = s.buffer[0][0]
+            if head is not None and any(not o.done and not o.buffer and o.last is not None and o.last > head for o in self.sources):
+                if out:
+                    break                           # what is in order goes now; the page asks on when its end comes in sight
+                hold = hold or time.monotonic() + HOLD
+                if time.monotonic() < hold:
+                    self._kick()
+                    time.sleep(0.03)
+                    continue
             self.spoken += 1
             s.turn = self.spoken
             _when_, m = s.buffer.popleft()

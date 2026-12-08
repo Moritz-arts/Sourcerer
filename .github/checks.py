@@ -4742,6 +4742,31 @@ def gallery_order_checks():
     got = [m.remote_key for _, m in s.buffer]
     check(s.new == 1 and got == ["t:19", "t:17", "t:14"], "a seeded source counts the post before the first it has as new and shows the ones between those it has", (s.new, got))
 
+    # Two sources, one slow: its second page comes after the grace, and the fast source's older posts wait for it (they once filled the grid's end alone).
+    def slow():
+        yield [media(n) for n in (28, 26, 24)]
+        time.sleep(0.6)
+        yield [media(n) for n in (22, 20, 18)]
+
+    def source(n, listing):
+        o = gallery._Source.__new__(gallery._Source)
+        o.__dict__.update(row={"id": -n, "url": "https://order%d.test/@a" % n}, artist={"id": n}, offline=False, fresh=False, seeded=False, known=set(), met=False,
+                          live={}, pages=0, new=0, listing=listing, skip=0, buffer=gallery.collections.deque(), done=False, error="", last=None, closed=False,
+                          spaced=False, alone=False, serial=False, kind="", since=None, checked=False, turn=0, asked_at=0.0, future=None, lock=threading.Lock())
+        return o
+    g = gallery._Gallery.__new__(gallery._Gallery)
+    g.__dict__.update(items={}, spoken=0, keys=set(), sources=[source(1, iter([[media(n) for n in (29, 27, 25, 23, 21, 19, 17, 15)]])), source(2, slow())])
+    g._library, g.item = lambda pairs: None, lambda n: g.items[n][1].posted[8:10]
+    real, gallery.SLOW, gallery.SLOW_LATER = (snapshots.save, gallery.SLOW, gallery.SLOW_LATER), 0.1, 0.1
+    snapshots.save = lambda *a, **k: None
+    try:
+        days = []
+        for _ in range(5):                       # the page asks on while its end is in sight
+            days += g.more(50)
+    finally:
+        snapshots.save, gallery.SLOW, gallery.SLOW_LATER = real
+    check(days == sorted(days, reverse=True) and len(days) == 14, "two sources come out newest first: an older post waits for the slow source's next page", days)
+
 
 def login_gallery_checks():
     """A login made again closes the galleries that read a source of its site: their chips and kept pages are the old login's (the user, 2026-11-30: Patreon logged in

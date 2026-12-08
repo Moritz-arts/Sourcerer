@@ -92,7 +92,11 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   was queued when its gallery closed or its site went off does not run): the first page leaves once
   something can be shown and `SLOW` seconds have gone for the rest, later pages
   wait `SLOW_LATER` -- a slow source (X through gallery-dl, a forum) comes with
-  a later page instead of holding the fast ones up. A source whose waiting
+  a later page instead of holding the fast ones up -- **but never with posts older than the last one it gave** (v0.106, `HOLD` in `_Gallery.more`; the user,
+  2026-12-08: "the gallery cannot put the posts of different sources in time order"): pages come newest first, so a source whose next page is on its way may
+  still have posts down to its `last`; an older post of another source waits for it (the page gets what is in order, asks on, and that call waits up to
+  `HOLD`, then the post goes and the page sorts). Before, the fast source filled the grid's end alone and the slow one's posts of the same days were slipped
+  in above what one was looking at. `gallery_order_checks`. A source whose waiting
   items run below `AHEAD` gets its next page in the background, one page ahead
   and no further, only while the gallery is open. A download asked for in the
   gallery runs inside `net.interactive()`: ahead of what waits in the site's
