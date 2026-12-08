@@ -159,6 +159,7 @@ input[type=range] { accent-color: var(--fill-accent); cursor: pointer; }
 .br-group .ic.star { width: 14px; height: 14px; fill: var(--star); stroke: var(--star); }
 .br-auto { display: inline-flex; flex: none; color: var(--dot-ok); }
 .br-auto .ic { width: 17px; height: 17px; }
+.br-auto.empty, .av-meta .cloud.empty { color: var(--dot-warn); }
 .br-item .spin { width: 15px; height: 15px; }
 .br-order { display: flex; gap: 6px; }
 .br-order select { min-width: 0; width: auto; padding: 3px 4px; font-size: 12px; }

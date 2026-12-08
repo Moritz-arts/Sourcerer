@@ -5708,8 +5708,18 @@ def logout_follows_checks():
         con.execute("DELETE FROM followed WHERE url LIKE '%out.example%'")
 
 
+def empty_folder_checks():
+    """The amber cloud: an auto-download card whose folder is gone or holds no file."""
+    base = WORK / "empty-folder"
+    check(not server._has_files(base), "a folder that is gone has no files")
+    (base / "Per source" / "X").mkdir(parents=True)
+    check(not server._has_files(base), "a folder of empty folders has no files")
+    (base / "Per source" / "X" / "1.jpg").write_bytes(b"x")
+    check(server._has_files(base), "a file in a folder below counts")
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

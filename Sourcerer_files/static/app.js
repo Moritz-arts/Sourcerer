@@ -1187,10 +1187,15 @@ function browseClose() {
 // (under each site's logo and a line; an artist stands in every group whose site it has an account on -- a site is told by its own name:
 // a Mastodon server, a forum and a booru are told apart, describe's `site`),
 // and the number beside a name is what the second choice says: the sources Sourcerer tracks or the images in the library.
-// The cloud at the end is the card's auto-download: green when it is on, dark grey when it is off. A card that
+// The cloud at the end is the card's auto-download: green when it is on, amber when it is on but its folder is empty or
+// gone (`empty`), dark grey when it is off. A card that
 // is syncing shows a ring instead of its number. The list is only replaced when its markup changed: it is
 // redrawn on every poll while a sync runs, and replacing it would swallow a click that began before.
 var brHtml = "";
+function cloudHtml(a, cls) {
+  return '<span class="' + cls + (a.empty ? " empty" : "") + '" title="' + (a.empty ? "Auto-download on, but its folder is empty or gone" : "Auto-download on") +
+    '">' + icon("cloud-down") + "</span>";
+}
 function siteSrc(a) {
   return a.sources.filter(function (x) { return x.master; })[0] || a.sources.filter(function (x) { return x.supported; })[0] || a.sources[0];
 }
@@ -1317,7 +1322,7 @@ function renderBrowseList() {
       return head + '<button type="button" class="br-item' + (S.brArtist === a.id && (!bySite || e.site === mark) ? " selected" : "") + '" data-id="' + a.id + '" data-site="' + esc(e.site || "") + '">' +
         avatarHtml(a) + '<span class="br-name" title="' + esc(a.name) + '">' + esc(a.name) + "</span>" +
         '<span class="br-n' + (S.brCount === "logos" ? " marks" : "") + '">' + count(a) + "</span>" +
-        (a.auto_download ? '<span class="br-auto" title="Auto-download on">' + icon("cloud-down") + "</span>" : "") +
+        (a.auto_download ? cloudHtml(a, "br-auto") : "") +
         (a.favorite ? '<span class="br-fav" title="Favorite">' + icon("star") + "</span>" : "") + "</button>";
     }).join("");
   if (html !== brHtml) { brHtml = html; $("br-list").innerHTML = html; }
@@ -4025,7 +4030,7 @@ function avSites(a) {
 function avMeta(a) {
   var n = totalOf(a), bits = [];
   if (n) bits.push("<span>" + n + (cutOff(a) ? "+" : "") + " images</span>");
-  if (a.auto_download) bits.push('<span class="cloud" title="Auto-download on">' + icon("cloud-down") + "</span>");
+  if (a.auto_download) bits.push(cloudHtml(a, "cloud"));
   if (a.favorite) bits.push('<svg class="ic star" role="img" aria-label="Favorite"><use href="#i-star"/></svg>');
   return bits.join("");
 }
