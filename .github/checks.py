@@ -1356,7 +1356,7 @@ def media_checks():
 
     # the items a page gets
     g = gallery._Gallery.__new__(gallery._Gallery)
-    g.id, g.sharp, g.saved, g.told = "vid", False, {}, {}
+    g.id, g.saved, g.told = "vid", {}, {}
     row = {"id": 1}
     src = types.SimpleNamespace(label="XenForo", kind="xenforo", host="forum.example", row=row, site=site, artist={"id": 7, "name": "Artist A"})
     g.items = {n + 1: (src, m) for n, m in enumerate(items)}

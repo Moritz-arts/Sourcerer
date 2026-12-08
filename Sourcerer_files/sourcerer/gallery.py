@@ -406,7 +406,6 @@ class _Gallery:
         self.told = {}                         # item number -> whether the page was told it is in the library
         self.saved = {}                        # (artist id, remote_key) -> the library's row, where there is one
         self.asked = set()                     # ... of these, the ones the library was asked about
-        self.sharp = db.get_setting("grid_quality") != "fast"      # the grid shows the largest rendition, not the small one
         # All artists reads every card, so it only reaches back so far (Settings): a source stops being paged once its posts are older
         # than the window, and "Load older" moves the window back by its own length. One artist is read as far as the page scrolls.
         days = db.get_setting("browse_window")
@@ -559,7 +558,6 @@ class _Gallery:
         if mine and not self._there(mine):
             mine = None                              # deleted from the library since: not saved any more
         proxy = "/api/gallery/%s/%d/" % (self.id, number)
-        sharp = self.sharp
         gif = _gif(m)
         if m.preview_headers is not None:
             d.update(thumb=proxy + "thumb", large=proxy + "large")
@@ -577,10 +575,9 @@ class _Gallery:
             d.update(gif=True, thumb=animated, large=animated)
         # A screen-sized rendition that is not the original file nor the grid's picture: what a tile that
         # the grid's small one cannot fill sharply (Full mode's wide pictures) is sharpened with.
+        # The page picks between it and the thumb by the tile's size (galPick, galSharpen): no setting since v0.112.
         if not mine and m.large and m.large not in (m.url, m.thumb) and not _plays(m) and not gif:
             d["mid"] = proxy + "mid" if m.preview_headers is not None else m.large
-            if sharp:                                # the grid shows it at once: no blocky stage, nothing laid over it
-                d["thumb"] = d.pop("mid")
         self.told[number] = bool(mine)
         if mine:
             d["saved"] = True
@@ -592,7 +589,9 @@ class _Gallery:
                     d["thumb"] = d["large"]
                 elif mine["width"]:
                     d.pop("crop", None), d.pop("whole", None)      # the library's thumbnail has the picture's own shape: nothing to unfold
-                    d["thumb"] = "/api/thumb/%d?v=%s%s" % (mine["id"], (mine["sha256"] or "")[:12], "&s=960" if sharp else "")
+                    d["thumb"] = "/api/thumb/%d?v=%s" % (mine["id"], (mine["sha256"] or "")[:12])          # 480 px
+                    if mine["width"] > 480:                                     # and a larger one for a large tile
+                        d["mid"] = d["thumb"] + "&s=1200"
         return d
 
     def _there(self, row):

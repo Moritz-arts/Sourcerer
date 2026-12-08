@@ -201,13 +201,16 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   keeps the bytes **by address**, not by size (`_once`): a site whose grid picture is also the
   viewer's (a booru's sample) is asked once, and the viewer opens at once. The viewer fetches the
   next two pictures once the open one has arrived (`galPrefetch`).
-- **The grid shows the largest rendition below the original** (Settings > Appearance > *Picture quality in the grid*,
-  `grid_quality`, *Sharp*, not the default; read when a gallery opens, `_Gallery.sharp`): in `item()` the `mid` rendition (pixiv's
-  1200 px master, X `name=large`, Bluesky's fullsize, Patreon's `default_large`, a booru's sample) becomes the tile's
-  picture, so there is no blocky small stage and nothing laid over it; a downloaded picture's thumbnail is made at 960 px
-  (`/api/thumb/<id>?s=`). A site that only has the original (Mastodon, Misskey, forums) keeps its small preview -- the
-  original is never fetched for a grid (the one exception: Full mode over a forum's cropped thumbnails, *Clips, sounds...* below). `fast` -- **the standard since v0.34, the user saw no difference** -- is the old behaviour: small pictures, `galSharpen` for wide tiles.
-- **Grid pictures must be sharp enough for their tile** (in `fast`). Sources hand out their own small sizes
+- **The grid picks the picture by the tile's size -- there is no quality setting** (the user, 2026-12-08: *Quick*/*Sharp* went in
+  v0.112; "large tiles must not be blurry, small ones need no large picture"). An item carries its `thumb` and, where the site
+  has one, its `mid` (the largest rendition below the original: pixiv's 1200 px master, X `name=large`, Bluesky's fullsize,
+  Patreon's `default_large`, a booru's sample; a downloaded picture's `/api/thumb/<id>?s=1200` beside the 480 px one). The page
+  learns each source's small size from its first pictures (`G.box`, their long side) and `galPick` hands a tile that is already
+  wider than that (`galTileW` x devicePixelRatio) the `mid` at once -- no blocky stage; what is not known yet, and a tile the
+  slider or Full mode widens later, `galSharpen` sharpens (no slack since v0.112: 20 % showed). A site with only the original
+  (Mastodon, Misskey, forums) keeps its small preview -- the original is never fetched for a grid (the one exception: Full
+  mode over a forum's cropped thumbnails, *Clips, sounds...* below).
+- **Grid pictures must be sharp enough for their tile**. Sources hand out their own small sizes
   and the tile decides how far it is stretched: pixiv 540 px (360 was blocky), danbooru 720,
   Gelbooru/Moebooru/e621 the sample instead of the 150 px preview. Full mode spreads a wide
   picture over a whole row, so a tile that the thumb cannot fill (width x devicePixelRatio >

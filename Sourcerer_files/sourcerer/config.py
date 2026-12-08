@@ -79,7 +79,6 @@ DEFAULTS = {
     "name_prefix": "artist",    # 'none', 'artist' or 'date' (the day the post was made)
     "name_suffix": "none",      # the same three
     "theme": "system",          # 'system', 'light', 'dark'
-    "grid_quality": "fast",     # 'fast': the sites' small pictures in the grid (a wide tile is sharpened); 'best': the largest rendition below the original, always
     "tile_logo": "1",           # '0': no site mark on the pictures of the gallery
     "browse_window": "7",       # All artists reaches back this many days first ('0': everything); "Load older" goes on (gallery.py)
     # Settings > Auto-download. refresh_hours is Automatic refresh: the cards with auto-download are read and download what they find this often while Sourcerer runs

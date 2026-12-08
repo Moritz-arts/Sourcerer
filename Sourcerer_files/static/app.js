@@ -1415,7 +1415,7 @@ function browseOpen(id, fresh) {
   if (kept && (fresh || kept.stale || Date.now() - kept.at > GS_AGE)) { galDrop(S.brArtist); kept = null; }
   if (kept) { delete GS[S.brArtist]; return galResume(kept, a); }
   G = { key: S.brArtist, artist: a, all: !id, id: null, items: [], busy: false, done: false, hidden: S.brHidden, view: -1, sources: null,
-        downloading: {}, loading: true, newPosts: 0, polling: false, sel: new Set(), last: -1 };
+        downloading: {}, loading: true, newPosts: 0, polling: false, sel: new Set(), last: -1, box: {} };
   $("gal-title").textContent = a ? a.name : "All artists";
   $("gal-grid").innerHTML = ""; $("gal-sources").innerHTML = "";
   $("gal-body").scrollTop = 0;
@@ -1688,15 +1688,32 @@ document.addEventListener("click", function (e) {
   if (!e.target.closest(".gal-when")) { $("gal-when-pop").classList.add("hidden"); $("gal-when").setAttribute("aria-expanded", "false"); }
 });
 
+// The size of a site's small pictures, learnt from the first that arrive (G.box: their long side, per source; the library's
+// own thumbnails apart): a tile that is already wider than that gets the item's `mid` at once -- no blocky stage that
+// galSharpen replaces later. Before a source's first picture nothing is known, and galSharpen does it as before.
+function boxKey(it) { return it.saved ? "library" : it.source; }
+function galTileW() {
+  var grid = $("gal-grid"), want = +$("gal-size").value, w = grid.clientWidth || want;
+  var cols = Math.max(1, Math.floor((w + GAL_GAP) / (want + GAL_GAP)));
+  return (w - GAL_GAP * (cols - 1)) / cols;
+}
+function galPick(it) {
+  var box = G.box[boxKey(it)];
+  if (!it.mid || !box || !(it.w && it.h)) return "";
+  var have = Math.min(it.w, box * Math.min(1, it.w / it.h));      // the small picture's width: its long side fits the box
+  return have < it.w * 0.95 && galTileW() * (window.devicePixelRatio || 1) > have ? it.mid : "";     // (a small original: its mid is no larger)
+}
+
 function tileHtml(it, i) {
-  var proxied = /^\/api\/gallery\//.test(it.thumb || "");
+  var big = it.thumb && galPick(it), url = big || it.thumb;
+  var proxied = /^\/api\/gallery\//.test(url || "");
   var picture = it.thumb
-    ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" ' + (proxied ? "data-lazy" : "src") + '="' + esc(it.thumb) + '" alt="">'
+    ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" ' + (proxied ? "data-lazy" : "src") + '="' + esc(url) + '" alt="">'
     : '<span class="gal-noimg">' + icon(it.video ? "play" : "photo") + "</span>";
   var who = G.all ? it.artist + " · " + it.source : it.source;
   var name = G.all ? '<span class="gal-name">' + esc(it.artist) + "</span>" : "";      // "All artists": whose picture it is, beside the mark
   return '<button type="button" class="gal-tile' + (tileOut(it) ? " hidden" : "") + (G.sel && G.sel.has(i) ? " sel" : "") +
-    (G.downloading[it.id] ? " busy" : "") + '" data-i="' + i +
+    (G.downloading[it.id] ? " busy" : "") + '" data-i="' + i + (big ? '" data-sharp="1' : "") +
     (it.ar ? '" data-ar="' + it.ar : it.w && it.h ? '" data-ar="' + galRatio(it.w, it.h) : "") +
     '" data-src="' + esc(it.source) + '" title="' + esc(who + (it.posted ? " · " + it.posted.slice(0, 10) : "") + (it.fname ? " · " + it.fname : "")) + '">' +
     picture + (it.fname ? '<span class="gal-fname">' + esc(it.fname) + "</span>" : "") + (it.video && it.thumb ? '<span class="gal-play">' + icon("play") + "</span>" : "") +
@@ -2287,7 +2304,7 @@ function galSharpen() {
     if (it && it.crop && S.brFit === "full") galWhole(tile, it, img);
     if (!it || !it.mid || tile.dataset.sharp || tile.classList.contains("hidden")) return;
     if (!img || img.tagName !== "IMG" || !img.complete || !img.naturalWidth) return;          // its own picture first
-    if (tile.clientWidth * dpr <= img.naturalWidth * 1.2 || (it.w && it.w <= img.naturalWidth * 1.05)) return;
+    if (tile.clientWidth * dpr <= img.naturalWidth || (it.w && it.w <= img.naturalWidth * 1.05)) return;     // (no slack: a 20 % stretch showed)
     tile.dataset.sharp = "1";
     var big = document.createElement("img");
     big.className = "sharp"; big.alt = ""; big.decoding = "async"; big.referrerPolicy = "no-referrer";
@@ -2393,6 +2410,10 @@ new ResizeObserver(function () { if (S.brFit === "full") galLayoutSoon(60); }).o
 $("gal-grid").addEventListener("load", function (e) {
   var img = e.target, tile = img.tagName === "IMG" && img.closest(".gal-tile");
   if (tile && !img.classList.contains("sharp")) galSharpenSoon();
+  if (tile && img.parentNode === tile && !tile.dataset.sharp && img.naturalWidth) {      // a small picture: what this source's small ones measure (galPick)
+    var it = G && G.items[+tile.dataset.i];
+    if (it && it.thumb && !it.gif) G.box[boxKey(it)] = Math.max(G.box[boxKey(it)] || 0, img.naturalWidth, img.naturalHeight);
+  }
   if (tile && img.classList.contains("whole")) return void galShape(tile, img.naturalWidth, img.naturalHeight);
   // Only the tile's own picture tells its shape. A Mastodon server's, a forum's or a booru's icon (64 px, square) sits in the tile too and
   // loads long before a proxied thumbnail: it was heard first, every tile of such a site stayed square and Full looked like Squares.
