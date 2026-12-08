@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.111 — 2026-12-08
+## v0.112 — 2026-12-08
 
 - Gallery: posts of several sources come out in time order, a slow source's next page is waited for
 - Gallery: a check that a source which never answers holds the others back only for a moment
@@ -13,6 +13,8 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - The standalone apps get a Beta channel: one rolling Beta release with every new version
 - The auto-download cloud turns amber when the artist's folder is empty or gone
 - Beta is built for Windows only; macOS and Linux follow the Stable releases
+- The auto-download cloud is green only when everything is downloaded, and no longer stretches its row
+- The grid picks each picture's size by its tile: the picture quality setting is gone
 
 ## v0.105 — 2026-12-06
 
