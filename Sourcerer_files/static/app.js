@@ -1188,14 +1188,20 @@ function browseClose() {
 // a Mastodon server, a forum and a booru are told apart, describe's `site`),
 // and the number beside a name is what the second choice says: the sources Sourcerer tracks or the images in the library.
 // The cloud at the end is the card's auto-download: green when it is on and everything is downloaded, amber when it is on and
-// something is not (new posts a look found, or a folder that is empty or gone), dark grey when it is off. A card that
+// something is not (it is downloading or waits in the queue, new posts a look found, a source never walked to its end, or a folder
+// that is empty or gone -- the count alone is set only when a sync ends, so it was green all through a download), dark grey when it is off. A card that
 // is syncing shows a ring instead of its number. The list is only replaced when its markup changed: it is
 // redrawn on every poll while a sync runs, and replacing it would swallow a click that began before.
 var brHtml = "";
 function cloudHtml(a, cls) {
   // (not "empty": that class is the page's empty-state block, and its margin made the row 170 px tall)
-  var why = a.pending > 0 ? "Auto-download on: " + a.pending + (a.pending >= 120 ? "+" : "") + " new to download"
-    : a.empty ? "Auto-download on: nothing downloaded yet, or its folder is empty or gone" : "";
+  var run = (S.sync.active || []).some(function (c) { return c.artist_id === a.id; }),
+      open = a.sources.filter(function (s) { return s.supported && !s.complete; }).length;
+  var why = run ? "Auto-download on: downloading now"
+    : (S.sync.queue || []).indexOf(a.id) >= 0 ? "Auto-download on: waiting in the queue to download"
+    : a.pending > 0 ? "Auto-download on: " + a.pending + (a.pending >= 120 ? "+" : "") + " new to download"
+    : a.empty ? "Auto-download on: nothing downloaded yet, or its folder is empty or gone"
+    : open ? "Auto-download on: " + open + " source" + (open > 1 ? "s are" : " is") + " not downloaded to the end yet" : "";
   return '<span class="' + cls + (why ? " due" : "") + '" title="' + (why || "Auto-download on: everything is downloaded") + '">' + icon("cloud-down") + "</span>";
 }
 function siteSrc(a) {
