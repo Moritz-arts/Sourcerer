@@ -3,6 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.106 — 2026-12-08
+
+- Gallery: posts of several sources come out in time order, a slow source's next page is waited for
+- Gallery: a check that a source which never answers holds the others back only for a moment
+
 ## v0.105 — 2026-12-06
 
 - Same artist on two sites joins only on sure evidence; alike names need the same profile picture or a bio that names the other
