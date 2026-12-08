@@ -498,8 +498,9 @@ def _fill_dates(host, batch, ordered=False, times=None):
     the exact time -- one request each, which a gallery of hundreds cannot ask for. A forum numbers its media as it goes, so the id is a
     clock that only runs forward: the time of the batch's lowest and highest id is read from their own pages, then of the middle one of the
     widest gap between two known times, until the gaps are under two days or ASKS pages were read; the pictures between are placed by their
-    id, which cannot be wrong by more than the gap they sit in. Done only where somebody waits (an artist's gallery: net.waiting) and never
-    for a sync, nor when the forum is the gallery's only source *and* lists its pictures newest first by id (`ordered`, checked page by
+    id, which cannot be wrong by more than the gap they sit in. Done in a sync too (v0.108, the user: every file must carry the time it was posted
+    at, so a file manager's "newest" is the forum's order -- a sync that asked nothing gave every forum file the time it was saved), but not
+    when the forum is an open gallery's only source *and* lists its pictures newest first by id (`ordered`, checked page by
     page in pages(): the ids only run forward, so the forum's own order is the order of their dates -- the first page used to wait for up to
     seven page requests; the viewer still shows the exact time when a picture opens). A forum that lists in another order is dated as ever; whatever is known is kept (_dated) and the next listing asks for nothing it knows. Any trouble -- the forum rests, wants a
     login, says no time -- leaves the pictures as they are (undated, or estimated from what was read). `host` names the clock: a forum
@@ -518,7 +519,7 @@ def _fill_dates(host, batch, ordered=False, times=None):
             f["date"] = _dated[(host, n)]
         else:
             rows.append((n, f))
-    if not rows or not net.waiting() or (net.sole() and ordered):
+    if not rows or (net.sole() and ordered):
         return
     known = _anchors(host)
     for n, f in rows:
@@ -755,15 +756,21 @@ def _attachment_address(root, data_id, alt, post_url):
         by_data, by_name = _post_attachments(text, page, _POST_ID.search(post_url).group(1))
         del text
         found = _named(by_data, by_name, data_id, alt)
+        _keep_page(host, post_url, by_data, by_name)
         with _att_lock:
-            if len(_attachments) > MAX_ATTACHMENTS:
-                _attachments.clear()
-            if len(_read_posts) > MAX_READ_POSTS:
-                _read_posts.clear()
-            _attachments.update({(host, data): url for data, url in by_data.items()})
-            _read_posts[post_url] = (time.time() + RETRY_AFTER, by_data, by_name)
             _settle(host, data_id, found)
     return found
+
+
+def _keep_page(host, post_url, by_data, by_name):
+    """What a post's page named, kept: its attachments' addresses, and the page for RETRY_AFTER."""
+    with _att_lock:
+        if len(_attachments) > MAX_ATTACHMENTS:
+            _attachments.clear()
+        if len(_read_posts) > MAX_READ_POSTS:
+            _read_posts.clear()
+        _attachments.update({(host, data): url for data, url in by_data.items()})
+        _read_posts[post_url] = (time.time() + RETRY_AFTER, by_data, by_name)
 
 
 def _md5_check(expect, key):
@@ -901,8 +908,11 @@ def _read_times(text):
 
 def _post_times(post):
     """What asking about a post tells _fill_dates: {post id: time} of the thread page its address answers with -- the post and its
-    neighbours, one request for all."""
-    return _read_times(_get(post["url"])[0])
+    neighbours, one request for all. The page also names the post's attachments: kept for _attachment_address, which a sync's download
+    of the same post would otherwise read again."""
+    text, page = _get(post["url"])
+    _keep_page(_host(post["url"]), post["url"], *_post_attachments(text, page, _POST_ID.search(post["url"]).group(1)))
+    return _read_times(text)
 
 
 def _attachment_media(base, root, host, tile, post):
