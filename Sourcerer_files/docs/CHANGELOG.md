@@ -3,7 +3,7 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.109 — 2026-12-08
+## v0.110 — 2026-12-08
 
 - Gallery: posts of several sources come out in time order, a slow source's next page is waited for
 - Gallery: a check that a source which never answers holds the others back only for a moment
@@ -11,6 +11,7 @@ A version's lines are made from its commit subjects when it is made, so a subjec
 - Sourcerer says where it runs before its server answers, so a start that finds it reads the right port
 - Forum files carry the time they were posted at: a download asks the forum for its posts' dates, as the gallery does
 - The standalone apps get a Beta channel: one rolling Beta release with every new version
+- The auto-download cloud turns amber when the artist's folder is empty or gone
 
 ## v0.105 — 2026-12-06
 
