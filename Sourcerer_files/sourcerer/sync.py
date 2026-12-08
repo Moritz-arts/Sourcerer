@@ -974,6 +974,11 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     remaining = collections.Counter()                                             # per source: still to download
     unsettled = collections.defaultdict(set)                                      # ... and which
     when = {}                                                                     # (source id, remote key) -> the time its file gets (_timeline)
+    # A streamed run knows its final times only at its end (_stamp_run); until then a file without a date carried the time it was saved, and the downloads
+    # finish in any order: a forum's folder read "completely mixed" in the file manager for the hours its run took, and for good when it was cut off. So each
+    # file gets a time in the listing's order at once (its post's date, or a hundredth of a second below the one listed before it); never stored as its stamp,
+    # so the run's end still places it between its neighbours.
+    prov, prov_last = {}, {}
     numbers = {}                                                                  # (source id, remote key) -> the number its file gets, with numbered names (_numbers)
 
     def one(job):
@@ -983,7 +988,19 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         if cur.get("offline"):                     # the connection is down: nothing more is tried this time, the next sync carries on
             failed_sources.add(src["id"])
             return
-        done = _fetch(artist, src, site, media, cur, when.get((src["id"], media.remote_key)), numbers.get((src["id"], media.remote_key)))
+        key = (src["id"], media.remote_key)
+        done = _fetch(artist, src, site, media, cur, when.get(key), numbers.get(key))
+        at = when.get(key, prov.get(key))
+        if done and at is not None:
+            # A file with no time of its own yet: one saved with no date (stream), or one taken over from the folder (_adopt sets none; it kept
+            # whatever time it had, and in a sweep that was for good).
+            with db.connect() as con:
+                row = con.execute("SELECT id, path, stamp FROM files WHERE artist_id = ? AND remote_key = ? AND path IS NOT NULL",
+                                  (artist_id, media.remote_key)).fetchone()
+                if row and row["stamp"] is None:
+                    got = _stamp(row["path"], at)
+                    if got is not None and key in when:          # a sweep's time is final; a streamed one is put right at the run's end
+                        con.execute("UPDATE files SET stamp = ? WHERE id = ?", (got, row["id"]))
         settled = bool(done)
         if done is None:                           # its site rests: not tried, not counted
             failed_sources.add(src["id"])
@@ -1018,6 +1035,12 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             remaining[src["id"]] += len(batch)
             unsettled[src["id"]].update(m.remote_key for m in items)
             jobs.extend(batch)
+            last = prov_last.get(src["id"], time.time() + 0.01)       # (pages come newest first)
+            for m in items:
+                t = _post_time(m.posted)
+                last = t if t is not None else last - 0.01
+                prov[(src["id"], m.remote_key)] = last
+            prov_last[src["id"]] = last
         if first and src["complete"]:
             with db.connect() as con:
                 con.execute("UPDATE sources SET complete = 0 WHERE id = ?", (src["id"],))
