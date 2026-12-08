@@ -1187,14 +1187,16 @@ function browseClose() {
 // (under each site's logo and a line; an artist stands in every group whose site it has an account on -- a site is told by its own name:
 // a Mastodon server, a forum and a booru are told apart, describe's `site`),
 // and the number beside a name is what the second choice says: the sources Sourcerer tracks or the images in the library.
-// The cloud at the end is the card's auto-download: green when it is on, amber when it is on but its folder is empty or
-// gone (`empty`), dark grey when it is off. A card that
+// The cloud at the end is the card's auto-download: green when it is on and everything is downloaded, amber when it is on and
+// something is not (new posts a look found, or a folder that is empty or gone), dark grey when it is off. A card that
 // is syncing shows a ring instead of its number. The list is only replaced when its markup changed: it is
 // redrawn on every poll while a sync runs, and replacing it would swallow a click that began before.
 var brHtml = "";
 function cloudHtml(a, cls) {
-  return '<span class="' + cls + (a.empty ? " empty" : "") + '" title="' + (a.empty ? "Auto-download on, but its folder is empty or gone" : "Auto-download on") +
-    '">' + icon("cloud-down") + "</span>";
+  // (not "empty": that class is the page's empty-state block, and its margin made the row 170 px tall)
+  var why = a.pending > 0 ? "Auto-download on: " + a.pending + (a.pending >= 120 ? "+" : "") + " new to download"
+    : a.empty ? "Auto-download on: nothing downloaded yet, or its folder is empty or gone" : "";
+  return '<span class="' + cls + (why ? " due" : "") + '" title="' + (why || "Auto-download on: everything is downloaded") + '">' + icon("cloud-down") + "</span>";
 }
 function siteSrc(a) {
   return a.sources.filter(function (x) { return x.master; })[0] || a.sources.filter(function (x) { return x.supported; })[0] || a.sources[0];
