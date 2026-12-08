@@ -93,7 +93,9 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   `checks.py` (`sweep_checks`). **Download whole artist walks a COMPLETE source to its end too** (`_scan(whole=)`, set for `mode == "download"`: the button, the menu, the card's
   "download now"; 2026-12-08, the user: "it downloads only what is loaded and visible, the gallery shows newer pictures when I scroll that are never downloaded"). A
   complete source stopped at its first page with a known post -- right only if everything older was saved, wrong for a source called complete with posts missing
-  (a walk that ended early, a picture saved from the gallery on top). A sweep and a card's Refresh keep the early stop. The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
+  (a walk that ended early, a picture saved from the gallery on top). A sweep and a card's Refresh keep the early stop. **On every press, with no
+  pause between two** (the user, 2026-12-09: "Download whole artist simply downloads the whole artist"; an hour's pause per source, tried in between, was dropped):
+  a big forum's pages are all read again each time, what is saved already is only listed, never fetched again. The automatic refresh that falls due within `SWEEP_GAP` (30 minutes) of a sweep (`sync._swept`, set by `enqueue`) is skipped (its next time is set ahead).
 - **Refresh works on up to `WORKERS` (3) cards at once -- on different sites** (`sync._pick`, `_spawn`, `_running`,
   `_cancels`; the page's `S.sync.active`): a card never starts while another running one shares an *exclusive* site
   (`sync._exclusive`: a cookie login's, or one gallery-dl reads -- `GDL_KINDS` -- whose lock would turn a second listing
