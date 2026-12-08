@@ -3,12 +3,13 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.107 — 2026-12-08
+## v0.108 — 2026-12-08
 
 - Gallery: posts of several sources come out in time order, a slow source's next page is waited for
 - Gallery: a check that a source which never answers holds the others back only for a moment
 - Files are in upload order in the file manager while a download runs, and files taken over from the folder get the upload order too
 - Sourcerer says where it runs before its server answers, so a start that finds it reads the right port
+- Forum files carry the time they were posted at: a download asks the forum for its posts' dates, as the gallery does
 
 ## v0.105 — 2026-12-06
 
