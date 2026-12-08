@@ -173,13 +173,18 @@ stays with the diff.
    `Sourcerer_files/docs/CHANGELOG.md`; publishing it starts `release-zip.yml`,
    which attaches **Sourcerer.zip**, and `build-exe.yml`, which attaches the
    installers) or **on command through `.github/workflows/publish.yml`**.
-   **GitHub's releases hold the Stable version and nothing else -- no prerelease, no
-   `beta`.** Beta is the main branch: the updater's Beta channel asks the API for the newest
+   **GitHub's releases hold the Stable versions plus ONE rolling prerelease, `beta`** (the user, 2026-12-08:
+   52 releases for every small version were too many; Stable only on his word, Beta for every version).
+   Sourcerer.zip's Beta channel is the main branch: the updater asks the API for the newest
    commit of `main`, reads its `VERSION` and installs GitHub's own archive of that commit
    (`updater._check_main`; `extract` accepts the `Sourcerer-<sha>/` wrapper and
-   `export-ignore` keeps the workshop out of it). Nothing is uploaded for it. The standalone
-   apps follow releases only (no binary of `main` exists; the page hides the channel choice).
-   (The old `beta` release and tag of v0.20 and before are gone; the step of `version-bump.yml` that removed them went in v0.103.)
+   `export-ignore` keeps the workshop out of it). The standalone apps' Beta is the `beta` release:
+   every new version (`version-bump.yml` on a push, `publish.yml` after its merge) calls `build-exe.yml`
+   with release `beta`, whose last job replaces that release's files once every system built, moves its
+   tag and writes `vX.Y` into its notes -- the one place the apps read Beta's version (`updater._check_release(BETA)`).
+   Its title stays "Beta"; never a release per version. A Stable release of the newest version is
+   Publish with `release` ticked and no branch. `release-notes.yml` leaves `beta` alone; tag fetches take
+   `--force`, because the tag moves.
 
 **On command -- Actions > Publish (`publish.yml`, `workflow_dispatch`).** Inputs: `branch`
 (its open pull request is merged, rebased so every commit stays one changelog line; a

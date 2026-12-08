@@ -10,11 +10,14 @@
 # They are the *second* kind of download beside Sourcerer.zip, not a replacement: that one
 # stays the program itself (the launchers, a system Python, the in-app updater).
 #
-# Ways in -- only ever a Stable release gets files; GitHub's releases hold the Stable
-# version and nothing else (Beta is the main branch, read by the updater):
+# Ways in -- GitHub's releases are the Stable versions plus ONE rolling prerelease, "beta":
 #   - a release is published   -> the files are attached to it, next to Sourcerer.zip
 #   - publish.yml made a release -> calls this for that tag (a release made with GITHUB_TOKEN
 #                                 does not start the "published" run above)
+#   - version-bump.yml made a version -> calls this with release "beta": the files of that
+#                                 version replace those of the "beta" release, whose tag moves to
+#                                 it and whose notes name it (the apps' Beta channel reads them).
+#                                 Never a new release per version: the list keeps one Beta entry.
 #   - a pull request           -> built and tested, kept as workflow artifacts only
 # Run it by hand (Actions > Build standalone Sourcerer > Run workflow) to rebuild the files
 # for an existing release tag.
@@ -101,14 +104,53 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Keep the files as a workflow artifact (pull requests)
-        if: ${{ env.RELEASE == '' }}
+      - name: Keep the files as a workflow artifact (pull requests, and Beta's for the job below)
+        if: ${{ env.RELEASE == '' || env.RELEASE == 'beta' }}
         uses: actions/upload-artifact@v7
         with:
           name: Sourcerer-${{ matrix.os }}
           path: build-exe/assets/*
 
       - name: Attach them to the release
-        if: ${{ env.RELEASE != '' }}
+        if: ${{ env.RELEASE != '' && env.RELEASE != 'beta' }}
         run: |
           gh release upload "$RELEASE" build-exe/assets/* --clobber
+
+  # Beta in one step once every system has built, never one system at a time: the notes name ONE
+  # version, and an app whose file is still the older one would install it, read the newer number and
+  # offer the same update again. A system that failed keeps the whole Beta at its previous version.
+  beta:
+    needs: build
+    if: ${{ inputs.release == 'beta' }}
+    concurrency:
+      group: build-exe-beta
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.ref }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Replace the files of the Beta release, move its tag, name the version
+        run: |
+          set -eu
+          SHA=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          if ! gh release view beta >/dev/null 2>&1; then
+            gh release create beta --prerelease --latest=false --target "$SHA" --title Beta --notes "Beta"
+          fi
+          # Files first, the version last: until the notes change, the apps still see the old number.
+          gh release upload beta assets/* --clobber
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/beta" -f sha="$SHA" -F force=true >/dev/null
+          printf '%s\n\n%s\n\n%s\n' \
+            "Sourcerer $TAG -- the newest version of the main branch, built for every system." \
+            "Not a finished version: the Stable one is the release marked Latest. In Sourcerer, Settings > Updates > Beta follows this one." \
+            "What changed: $GITHUB_SERVER_URL/$GH_REPO/blob/$TAG/Sourcerer_files/docs/CHANGELOG.md" > notes.md
+          gh release edit beta --prerelease --latest=false --title Beta --notes-file notes.md
+          echo "Beta is now $TAG: $GITHUB_SERVER_URL/$GH_REPO/releases/tag/beta" >> "$GITHUB_STEP_SUMMARY"

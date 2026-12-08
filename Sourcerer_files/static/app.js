@@ -3572,7 +3572,6 @@ function loadInfo() {
     $$('#btn-gdl, [data-repair="venv"], [data-repair="reinstall"]').forEach(function (b) {
       b.closest(".row").classList.toggle("hidden", S.frozen);
     });
-    $$('[data-set="channel"]')[0].closest(".field").classList.toggle("hidden", S.frozen);   // releases only: no binary of main exists
     $("upd-hint").textContent = !S.frozen || S.updatable
       ? "An update replaces the program files, removes the ones the new version no longer has, and keeps your cards, settings and library. Sourcerer restarts by itself."
       : (d.update_problem ? "This copy cannot update itself: " + d.update_problem + ". " : "") +
@@ -3606,7 +3605,7 @@ function showUpdate() {
     a.href = "#"; a.textContent = "open the release page";
     a.addEventListener("click", function (e) { e.preventDefault(); api("POST", "/api/open-url", { url: u.page }).catch(fail); });
     st.appendChild(a); st.appendChild(document.createTextNode("."));
-  } else $("upd-status").textContent = "Up to date. Newest " + (u.channel === "beta" ? "version on the main branch" : "release") + ": v" + u.version + ".";
+  } else $("upd-status").textContent = "Up to date. Newest " + (u.channel === "beta" ? "Beta" : "release") + ": v" + u.version + ".";
   $("btn-install").querySelector("span").textContent = has ? (u.manual ? "Download v" : "Install v") + u.version
     : waiting ? "Install v" + u.version : "Install";
   $("upd-notes").textContent = has ? u.notes : "";

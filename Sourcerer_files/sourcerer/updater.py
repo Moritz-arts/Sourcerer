@@ -4,7 +4,8 @@ Two channels, chosen in Settings:
 
     stable   the newest published release and its Sourcerer.zip
     beta     the main branch: GitHub's own archive of its newest commit (nothing is
-             uploaded for it; GitHub's releases hold the Stable version only)
+             uploaded for it). The standalone apps take the one rolling prerelease
+             "beta" instead, whose files are rebuilt for every new version of main.
 
 A new version cannot be put in place while Sourcerer runs -- on Windows a
 running program locks its folder, and the venv's python.exe lives inside it.
@@ -59,8 +60,11 @@ def version_tuple(v):
 
 def check(channel):
     """What the channel offers: {"version", "available", "url", "notes", "page"}."""
-    # The standalone apps are built for releases only; there is no binary of the main branch.
-    return _check_main() if channel == "beta" and not config.FROZEN else _check_release()
+    # Sourcerer.zip's Beta is main itself; the standalone apps take the one rolling "beta" release,
+    # whose files version-bump.yml rebuilds for every new version of main.
+    if channel == "beta":
+        return _check_release(BETA) if config.FROZEN else _check_main()
+    return _check_release()
 
 
 def _check_main():
@@ -78,19 +82,25 @@ def _check_main():
             "notes": message[0] if message else "", "page": head.get("html_url") or "", "manual": False}
 
 
-def _check_release():
+BETA = "beta"           # the tag of the one prerelease build-exe.yml overwrites; its notes name the version (vX.Y)
+
+
+def _check_release(tag=None):
     try:
-        rel = net.get_json(API + "/releases/latest")
+        rel = net.get_json(API + ("/releases/tags/" + tag if tag else "/releases/latest"))
     except requests.HTTPError as e:
         if e.response is None or e.response.status_code != 404:
             raise
         rel = {}                                   # nothing published yet
     version = (rel.get("tag_name") or "").lstrip("vV")
+    if tag:                                        # the tag stays "beta"; the version is in the notes
+        found = re.search(r"\bv(\d+(?:\.\d+)+)\b", rel.get("body") or "")
+        version = found.group(1) if found else ""
     asset = next((a for a in rel.get("assets") or [] if a.get("name") == ASSET), None)
     newer = version_tuple(version) > version_tuple(config.VERSION)
     # "newer" without "available": the release is out, its files are still being attached (the
     # installers come after Sourcerer.zip) -- "up to date" would be a lie.
-    return {"channel": "stable", "current": config.VERSION, "version": version,
+    return {"channel": "beta" if tag else "stable", "current": config.VERSION, "version": version,
             "newer": newer, "available": bool(asset and newer),
             "url": asset["browser_download_url"] if asset else "",
             "sha256": (asset.get("digest") or "").removeprefix("sha256:") if asset else "",
@@ -267,9 +277,9 @@ def _install_setup(channel):
     """Windows, installed: download the newest Sourcerer-Windows.exe and run it silently."""
     if not installed():
         raise RuntimeError("The standalone Sourcerer is updated by hand: download %s." % ASSET)
-    info = _check_release()
+    info = check(channel)
     if not info["url"]:
-        raise RuntimeError("The latest release has no %s." % ASSET)
+        raise RuntimeError("This channel has no %s." % ASSET)
     if not info["available"]:
         raise RuntimeError("Sourcerer is up to date.")
     shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)
@@ -293,9 +303,9 @@ def _install_bundle(channel):
     problem = bundle_problem(where)
     if problem:
         raise RuntimeError("Sourcerer cannot update itself here (%s): download %s." % (problem, ASSET))
-    info = _check_release()
+    info = check(channel)
     if not info["url"]:
-        raise RuntimeError("The latest release has no %s." % ASSET)
+        raise RuntimeError("This channel has no %s." % ASSET)
     if not info["available"]:
         raise RuntimeError("Sourcerer is up to date.")
     shutil.rmtree(config.UPDATE_DIR, ignore_errors=True)

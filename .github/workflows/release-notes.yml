@@ -28,7 +28,7 @@ jobs:
         run: |
           set -eu
           tags="$TAG"
-          [ -n "$tags" ] || tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          [ -n "$tags" ] || tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName | select(. != "beta")')
           for t in $tags; do
             ASSETS=$(gh release view "$t" --json assets --jq '.assets[].name') python3 .github/release.py notes "$t" > notes.md
             gh release edit "$t" --notes-file notes.md
