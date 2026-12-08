@@ -4767,6 +4767,23 @@ def gallery_order_checks():
         snapshots.save, gallery.SLOW, gallery.SLOW_LATER = real
     check(days == sorted(days, reverse=True) and len(days) == 14, "two sources come out newest first: an older post waits for the slow source's next page", days)
 
+    # ... but not for ever: a source that does not answer holds the others HOLD at most, then they go on (a broken HOLD would freeze the gallery).
+    def stuck():
+        yield [media(28)]
+        time.sleep(1.5)
+        yield []
+    g.__dict__.update(items={}, spoken=0, keys=set(), sources=[source(3, iter([[media(n) for n in (29, 27, 25)]])), source(4, stuck())])
+    real, gallery.HOLD, gallery.SLOW, gallery.SLOW_LATER = (snapshots.save, gallery.HOLD, gallery.SLOW, gallery.SLOW_LATER), 0.2, 0.1, 0.1
+    snapshots.save = lambda *a, **k: None
+    try:
+        days, start = [], time.monotonic()
+        while len(days) < 4 and time.monotonic() - start < 5:
+            days += g.more(50)
+        took = time.monotonic() - start
+    finally:
+        snapshots.save, gallery.HOLD, gallery.SLOW, gallery.SLOW_LATER = real
+    check(days == ["29", "28", "27", "25"] and took < 1.0, "a source that does not answer holds the others HOLD at most", (days, took))
+
 
 def login_gallery_checks():
     """A login made again closes the galleries that read a source of its site: their chips and kept pages are the old login's (the user, 2026-11-30: Patreon logged in
