@@ -3140,6 +3140,13 @@ def library_checks():
     check(d2 > d0 > d3 and d2 - d0 < 0.1 and int(d2) == calendar.timegm((2022, 2, 2, 0, 0, 0)), "... and a dated post's files get its date, the images of one post apart", (d2, d0, d3))
     check(sync._long("a/b") == os.path.abspath("a/b"), "a path that is not long is left as it is")
     shutil.rmtree(root, ignore_errors=True)
+    # A forum's files are dated in a sync too (the user, 2026-12-08: a forum file carried the minute it was downloaded): the ends are asked, the posts
+    # between are placed by their ids -- outside interactive(), where a sync runs.
+    asked = []
+    batch = [{"id": n, "date": ""} for n in (90, 60, 30)]
+    xenforo._fill_dates("sync-dates.test/posts", batch, True, lambda f: asked.append(f["id"]) or {int(f["id"]): "2024-05-%02dT12:00:00+00:00" % (f["id"] // 10)})
+    check(sorted(asked[:2]) == [30, 90] and [f["date"][:10] for f in batch] == ["2024-05-09", "2024-05-06", "2024-05-03"] and not net.waiting(),
+          "a sync dates a forum's posts: the ends first, then a gap wider than two days", (asked, [f["date"] for f in batch]))
 
 
 def refresh_checks():
