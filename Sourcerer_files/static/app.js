@@ -3577,6 +3577,7 @@ function loadInfo() {
     $$('#btn-gdl, [data-repair="venv"], [data-repair="reinstall"]').forEach(function (b) {
       b.closest(".row").classList.toggle("hidden", S.frozen);
     });
+    $$('[data-set="channel"]')[0].closest(".field").classList.toggle("hidden", !d.beta);   // the macOS and Linux apps: Stable only
     $("upd-hint").textContent = !S.frozen || S.updatable
       ? "An update replaces the program files, removes the ones the new version no longer has, and keeps your cards, settings and library. Sourcerer restarts by itself."
       : (d.update_problem ? "This copy cannot update itself: " + d.update_problem + ". " : "") +

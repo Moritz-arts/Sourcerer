@@ -41,7 +41,7 @@ Read before working on `updater.py`, the swap helper, the update archive (the tr
   launchers at its top — from the latest release. The updater uses it for
   Stable; its Beta channel (the main branch) has no such file and takes GitHub's
   archive of the newest commit instead, which the unpacking already accepts. The
-  standalone apps' Beta is the rolling `beta` release instead: its version is the
+  Windows app's Beta is the rolling `beta` release instead (macOS and Linux apps: none): its version is the
   first `vX.Y` of its notes, so its files go up before the notes change.
 - **Everything here is written in English — file and folder names included.**
 

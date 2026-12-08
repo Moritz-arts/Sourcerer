@@ -178,10 +178,11 @@ stays with the diff.
    Sourcerer.zip's Beta channel is the main branch: the updater asks the API for the newest
    commit of `main`, reads its `VERSION` and installs GitHub's own archive of that commit
    (`updater._check_main`; `extract` accepts the `Sourcerer-<sha>/` wrapper and
-   `export-ignore` keeps the workshop out of it). The standalone apps' Beta is the `beta` release:
-   every new version (`version-bump.yml` on a push, `publish.yml` after its merge) calls `build-exe.yml`
-   with release `beta`, whose last job replaces that release's files once every system built, moves its
-   tag and writes `vX.Y` into its notes -- the one place the apps read Beta's version (`updater._check_release(BETA)`).
+   `export-ignore` keeps the workshop out of it). The Windows app's Beta is the `beta` release -- **Windows only**
+   (the user, 2026-12-08: macOS and Linux are built and tested at a Stable release; their apps show no channel choice,
+   `updater.HAS_BETA`): every new version (`version-bump.yml` on a push, `publish.yml` after its merge) calls `build-exe.yml`
+   with release `beta`, which builds Windows alone, replaces the release's file, moves its
+   tag and writes `vX.Y` into its notes -- the one place the app reads Beta's version (`updater._check_release(BETA)`).
    Its title stays "Beta"; never a release per version. A Stable release of the newest version is
    Publish with `release` ticked and no branch. `release-notes.yml` leaves `beta` alone; tag fetches take
    `--force`, because the tag moves.

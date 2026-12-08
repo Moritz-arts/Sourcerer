@@ -9,7 +9,7 @@ PyInstaller, one runner per system, `.github/workflows/build-exe.yml` +
 `Sourcerer.iss`, per user, no admin); **macOS** `Sourcerer-macOS-arm64.dmg` /
 `-x86_64.dmg`; **Linux** `Sourcerer-Linux.AppImage`. They are attached on a
 release (by hand, or `publish.yml` calls it for the release it made), and built and tested on pull
-requests, and for every new version of main as the one rolling `beta` prerelease (the apps' Beta channel, CLAUDE.md). `.github/exe/smoke.py` starts every
+requests, and for every new version of main the Windows installer alone, as the one rolling `beta` prerelease (the Windows app's Beta, CLAUDE.md; macOS and Linux have none: a Mac runner GitHub had no capacity for kept the first Beta from coming out). `.github/exe/smoke.py` starts every
 file like a user *before* it is attached -- a failing check keeps that system's files off the release
 (`fail-fast: false`: the other systems still publish). It is **not** a replacement: the repository stays the
 program. **The README leads with the four apps; Sourcerer.zip (launchers, system Python, in-app updater) stands below them for other
