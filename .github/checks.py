@@ -5724,6 +5724,9 @@ def empty_folder_checks():
     check(not server._has_files(base), "a folder that is gone has no files")
     (base / "Per source" / "X").mkdir(parents=True)
     check(not server._has_files(base), "a folder of empty folders has no files")
+    for junk in (".DS_Store", "Thumbs.db", "desktop.ini", ".0123456789ab.part"):
+        (base / "Per source" / "X" / junk).write_bytes(b"x")
+    check(not server._has_files(base), "what the system or a cut-off download leaves is no file: the cloud stays amber")
     (base / "Per source" / "X" / "1.jpg").write_bytes(b"x")
     check(server._has_files(base), "a file in a folder below counts")
 
