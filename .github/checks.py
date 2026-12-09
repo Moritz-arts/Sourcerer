@@ -5253,6 +5253,15 @@ def instagram_checks():
         check(instagram.OPTIONS["videos"] == "merged", "a clip is asked for as its own mp4, not as a DASH stream (\"ytdl:\") that is left out")
         with db.connect() as con:
             check(con.execute("SELECT 1 FROM settings WHERE key = 'instagram_thumbs_v1'").fetchone(), "Instagram's old snapshots (no grid picture) were dropped once")
+        # Instagram sends a session it does not take to its front page: gallery-dl says "HTTP redirect to home page" -- a login matter, not a plain error
+        def home():
+            raise _gdl.Failed("AbortExtraction: HTTP redirect to home page (https://www.instagram.com/)")
+        try:
+            instagram._run(home)
+            raised = None
+        except Exception as e:
+            raised = e
+        check(isinstance(raised, LoginRequired) and not net.paused(instagram.HOME), "a redirect to Instagram's front page asks for a login, and the site does not rest", repr(raised))
         # The follow list (the user, 2026-12-03: "logged in, but no card and no follower read" -- there was no `following` at all)
         from sourcerer import follows
         check(follows._site("instagram") is instagram and callable(getattr(instagram, "following", None)), "Instagram has a list of followed accounts")

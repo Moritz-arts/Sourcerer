@@ -87,11 +87,14 @@ def _run(fn, *args):
         return fn(*args)
     except _gdl.Failed as e:
         text = str(e)
+        # "HTTP redirect to home page": Instagram sent the session to its front page instead of answering -- a login it no longer takes, or one it
+        # mistrusts. It read as a plain error ("the next look carries on"), with no word that the login is the matter: it asks for a login now.
+        home = "redirect to home page" in text.lower()
         if e.slow or "429" in text or "checkpoint" in text.lower() or "challenge" in text.lower():
             # A challenge or a rate limit: Instagram wants a person. The site rests for hours; asking on is how accounts are locked.
             net.stop(HOME, random.uniform(3, 6) * 3600, "Instagram asked Sourcerer to stop for a while",
                      "Instagram asked Sourcerer to stop for a while (open instagram.com in a browser once: it may ask you to confirm it is you)")
-        if e.auth or "login" in text.lower() or "401" in text or "403" in text:
+        if e.auth or home or "login" in text.lower() or "401" in text or "403" in text:
             from . import LoginRequired
             raise LoginRequired("Instagram: log in under Manage Accounts") from e
         raise
