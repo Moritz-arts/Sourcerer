@@ -450,10 +450,11 @@ class _Gallery:
             if not s.checked and not s.done:
                 s.start_fill()
 
-    def _library(self, pairs):
+    def _library(self, pairs, into=None):
         """What the library has of these posts, asked once per post: a downloaded one shows
-        its own picture and says so."""
-        todo = [p for p in pairs if p not in self.asked]
+        its own picture and says so. into: a dict to fill instead, every post asked again (refresh_saved)."""
+        todo = [p for p in pairs if p not in self.asked] if into is None else list(pairs)
+        into = self.saved if into is None else into
         for i in range(0, len(todo), 150):
             chunk = todo[i:i + 150]
             marks = ",".join("(?, ?)" for _ in chunk)
@@ -461,7 +462,7 @@ class _Gallery:
                 for r in con.execute("SELECT id, artist_id, remote_key, sha256, path, width, height FROM files WHERE "
                                      "(artist_id, remote_key) IN (VALUES %s)" % marks,
                                      [v for p in chunk for v in p]):
-                    self.saved[(r["artist_id"], r["remote_key"])] = dict(r)
+                    into[(r["artist_id"], r["remote_key"])] = dict(r)
             self.asked.update(chunk)
 
     def state(self):
@@ -609,9 +610,14 @@ class _Gallery:
         """The library is asked again about every post the page has: {item number: its item} for those whose 'in the
         library' changed since the page last heard (downloaded by a sync meanwhile, or deleted by the user)."""
         pairs = [(s.artist["id"], m.remote_key) for s, m in list(self.items.values())]
-        self.saved.clear()
-        self.asked.clear()
-        self._library(pairs)
+        # Not cleared first: an item asked for while the library is read (a page of `more` as the user scrolls, a download that just ended) was told
+        # "not downloaded" from the empty dict, and its green button came only with the next refresh. The new rows are put in at once; a row kept from
+        # before (a download set it meanwhile) stays -- one whose file was deleted since fails _there in item().
+        fresh = {}
+        self._library(pairs, fresh)
+        for key, row in list(self.saved.items()):
+            fresh.setdefault(key, row)
+        self.saved = fresh
         changed = {}
         for number in list(self.items):
             before = self.told.get(number)

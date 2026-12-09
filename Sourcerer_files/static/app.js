@@ -359,7 +359,7 @@ function loadSoon() {
 // A poll is a delay: quick while a sync runs, slow when nothing does. The
 // artists are reloaded whenever the artist being synced changes, so counts
 // and badges follow without reloading on every tick.
-var lastKey = "";
+var lastKey = "", galSyncSeen = "";
 function poll() {
   api("GET", "/api/sync").then(function (s) {
     var key = (s.active || []).map(function (c) { return c.artist_id; }).join("+") + "|" + s.running + "|" + (s.queue || []).join(",") +
@@ -368,6 +368,12 @@ function poll() {
     // aside does it when it comes back (galResume) -- nothing is thrown away, so a switch still finds the artist where it was.
     var syncEnded = S.sync.finished !== s.finished;
     S.sync = s;
+    // A file a sync saved shows its green button at once, not with the 20-second refresh: the open gallery asks again whenever a sync of an
+    // artist it shows got further (galSavedRefresh skips while its last answer is still on the way).
+    var got = (s.active || []).filter(function (c) { return G && (!G.artist || c.artist_id === G.artist.id); })
+      .map(function (c) { return c.artist_id + ":" + c.done + ":" + c.new; }).join(",");
+    if (got && got !== galSyncSeen) galSavedRefresh();
+    galSyncSeen = got;
     if (syncEnded) galSavedRefresh();
     if (s.pauses) S.pauses = s.pauses;
     if (s.frame && s.frame !== S.frame) { S.frame = s.frame; applyFrame(); }     // (desktop._custom_frame may finish after the first load)

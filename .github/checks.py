@@ -4840,6 +4840,24 @@ def gallery_order_checks():
     check(days == ["29", "28", "27", "25"] and took < 1.0, "a source that does not answer holds the others HOLD at most", (days, took))
 
 
+def saved_refresh_checks():
+    """The green button of a downloaded picture came, went and came again (the user, 2026-12-09): refresh_saved emptied what the gallery knew of the
+    library before reading it again, and an item asked for meanwhile (a page of `more`, a download that just ended) was told "not downloaded"."""
+    from sourcerer import gallery
+    key = (5, "k5")
+    row = {"id": 1, "artist_id": 5, "remote_key": "k5", "sha256": "h", "path": __file__, "width": 1, "height": 1}
+    g = gallery._Gallery.__new__(gallery._Gallery)
+    g.__dict__.update(items={0: (types.SimpleNamespace(artist={"id": 5}), types.SimpleNamespace(remote_key="k5"))}, told={0: True}, saved={key: row}, asked={key})
+    during = []
+
+    def read(pairs, into=None):                 # the library read: what an item asked for right now would see
+        during.append(g.saved.get(key))
+        into[key] = row
+    g._library, g.item = read, lambda n: {"saved": bool(g.saved.get(key))}
+    changed = g.refresh_saved()
+    check(during == [row] and changed == {} and g.saved[key] == row, "while the gallery reads the library again, a picture already known stays downloaded", (during, changed))
+
+
 def login_gallery_checks():
     """A login made again closes the galleries that read a source of its site: their chips and kept pages are the old login's (the user, 2026-11-30: Patreon logged in
     again, the artist opened, and its chip still said \"refused access (403)\")."""
@@ -5744,7 +5762,7 @@ def empty_folder_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
