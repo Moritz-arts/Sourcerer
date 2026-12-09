@@ -3236,7 +3236,7 @@ def naming_checks():
         for k, v in zip(keys, (base, prefix, suffix)):
             db.set_setting(k, v)
         m = m or media()
-        path, number = sync._final_path(folder, m, ext, None, m.posted, who, sync.naming(), count)
+        path, number = sync._final_path(folder, m, ext, None, m.posted, who, sync.naming(), count, "Pixiv")
         return path.name, number
     try:
         with db.connect() as con:
@@ -3247,7 +3247,9 @@ def naming_checks():
                            ("2025-03-14_abcdefgh1234.jpg", ("original", "date", "none")), ("abcdefgh1234_2025-03-14.jpg", ("original", "none", "date")),
                            ("Artist N_abcdefgh1234_2025-03-14.jpg", ("original", "artist", "date")), ("2025-03-14_abcdefgh1234_Artist N.jpg", ("original", "date", "artist")),
                            ("Artist N_0001.jpg", ("number", "artist", "none")), ("0001.jpg", ("number", "none", "none")),
-                           ("2025-03-14_0001_Artist N.jpg", ("number", "date", "artist"))):
+                           ("2025-03-14_0001_Artist N.jpg", ("number", "date", "artist")),
+                           ("Pixiv_abcdefgh1234.jpg", ("original", "source", "none")), ("Artist N_abcdefgh1234_Pixiv.jpg", ("original", "artist", "source")),
+                           ("Pixiv_0001_2025-03-14.jpg", ("number", "source", "date"))):
             got = named(*args)
             check(got[0] == want and bool(got[1]) == (args[0] == "number"), "%s / %s in front / %s behind: %s" % (args + (want,)), got)
         check(named("number", "none", "none", count=41) == ("0042.jpg", 42), "a number goes on from the last one given")

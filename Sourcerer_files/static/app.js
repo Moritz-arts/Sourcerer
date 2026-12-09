@@ -3020,11 +3020,11 @@ function fillSettings() {
 
 // What a file's name will look like (sync._final_path): <prefix>_<name>_<suffix>, joined with underscores; only the pieces that are there.
 function nameExample(st) {
-  var piece = { artist: "ArtistName", date: "2025-03-14" }, numbered = st.name_base === "number";
+  var piece = { artist: "ArtistName", date: "2025-03-14", source: "Pixiv" }, numbered = st.name_base === "number";
   var name = [piece[st.name_prefix], numbered ? "0001" : "a6f1c09b2e7d4f31", piece[st.name_suffix]].filter(Boolean).join("_") + ".png";
   return "For example: " + name + " — " + (numbered ? "the oldest file of an artist is 0001, the newest has the highest number, and new files go on from there. A download reads the whole list first; a site that hands over its history in parts (pixiv, X, Patreon, boorus) numbers each part from its oldest file."
               : "the name the file has on the site, wherever it has one.") +
-    " The date is the day the post was made. A change applies to new files.";
+    " The date is the day the post was made, the source the site the file came from. A change applies to new files.";
 }
 
 function openSettings(pane) {
