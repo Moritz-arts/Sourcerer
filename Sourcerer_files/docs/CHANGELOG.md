@@ -3,11 +3,12 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.115 — 2026-12-09
+## v0.116 — 2026-12-09
 
 - The auto-download cloud stays green while an artist's saved files are only put in order
 - The auto-download cloud stays amber for a folder that holds only system files and no picture
 - Updates refuse an archive whose paths climb out of the folder with backslashes
+- Instagram: a session sent to its front page asks for a login again instead of a plain error
 
 ## v0.113 — 2026-12-08
 
