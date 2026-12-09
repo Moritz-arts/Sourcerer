@@ -61,12 +61,14 @@ def _status(s):
 
 def _has_files(folder):
     """True at the first file under the folder; False when it is gone or holds none. Stops at that first file:
-    the list asks this for every card on every poll, and a folder can hold thousands (a card with none is one failed call)."""
+    the list asks this for every card on every poll, and a folder can hold thousands (a card with none is one failed call). What the system or a
+    cut-off download leaves is no file: a folder emptied in the Finder keeps its .DS_Store (Explorer: Thumbs.db, desktop.ini; a download: .<hex>.part),
+    and the cloud stayed green on a card with no picture at all."""
     dirs = []
     try:
         with os.scandir(folder) as it:
             for e in it:
-                if e.is_file():
+                if e.is_file() and not (e.name.startswith(".") or e.name.lower() in ("thumbs.db", "desktop.ini")):
                     return True
                 if e.is_dir():
                     dirs.append(e.path)
