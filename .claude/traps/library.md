@@ -59,7 +59,7 @@ Read before working on dedupe, folders, file names and times, adopted files, pro
   row's id again. Card pictures of downloads are made in memory from them
   (`imaging.preview`, `?v=<sha>`).
 - **File names are the site's own, or a number, with the artist or the date around them** (v0.85; `sync.naming`, `_final_path`, `_decorate`; Settings > Library: *Original name | Numbering*,
-  then **Prefix** and **Suffix**, each *Nothing | Artist | Date*; pieces joined with underscores; **the default is `Artist_<original name>`** -- the user, 2026-11-29). The original is `Media.filename`, else the server's
+  then **Prefix** and **Suffix**, each *Nothing | Artist | Date | Source* (Source since v0.117, the user, 2026-12-09: the site's `LABEL`, as a folder per source is named; adoption reads it as `*`); pieces joined with underscores; **the default is `Artist_<original name>`** -- the user, 2026-11-29). The original is `Media.filename`, else the server's
   Content-Disposition; the date is the day the post was made (`Media.posted`; a post with none leaves it out, no stray underscore); the artist is the card's name, made safe and cut at `ARTIST_CHARS` (40) so the file's own name is what
   tells two files apart, and the whole stem at `MAX_STEM`. **Numbers count from the oldest file up** (the user, 2026-11-29: "from the back to the front -- the first, oldest picture starts with 1, the newest get the newest numbers"; `0001`, grows past
   four digits; `artists.name_counter` is the highest number given, raised with `MAX` because files finish in any order). A source lists newest first, so **a download with numbered names reads the whole list of what is new

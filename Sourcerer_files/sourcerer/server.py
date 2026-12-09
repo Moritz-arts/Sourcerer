@@ -34,7 +34,7 @@ LAST_SEEN = [time.monotonic()]   # when a page last asked for anything
 LAYOUTS = ("together", "per_source")
 DEDUPES = ("keep_all", "best", "master")
 # What Settings may change, and the values each may take.
-CHOICES = {"name_base": ("original", "number"), "name_prefix": ("none", "artist", "date"), "name_suffix": ("none", "artist", "date"),
+CHOICES = {"name_base": ("original", "number"), "name_prefix": ("none", "artist", "date", "source"), "name_suffix": ("none", "artist", "date", "source"),
            "theme": ("system", "light", "dark"), "refresh_hours": tuple(str(h) for h in config.REFRESH_CHOICES),
            "autostart": ("0", "1"), "import_follows": ("0", "1"), "channel": ("stable", "beta"),
            "tile_logo": ("0", "1"), "scan_on_start": ("0", "1"),

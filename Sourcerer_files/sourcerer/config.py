@@ -76,8 +76,8 @@ DEFAULTS = {
     "library": "",              # empty: DEFAULT_LIBRARY
     # File names (sync._final_path): <prefix>_<name>_<suffix>, only the pieces that are there. The name is the site's own ('original') or the artist's next number ('number').
     "name_base": "original",    # 'original' or 'number'
-    "name_prefix": "artist",    # 'none', 'artist' or 'date' (the day the post was made)
-    "name_suffix": "none",      # the same three
+    "name_prefix": "artist",    # 'none', 'artist', 'date' (the day the post was made) or 'source' (the site: X, Pixiv, ...)
+    "name_suffix": "none",      # the same four
     "theme": "system",          # 'system', 'light', 'dark'
     "tile_logo": "1",           # '0': no site mark on the pictures of the gallery
     "browse_window": "7",       # All artists reaches back this many days first ('0': everything); "Load older" goes on (gallery.py)
