@@ -51,8 +51,10 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   same arrow. **Saved means the file is still there** (`_Gallery._there`: its path exists, or -- a byte-identical duplicate that
   was not kept -- the file it duplicates does), so a file the user deletes loses its green button; the library changes behind
   the page's back (a sync saves pictures, the file manager deletes them), so `galSavedRefresh` asks `/api/gallery/saved`
-  (`_Gallery.refresh_saved`: asks the library again, answers only the items whose state changed, asks no site) when the window
-  gets the focus, when a sync ended, every 20 s while the page is shown and when a gallery comes back from aside --
+  (`_Gallery.refresh_saved`: asks the library again, answers only the items whose state changed, asks no site; **it reads into a new dict and swaps it in, never empties
+  the old one first** -- an item asked for in between, a page of `more`, was told "not downloaded" and turned green only at the next refresh) when the window
+  gets the focus, when a sync ended, **whenever a running sync of an artist the gallery shows got further** (v0.117, the user: the green button came
+  in batches of 20 s during a download; `poll`, `galSyncSeen`), every 20 s while the page is shown and when a gallery comes back from aside --
   which is why a finished sync no longer throws the galleries aside away. `sync._record` keeps a files row's place but points
   it at the new file when the old one is gone (deleted and downloaded again, maybe under another name). A chip
   has no hover circle (`.chip.logo:hover` keeps its background transparent).
