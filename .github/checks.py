@@ -3775,6 +3775,7 @@ def security_gate_checks():
         return False
     check(refused(archive("slip.zip", dict(whole, **{"../x": "x"})), "9.9", "unsafe path"), "an archive with a path out of the folder is refused, nothing unpacked")
     check(refused(archive("drive.zip", dict(whole, **{"C:/x": "x"})), "9.9", "unsafe path"), "... and one with a drive letter")
+    check(refused(archive("back.zip", dict(whole, **{"a\\..\\..\\x": "x"})), "9.9", "unsafe path"), "... and one that climbs out with backslashes (Windows)")
     check(refused(archive("old.zip", whole), "9.8", "holds v9.9"), "an archive of another version than announced is refused")
     check(refused(archive("part.zip", {updater.REQUIRED[0]: "9.9"}), "9.9", "incomplete"), "an incomplete archive is refused")
     check(refused(archive("other.zip", {"README.md": "x"}), "9.9", "not Sourcerer"), "an archive of something else is refused")
