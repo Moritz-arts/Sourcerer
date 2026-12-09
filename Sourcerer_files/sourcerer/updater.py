@@ -463,7 +463,7 @@ def extract(archive, dest, expected=""):
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
         for n in names:
-            parts = pathlib.PurePosixPath(n).parts
+            parts = pathlib.PurePosixPath(n.replace("\\", "/")).parts      # (Windows reads a backslash as a folder: "a\\..\\..\\x" was one harmless-looking part)
             if n.startswith(("/", "\\")) or ".." in parts or (parts and ":" in parts[0]):
                 raise RuntimeError("The archive contains an unsafe path: %s" % n)
         prefix = ""
