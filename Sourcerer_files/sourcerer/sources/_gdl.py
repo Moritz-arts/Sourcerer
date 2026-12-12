@@ -117,19 +117,49 @@ def _config(section, options):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(conf, f)
+    if options.get("cookies"):
+        os.close(os.open(_jar(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))     # (readable by this user only, before gdl_run.py appends to it)
     return path
+
+
+def _jar(conf):
+    """Where gdl_run.py notes the cookies the site sets during a run that carries a login (SOURCERER_GDL_COOKIES): _take_cookies keeps them
+    for the login afterwards. A file, not stderr: stderr goes to the log, and a cookie's value never does."""
+    return conf.with_suffix(".cookies")
+
+
+def _take_cookies(conf):
+    """The cookies the run's answers set, into the login (accounts.absorb) -- also of a run ended early: gdl_run.py writes each answer's at
+    once, while gallery-dl's own cookies-update writes only at a run's natural end, and Sourcerer terminates most listings at a known post."""
+    from .. import accounts
+    path = _jar(conf)
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    finally:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            accounts.absorb(entry["url"], entry["cookies"])
+        except (ValueError, KeyError, TypeError):
+            continue                                  # (a line cut off by a terminated run)
 
 
 def _command(conf, args, url, trace=False):
     # The exe has no "python -m": app.py runs gallery-dl when started with --gallery-dl.
     run = [sys.executable, "--gallery-dl"] if config.FROZEN else [_python(), "-m", "gallery_dl"]
-    if trace and not config.FROZEN:                      # gdl_run.py: gallery-dl, and what X's answers look like (see there)
+    if (trace or _jar(conf).exists()) and not config.FROZEN:     # gdl_run.py: gallery-dl, and what X's answers look like, the cookies a login's answers set (see there)
         run = [_python(), str(pathlib.Path(__file__).resolve().parent.parent / "gdl_run.py")]
     return run + ["--config-ignore", "-c", str(conf),
             "--cache-file", str(CACHE), "--no-input"] + args + [url]
 
 
-def _start(cmd, trace=False):
+def _start(cmd, trace=False, conf=None):
     # In the one-file build gallery-dl is the program itself again; it shares the parent's unpacked
     # folder unless told otherwise, so it must not be told otherwise (see updater.INDEPENDENT).
     # trace: True is gdl_run.py's whole shim (X's answers, the follows' recovery); "limits" only reports the limits X announces;
@@ -137,7 +167,8 @@ def _start(cmd, trace=False):
     env = {k: v for k, v in os.environ.items() if k != "PYINSTALLER_RESET_ENVIRONMENT"}
     kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL,
               "cwd": str(DIR), "env": dict(env, PYTHONIOENCODING="utf-8",
-                                           **({"SOURCERER_GDL_TRACE": trace if isinstance(trace, str) else "1"} if trace else {}))}
+                                           **({"SOURCERER_GDL_TRACE": trace if isinstance(trace, str) else "1"} if trace else {}),
+                                           **({"SOURCERER_GDL_COOKIES": str(_jar(conf))} if conf and _jar(conf).exists() else {}))}
     if os.name == "nt":
         kwargs["creationflags"] = 0x08000000           # CREATE_NO_WINDOW
     return subprocess.Popen(cmd, **kwargs)
@@ -228,7 +259,7 @@ class _Watch:
 def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
     conf = _config(section, options)
     trace = "limits" if watch else trace
-    proc = _start(_command(conf, ["-N", fmt] + (["-v"] if watch else []), url, trace), trace)
+    proc = _start(_command(conf, ["-N", fmt] + (["-v"] if watch else []), url, trace), trace, conf)
     errors, lines = [], collections.deque(maxlen=400)       # (-v: a long listing would keep every debug line)
     stopped = threading.Event()                              # a warn function asked for the end: the exit code of the terminated process says nothing
 
@@ -281,6 +312,7 @@ def _items(url, section, options, fmt, watch=None, trace=False, warn=None):
             except subprocess.TimeoutExpired:
                 proc.kill()
         conf.unlink(missing_ok=True)
+        _take_cookies(conf)
 
 
 def info(url, section, options, timeout=120, partial=False, verbose=False, site=None):
@@ -326,7 +358,7 @@ def _digest(messages, lines):
 def _info(url, section, options, timeout=120, partial=False, verbose=False, site=None):
     conf = _config(section, options)
     try:
-        proc = _start(_command(conf, ["-j"] + (["-v"] if verbose else []), url, verbose), verbose)
+        proc = _start(_command(conf, ["-j"] + (["-v"] if verbose else []), url, verbose), verbose, conf)
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -343,6 +375,7 @@ def _info(url, section, options, timeout=120, partial=False, verbose=False, site
             raise Failed("gallery-dl took more than %d s; it was stopped" % timeout) from None
     finally:
         conf.unlink(missing_ok=True)
+        _take_cookies(conf)
     lines = err.decode("utf-8", "replace").splitlines()
     if site:                                      # every request the read made, failed reads too (_Watch: net.spend, net.note)
         watch = _Watch(site)

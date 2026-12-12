@@ -408,6 +408,47 @@ def ends(key):
                 if _expires(c) and not test({n: v for n, v in values.items() if n != name})), default=0)
 
 
+def absorb(url, cookies):
+    """What a site's answer set for a cookie login, kept as a browser keeps it (v0.118, the user: "I don't have to log in to Instagram or
+    pixiv on my phone all the time"). The login was the window's copy for good, so a session the site renews as it is used -- a new end
+    date, a value it rotates -- still ran out at the first date, and every answer's rotated cookies were thrown away.
+    url: the address that answered (net._get, gallery-dl's runs via _gdl); cookies: [{name, value, domain, path, expires}] it set.
+    Only the login's own domains, never a bot check's or an empty one, and nothing is deleted (requests drops a cookie a site expires, so
+    no "delete" ever arrives). A change that would leave the login unproven is not kept: a guest session one odd answer hands out must
+    not end a login the next check would find working. A cookie is rewritten for a new value or an end moved by more than an hour,
+    so a site that slides its date on every answer does not have the file written on every request."""
+    key = account_for(url)
+    if not key or not cookies:
+        return
+    with _lock:
+        data = load(key)
+        if not data:
+            return
+        try:
+            _label, _url, domains, test = describe(key, data.get("base"))
+        except KeyError:
+            return
+        have, changed = [dict(c) for c in data.get("cookies") or []], False
+        for c in _theirs(cookies, domains):
+            if c["name"] in _SHORT_LIVED or not c.get("value"):
+                continue
+            old = next((o for o in reversed(have) if o["name"] == c["name"]), None)       # (the one jar() sends: the last of a name)
+            if old is None:
+                have.append(dict(c))
+            elif old["value"] != c["value"] or abs(_expires(old) - _expires(c)) > 3600:
+                old.update(c)
+            else:
+                continue
+            changed = True
+        if not changed or (test({c["name"]: c["value"] for c in data.get("cookies") or []}) and not test({c["name"]: c["value"] for c in have})):
+            return
+        end = ends(key)
+        _write(key, dict(data, cookies=have))
+    later = ends(key)
+    if later > end + 3600:
+        log.info("%s: the site renewed the login: it runs out on %s now", key, time.strftime("%Y-%m-%d", time.localtime(later)))
+
+
 def _state(key, data):
     """(state, why) of a saved login: what its last use or check found -- or "expired" once its cookies' own date is past, asked of nobody."""
     end = ends(key)

@@ -1279,6 +1279,18 @@ def _retry_after(resp):
     return max(0.0, when - time.time()) if when else None
 
 
+def _keep_cookies(resp):
+    """What the answers (the redirects' too) set for the cookie login the request carried goes into the login, as a browser keeps it
+    (accounts.absorb). The session's jar caught them before and they went nowhere: the login's header is all a login request sends."""
+    try:
+        for r in list(resp.history) + [resp]:
+            got = [{"name": c.name, "value": c.value, "domain": c.domain, "path": c.path, "expires": str(c.expires or "")} for c in r.cookies]
+            if got:
+                accounts.absorb(r.url, got)
+    except Exception as e:                # (never the request's undoing; never a cookie's value in the log)
+        log.warning("cookies of %s not kept: %s", urllib.parse.urlparse(resp.url or "").hostname, e.__class__.__name__)
+
+
 def _get(url, params=None, stream=False, headers=None, method="GET", data=None, json=None, tries=None,
          pooled=False, file=False):
     """A response, retrying what passes with time. The caller holds _Polite(url). `file`: a picture or a download -- a 403 on it is
@@ -1296,7 +1308,9 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
     """
     lane = _carries_login(url, headers, params)
     login = lane is True
-    headers = dict(accounts.headers_for(url), **(headers or {}))
+    own = accounts.headers_for(url)
+    headers = dict(own, **(headers or {}))
+    keep = bool(own.get("Cookie")) and headers.get("Cookie") == own["Cookie"]     # (a cookies.txt asked about before it is kept: not the saved login's)
     host = urllib.parse.urlparse(url).hostname or ""
     tries = tries or (RETRIES if method == "GET" else 1)
     attempt = handshakes = 0
@@ -1315,6 +1329,8 @@ def _get(url, params=None, stream=False, headers=None, method="GET", data=None, 
         try:
             resp = session.request(method, url, params=params, stream=stream, timeout=TIMEOUT,
                                    headers=headers, data=data, json=json)
+            if keep:
+                _keep_cookies(resp)
             code = resp.status_code
             if code == 403 and file and not renewed:
                 fresh = _renewed(url)
