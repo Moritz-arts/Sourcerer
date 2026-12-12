@@ -4908,7 +4908,7 @@ def fanbox_stop_checks():
     try:
         for stop, label in ((True, "a warn function that says STOP ends the listing: gallery-dl's exit code (the terminated process) is no failure"), (False, "without STOP the exit code is a failure, as ever")):
             proc, seen = Proc(skips), []
-            _gdl._start = lambda command, trace=False, proc=proc: proc
+            _gdl._start = lambda command, trace=False, conf=None, proc=proc: proc
             def warn(line, seen=seen, stop=stop):
                 seen.append(line)
                 return _gdl.STOP if stop and len(seen) >= 3 else False
@@ -5581,6 +5581,71 @@ def login_ends_checks():
             accounts.logout(k) if accounts._path(k).exists() else None
 
 
+def cookie_keep_checks():
+    """What a site's answers set for a cookie login is kept as a browser keeps it: from Sourcerer's own requests and from gallery-dl's runs
+    (also one ended early), only the login's domains, nothing a bot check sets, nothing that would leave the login unproven."""
+    import os
+    import requests
+    from sourcerer import accounts, gdl_run
+    from sourcerer.sources import _gdl
+    key, host = "xenforo:keep-forum.example", "keep-forum.example"
+    hooks = accounts.CHANGED[:]
+    accounts.CHANGED[:] = []
+    cookie = lambda name, value, end, domain="." + host: {"name": name, "value": value, "domain": domain, "path": "/", "expires": str(int(end)) if end else ""}
+    jar = lambda k: {c["name"]: c for c in (accounts.load(k) or {}).get("cookies") or []}
+    try:
+        accounts.save(key, [cookie("xf_user", "7,abc", time.time() + 2 * 86400), cookie("xf_session", "s1", 0)], "login window", base="https://" + host)
+        stamp = accounts.saved(key)
+        accounts.absorb("https://%s/media/" % host, [cookie("xf_user", "7,abc", time.time() + 30 * 86400), cookie("xf_session", "s2", 0),
+                                                       cookie("xf_csrf", "c1", 0), cookie("__cf_bm", "bot", time.time() + 1800), cookie("xf_empty", "", 0),
+                                                       cookie("xf_user", "evil", 0, "evil-%s" % host)])
+        got = jar(key)
+        check(abs(accounts.ends(key) - time.time() - 30 * 86400) < 5 and got["xf_session"]["value"] == "s2" and got["xf_csrf"]["value"] == "c1",
+              "a forum's renewed login and rotated session are kept: its end moves on", {n: c["value"] for n, c in got.items()})
+        check("__cf_bm" not in got and "xf_empty" not in got and got["xf_user"]["value"] == "7,abc" and accounts.saved(key) == stamp,
+              "... not a bot check's cookie, an empty one or another domain's, and the login stays the one that was saved", sorted(got))
+        before = (accounts.load(key) or {})["cookies"]
+        accounts.absorb("https://%s/" % host, [cookie("xf_user", "7,abc", time.time() + 30 * 86400 + 600)])
+        check((accounts.load(key) or {})["cookies"] == before, "an end that moved by minutes is not written again")
+        accounts.save("pixiv", [cookie("PHPSESSID", "123_member", time.time() + 86400, ".pixiv.net")], "login window")
+        accounts.absorb("https://www.pixiv.net/ajax/user/1", [cookie("PHPSESSID", "guest", time.time() + 86400, ".pixiv.net")])
+        check(jar("pixiv")["PHPSESSID"]["value"] == "123_member" and accounts.logged_in("pixiv"),
+              "a guest session one answer hands out does not replace the login that proves it")
+        fake = types.SimpleNamespace(url="https://%s/media/" % host, history=[],
+                                     cookies=[requests.cookies.create_cookie("xf_session", "s3", domain=host, expires=None)])
+        net._keep_cookies(fake)
+        check(jar(key)["xf_session"]["value"] == "s3", "Sourcerer's own requests keep what the answer set")
+        src = (REPO / "Sourcerer_files" / "sourcerer" / "net.py").read_text(encoding="utf-8")
+        check("if keep:\n                _keep_cookies(resp)" in src, "... for every request that carried the saved login")
+        conf = _gdl._config("keepforum", {"cookies": {"xf_user": "7,abc"}})
+        path = _gdl._jar(conf)
+        check(path.exists() and (os.name == "nt" or path.stat().st_mode & 0o077 == 0) and "gdl_run.py" in " ".join(_gdl._command(conf, [], "https://%s/" % host)),
+              "a gallery-dl run with a login gets a file of its own for the cookies, readable by the user only, and runs through gdl_run.py")
+        from gallery_dl.extractor import common
+        plain = common.Extractor.request
+        answer = types.SimpleNamespace(url="https://%s/media/users/a.1/" % host, history=[],
+                                       cookies=[requests.cookies.create_cookie("xf_session", "s4", domain=host, expires=None)])
+        common.Extractor.request = lambda self, url, *a, **k: answer
+        try:
+            gdl_run.cookies(str(path))
+            common.Extractor.request(None, answer.url)
+        finally:
+            common.Extractor.request = plain
+        with open(path, "a", encoding="utf-8") as f:
+            f.write('{"url": "https://%s/", "cook' % host)          # a run terminated in the middle of a line
+        conf.unlink(missing_ok=True)
+        _gdl._take_cookies(conf)
+        check(jar(key)["xf_session"]["value"] == "s4" and not path.exists(),
+              "gallery-dl's answers' cookies are kept after the run (a line cut off by a terminated run is skipped), and the file is gone")
+        plain_conf = _gdl._config("plain", {})
+        check(not _gdl._jar(plain_conf).exists(), "a run without a login gets no cookie file")
+        plain_conf.unlink(missing_ok=True)
+    finally:
+        accounts.CHANGED[:] = hooks
+        for k in (key, "pixiv"):
+            accounts.logout(k) if accounts._path(k).exists() else None
+
+
 def login_ways_checks():
     """The review before leaving beta: every login can be made without Sourcerer's window (Mastodon's code pasted, Misskey asked until it answers), a cookies.txt of
     Fantia or a forum is judged by the page the site shows with it, a logout ends a login that waits, X and PoiPiku can tell an expired login, a booru rests under its
@@ -5816,7 +5881,7 @@ def empty_folder_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

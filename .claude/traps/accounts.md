@@ -63,9 +63,24 @@ Read before working on `accounts.py`, Manage Accounts, the four ways to log in, 
   `accounts._expires` reads all of them (before 2000 = a session cookie), `ends(key)` is the earliest end of the cookies the login's
   proof needs (`describe(key)[3]`: a forum's `<prefix>user`, Instagram's `sessionid`, X's `auth_token` and `ct0` -- not every cookie the site
   set), `_state` makes a login past it `expired` (`accounts()`, `expired(key)`, `problems()`), `check_accounts` marks it without a request and
-  says one ending within `sync.SOON` (3 days) once a run; Manage Accounts shows "runs out at ..." and an orange dot then. **Sourcerer keeps no
-  cookie a site re-sends** (net.py stores no Set-Cookie): a forum that slides its 30 days along for a browser that visits does not for
-  Sourcerer's copy. A spent cookie no longer goes out at all -- a site that would still have taken it now reads as a visitor.
+  says one ending within `sync.SOON` (3 days) once a run; Manage Accounts shows "runs out at ..." and an orange dot then. A spent cookie no
+  longer goes out at all -- a site that would still have taken it now reads as a visitor.
+- **What a site's answers set for a cookie login is kept, as a browser keeps it** (v0.118, the user: "I don't have to log in to Instagram or
+  pixiv on my phone all the time"; `accounts.absorb`). The login was the window's copy for good: a session the site renews as it is used (a
+  new end date, a rotated value -- Instagram's `rur` and `csrftoken`, Fantia's Rails session, a forum's `xf_session`) still ran out at its
+  first date. Every cookie site goes through one of two paths, and both feed `absorb`: **`net._get`** (`_keep_cookies`: the answer's and its
+  redirects' `cookies`, only for a request that carried the saved login's own header -- a cookies.txt asked about first is not the login's)
+  and **gallery-dl** (X, Instagram, forums, Fanbox, Fantia, PoiPiku: every run whose options carry `cookies` gets a file of its own,
+  `_gdl._jar`, 0600, named in `SOURCERER_GDL_COOKIES`; `gdl_run.cookies` wraps `Extractor.request` and appends each answer's cookies at
+  once, the venv build runs gallery-dl through `gdl_run.py` for it; `_take_cookies` reads it in `_items`' and `_info`' `finally`).
+  **gallery-dl's own `cookies-update` is no use**: it writes only at a run's natural end (`DownloadJob.handle_finalize`; a `-j` run never),
+  and Sourcerer terminates most listings at a known post. **Never on stderr**: that goes to the log. Token logins need none of this
+  (Bluesky rotates its refresh token already, Mastodon/Misskey tokens and booru keys do not run out). The rules of `absorb`: the login's
+  domains only (`_theirs`), never a bot check's (`_SHORT_LIVED`) or an empty value, nothing deleted (requests drops a cookie a site
+  expires, so no "delete" arrives), a value or an end moved by more than an hour rewrites the file (not every answer of a sliding date),
+  `saved` stays (`mark` judges by it), and **a change that would leave the login unproven is not kept** (`describe(key)[3]`): pixiv hands
+  a guest a `PHPSESSID` too -- one odd answer must not end a login the next check finds working. **Not seen against a real login**; whether
+  a forum's 30 days really slide depends on the forum re-sending its `<prefix>user` cookie (the log says "the site renewed the login").
 - **A login a real read found dead stays red until a new login or Check** (v0.118): `_login_ran_out(..., why=sync.USED)` from a scan or a
   file; the automatic checks (start, every 5-9 h) skip it -- Instagram's front page names a viewer (`"viewerId"`) whose session its API sends
   home, so the next check turned the login green again while nothing downloaded. Check in Manage Accounts (`check_accounts([key])`) still asks.

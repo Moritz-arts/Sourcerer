@@ -15,6 +15,9 @@ When it is "xenforo" -- the listings of a forum's media -- two things are added 
 the list page is handed to gallery-dl's own record of the picture (`date`), which it throws away without `metadata` (one more
 request per picture), and so is the tile's small picture (`thumb`) -- the grid shows that, a few KB, and not the original of every picture.
 
+Whenever a run carries a cookie login, SOURCERER_GDL_COOKIES names a file the cookies the site's answers set go to (`cookies()`), and the
+venv build runs gallery-dl through this file for it too: Sourcerer keeps them for the login, as a browser would.
+
 Standalone on purpose: it imports nothing of Sourcerer, so it runs as a script (`python gdl_run.py ...`) and, in the one-file
 build, from app.py's `--gallery-dl` before anything else is loaded.
 """
@@ -25,6 +28,7 @@ import re
 import sys
 
 TRACE = "SOURCERER_GDL_TRACE"
+COOKIES = "SOURCERER_GDL_COOKIES"
 SHOWN = ("type", "__typename", "entryId", "cursorType", "entryType", "itemType", "code")   # values worth seeing: kinds, not data
 PAGES = 40                       # pages of users the way round reads at most
 
@@ -268,7 +272,35 @@ def wrap_xenforo():
     cls._extract_media = media
 
 
+def cookies(path):
+    """The cookies the site sets on its answers, one JSON line per answer that set any, appended at once to the file Sourcerer named
+    (SOURCERER_GDL_COOKIES, made readable by the user only): Sourcerer keeps them for the login (accounts.absorb), as a browser would --
+    a session the site renews as it is used ran out at its first date otherwise. At once, because Sourcerer terminates most listings at a
+    known post and gallery-dl's own cookies-update writes only at a run's natural end. Never on stderr: that goes to the log."""
+    from gallery_dl.extractor import common
+    plain = common.Extractor.request
+
+    def request(self, url, *args, **kwargs):
+        response = plain(self, url, *args, **kwargs)
+        try:
+            for r in list(response.history) + [response]:
+                got = [{"name": c.name, "value": c.value, "domain": c.domain, "path": c.path, "expires": str(c.expires or "")} for c in r.cookies]
+                if got:
+                    with open(path, "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"url": r.url, "cookies": got}) + "\n")
+        except Exception:
+            pass
+        return response
+
+    common.Extractor.request = request
+
+
 def main():
+    if os.environ.get(COOKIES):
+        try:
+            cookies(os.environ[COOKIES])
+        except Exception as e:                                   # a gallery-dl that changed: its cookies are not kept, nothing else changes
+            sys.stderr.write("[sourcerer][trace] cookies not noted: %s\n" % e)
     mode = os.environ.get(TRACE)
     if mode:
         try:
