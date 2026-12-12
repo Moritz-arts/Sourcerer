@@ -3,6 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.118 — 2026-12-12
+
+- Logins run out by their cookies' own date, and a source whose login ran out is no longer shown as working
+- Cookie logins keep the cookies a site renews, so a login the site extends no longer runs out at its first date
+
 ## v0.117 — 2026-12-09
 
 - The auto-download cloud stays green while an artist's saved files are only put in order
