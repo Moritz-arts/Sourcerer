@@ -95,6 +95,7 @@ def _artists():
             s = dict(r)
             s.pop("pending_keys", None)                       # up to 400 keys a source, only sync.pending_down reads them
             mine.setdefault(r["artist_id"], []).append(s)
+        spent = {p["key"] for p in accounts.problems()}
         for a in artists:
             a["sources"] = []
             for s in mine.get(a["id"], []):
@@ -104,6 +105,8 @@ def _artists():
                 if s["kind"] == "poipiku":
                     s.update({k: v for k, v in protections(s["url"]).items() if v})      # {"password", "locked"}: only what there is
                 s["status"] = _status(s)
+                if s["status"] in ("ok", "unknown") and spent and sources.account_key(s["url"]) in spent:
+                    s["status"] = "login"       # (the last look went well, but the login it used ran out since: green would say it still works)
                 a["sources"].append(s)
             a["path"] = str(sync.artist_folder(a, lib))
             # Nothing on disk (the folder emptied, deleted, or never filled): an auto-download cloud is amber. Asked of every card, not
@@ -556,9 +559,9 @@ def detect():
         why = net.reason(e)
         info.update(status="login" if why.startswith(net.LOGIN_PREFIX) else net.level(e), error=why)
     info["account"] = note = _login_note(url, info["status"])
-    if note and note["need"] == "required" and info["status"] == "ok":
-        # The account is there, but nothing downloads without the login: yellow, not green.
-        info.update(status="login", error=note["why"])
+    if note and (note["need"] == "required" or note["expired"]) and info["status"] == "ok":
+        # The account is there, but nothing downloads without the login (or the login ran out): yellow, not green.
+        info.update(status="login", error=note["why"] if not note["expired"] else "the login ran out: log in again under Manage Accounts")
     return jsonify(info)
 
 
@@ -572,9 +575,8 @@ def _login_note(url, status):
     need, why = sources.login_need(url)
     if status == "login":
         need, why = "required", why or "This site shows it to logged-in accounts only."
-    data = accounts.load(key) or {}
     logged_in = accounts.logged_in(key)
-    expired = logged_in and data.get("state") == "expired"
+    expired = accounts.expired(key)
     if (logged_in and not expired) or (not need and not expired):
         return None
     return {"key": key, "label": accounts.label(key), "need": need or "recommended", "why": why,

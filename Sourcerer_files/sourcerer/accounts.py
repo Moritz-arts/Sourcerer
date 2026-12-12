@@ -35,6 +35,7 @@ the pass alone (a "visitor pass": no login, `visitor` in the file, logged_in() i
 False); the forum's check met again marks it run out (pass_ran_out).
 """
 import datetime
+import http.cookiejar
 import json
 import logging
 import os
@@ -366,15 +367,58 @@ def headers_for(url):
 _SHORT_LIVED = {"__cf_bm", "_cfuvid", "cf_chl_rc_m", "__cfruid"}
 
 
+def _expires(cookie):
+    """A cookie's end as a Unix time, 0 when it names none (a session cookie, a form not known: the site decides). A cookies.txt writes the
+    number, the login window a date in its platform's form (Windows "Thu, 11 Jan 2027 12:00:00 GMT", Qt "Thu, 11-Jan-2027 ...", macOS
+    "2027-01-11 12:00:00 +0000"): only the number was read, so no window login ever ran out by its date -- a forum's 30-day login showed as
+    working long after the forum had ended it. A date before 2000 is a session cookie's (Edge gives one -1)."""
+    text = str(cookie.get("expires") or "").strip()
+    try:
+        when = float(text)
+    except ValueError:
+        when = http.cookiejar.http2time(text)
+        if when is None:
+            try:
+                when = datetime.datetime.strptime(text, "%Y-%m-%d %H:%M:%S %z").timestamp()
+            except ValueError:
+                when = 0
+    return when if when > 946684800 else 0
+
+
 def _fresh(cookie):
     """Whether a saved cookie may still go out: not a bot check's, not expired."""
     if cookie["name"] in _SHORT_LIVED:
         return False
-    try:
-        expires = float(cookie.get("expires") or 0)
-    except ValueError:
-        return True                     # a date in another form: the site decides
+    expires = _expires(cookie)
     return not expires or expires > time.time()
+
+
+def ends(key):
+    """When a cookie login runs out by its cookies' own dates (Unix time; past once it has), 0 when they name none: the earliest end of the
+    cookies its proof needs (X: auth_token and ct0, Instagram: sessionid, a forum: <prefix>user), not of every cookie the site set."""
+    try:
+        test = describe(key)[3]
+    except KeyError:
+        return 0                        # (a token, password or key login: no cookie dates)
+    have = {c["name"]: c for c in (load(key) or {}).get("cookies") or [] if c["name"] not in _SHORT_LIVED}
+    values = {name: c["value"] for name, c in have.items()}
+    if not test(values):
+        return 0                        # (a forum login without "Stay logged in": the page said so, no cookie proves it)
+    return min((_expires(c) for name, c in have.items()
+                if _expires(c) and not test({n: v for n, v in values.items() if n != name})), default=0)
+
+
+def _state(key, data):
+    """(state, why) of a saved login: what its last use or check found -- or "expired" once its cookies' own date is past, asked of nobody."""
+    end = ends(key)
+    if end and end < time.time() and data.get("state") != "expired":
+        return "expired", "its time ran out on " + time.strftime("%Y-%m-%d", time.localtime(end))
+    return data.get("state", ""), data.get("why", "")
+
+
+def expired(key):
+    """Whether a saved login ran out (by its last use or check, or by its cookies' date)."""
+    return logged_in(key) and _state(key, load(key) or {})[0] == "expired"
 
 
 def pass_ran_out(url):
@@ -409,11 +453,13 @@ def accounts():
         visitor = bool(data.get("visitor")) and not is_in
         if visitor and not any(c["name"] == "cf_clearance" and _fresh(c) for c in data.get("cookies") or []):
             data = dict(data, state="expired", why=data.get("why") or "the pass's time is up")     # (by the cookie's own date: nothing is asked)
+        elif is_in:
+            data = dict(data, **dict(zip(("state", "why"), _state(key, data))))
         group = key.split(":", 1)[0]
         out.append({"key": key, "label": label(key), "kind": kind(key), "group": GROUPS.get(group, ""),
                     "logged_in": is_in, "saved": data.get("saved", ""), "how": data.get("how", ""),
                     "pending": _pending.get(key, ""), "state": data.get("state", "") if is_in or visitor else "",
-                    "why": data.get("why", ""), "checked": data.get("checked", ""),
+                    "why": data.get("why", ""), "checked": data.get("checked", ""), "ends": ends(key) if is_in else 0,
                     "base": data.get("base", ""), "user": data.get("user", "") if is_in else "",
                     "visitor": visitor, "passing": key in _passing})
     return out

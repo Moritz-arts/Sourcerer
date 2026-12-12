@@ -3209,14 +3209,19 @@ function paintUsage() {
   });
 }
 
+// A cookie login whose own date ends within three days (the site sets it: a forum's "Stay logged in" may hold 30 days): orange, said in the row.
+function endsSoon(a) { return !!a.ends && a.ends * 1000 - Date.now() < 3 * 864e5; }
+
 function accState(a) {
   var expired = a.logged_in && a.state === "expired";
   return a.pending === "waiting" && a.passing ? "Waiting for the forum's check in the other window – no need to log in…"
     : a.pending === "waiting" ? "Waiting for you to log in " + (S.window ? "in the other window…" : "on the page that opened in your browser…")
     : a.pending === "code" ? "Allow Sourcerer on the page that opened in your browser, then paste the code it shows here."
-    : expired ? "The login has run out" + (a.checked ? " (noticed " + ago(a.checked) + ")" : "") + " – log in again."
+    : expired ? "The login has run out" + (a.ends && a.ends * 1000 < Date.now() ? " (its time was up at " + restUntil(a.ends) + ")"
+                                         : a.checked ? " (noticed " + ago(a.checked) + ")" : "") + " – log in again."
     : a.logged_in && a.rest ? "Works, but the site rests until " + restUntil(a.rest.until) + ": " + a.rest.why
-    : a.logged_in ? "Logged in" + (a.user ? " as " + a.user : "") + (a.checked ? " · checked " + ago(a.checked) : "")
+    : a.logged_in ? "Logged in" + (a.user ? " as " + a.user : "") + (a.checked ? " · checked " + ago(a.checked) : "") +
+                    (a.ends ? " · runs out at " + restUntil(a.ends) + (endsSoon(a) ? " – log in again before then" : "") : "")
     : a.pending.indexOf("failed: ") === 0 ? a.pending.slice(8)
     : a.pending === "cancelled" ? "Login window closed before the login was finished."
     : a.visitor && a.state === "expired" ? "The Cloudflare pass has run out (" + a.why + ") – renew it, or log in."
@@ -3252,8 +3257,8 @@ function accBox(a, win) {
   var expired = a.logged_in && a.state === "expired", waiting = a.pending === "waiting", ranOut = a.visitor && a.state === "expired";
   var key = esc(a.key), need = !a.logged_in || expired || a.pending === "code", fields = need && !waiting ? accFields(a) : "";
   var byWindow = a.kind === "window";      // (Mastodon and Misskey open the server's page in the browser when there is no window)
-  // Green: the login works. Orange: it works but the site rests. Red: it ran out. Hollow: not logged in.
-  var dot = waiting || S.accChecking[a.key] ? "checking" : expired || ranOut ? "error" : (a.logged_in || a.visitor) && a.rest ? "warn" : a.logged_in || a.visitor ? "ok" : "blank";
+  // Green: the login works. Orange: it works but the site rests, or its time is up within three days. Red: it ran out. Hollow: not logged in.
+  var dot = waiting || S.accChecking[a.key] ? "checking" : expired || ranOut ? "error" : (a.logged_in || a.visitor) && a.rest || a.logged_in && endsSoon(a) ? "warn" : a.logged_in || a.visitor ? "ok" : "blank";
   var btns = "";
   if (!waiting) {
     if (need) {
