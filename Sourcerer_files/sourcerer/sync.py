@@ -566,9 +566,15 @@ net.NOTICES.append(lambda site, text: event("warn", text))        # (downloads s
 
 # ---- logins ---------------------------------------------------------------------------
 
-def _login_ran_out(key, label, stamp=None):
+USED = "a download found the login no longer works"     # (what _login_ran_out says after a real read: check_accounts tells it apart)
+SOON = 3 * 86400            # a login ending this soon by its cookies' date is said in the activity log, once a run
+_warned = set()             # (key, end) said already
+_asked = {}                 # login -> when a refused file last had the site asked about it (monotonic)
+
+
+def _login_ran_out(key, label, stamp=None, why="the site no longer accepts the login"):
     was = (accounts.load(key) or {}).get("state")
-    accounts.mark(key, False, "the site no longer accepts the login", stamp)
+    accounts.mark(key, False, why, stamp)
     if was != "expired" and (accounts.load(key) or {}).get("state") == "expired":   # once, not on every sync
         event("error", "%s: the login has run out -- log in again under Manage Accounts" % label)
 
@@ -616,6 +622,19 @@ def check_accounts(keys=None, spread=False, fresh_hours=0):
             continue
         name = a["label"] if a["group"] not in ("Mastodon", "Misskey") else "%s (%s)" % (a["group"], a["label"])
         stamp = accounts.saved(a["key"])
+        if a["ends"] and a["ends"] < time.time():
+            _login_ran_out(a["key"], a["label"], stamp, a["why"])      # by the cookies' own date: the site is not asked
+            found[name] = False
+            continue
+        if a["ends"] and a["ends"] - time.time() < SOON and (a["key"], a["ends"]) not in _warned:
+            _warned.add((a["key"], a["ends"]))
+            event("warn", "%s: the login runs out on %s -- log in again under Manage Accounts before then" %
+                  (a["label"], time.strftime("%Y-%m-%d %H:%M", time.localtime(a["ends"]))))
+        if not keys and a["state"] == "expired" and a["why"] == USED:
+            # A page that greets the login does not undo what a real read found: Instagram's front page names a viewer whose session its API
+            # sends home, and the next check turned the login green again while nothing downloaded. A new login or Check in Manage Accounts does.
+            found[name] = False
+            continue
         if net.paused(_site_url(a["key"])):
             found[name] = "resting"
             continue
@@ -1102,7 +1121,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             except Exception as e:
                 error, level = net.reason(e), net.level(e)
                 if login and error.startswith(net.LOGIN_PREFIX):
-                    _login_ran_out(login, site.LABEL, stamp)
+                    _login_ran_out(login, site.LABEL, stamp, USED)
                 elif not isinstance(e, net.SlowDown):    # a pause says so itself, once
                     event("warn", "%s could not be reached: %s" % (site.LABEL, error), artist)
         with db.connect() as con:
@@ -1551,11 +1570,20 @@ def _fetch(artist, src, site, media, cur, when=None, assigned=None):
             return None
         login = sources.account_key(src["url"])
         if login and reason.startswith(net.LOGIN_PREFIX) and accounts.logged_in(login):
-            _login_ran_out(login, site.LABEL)     # pixiv's /pages answers a dead login with 401
+            _login_ran_out(login, site.LABEL, why=USED)     # pixiv's /pages answers a dead login with 401
         else:
             # post and key: the activity log jumps to the picture in the artist's gallery, or to its post
             event("warn", "Download failed: %s (%s)" % (media.post_url or media.url, reason), artist,
                   post=media.post_url or "", key=media.remote_key)
+            if login and "(403)" in reason and accounts.account_for(media.url) == login and not accounts.expired(login):
+                # A file that carries the login was refused: the site is asked (once an hour) whether it still takes the login -- a forum that
+                # ended it answers every attachment with a 403, and the login read as working while nothing came.
+                with _lock:
+                    ask = time.monotonic() - _asked.get(login, -3600) >= 3600
+                    if ask:
+                        _asked[login] = time.monotonic()
+                if ask:
+                    check_accounts([login])
         with _lock:
             cur["failed"] += 1
         return False

@@ -56,6 +56,22 @@ Read before working on `accounts.py`, Manage Accounts, the four ways to log in, 
   a login that ran out shows as a warning until renewed. Every start checks
   each saved login once (`sync.check_accounts_at_start`) and says the
   outcome in the activity log.
+- **A cookie login runs out by its cookies' own date, asked of nobody** (v0.118, the user: "both forums keep a login for 30 days, Sourcerer
+  says the source works, but nothing downloads"). The login window writes a cookie's date in its platform's form (pywebview: Windows
+  `Thu, 11 Jan 2027 12:00:00 GMT`, Qt `Thu, 11-Jan-2027 ...`, macOS `2027-01-11 12:00:00 +0000`, Edge's session cookie a 1969 date);
+  `_fresh` read only a cookies.txt's number, so no window login ever ran out by its date and every spent cookie still went out.
+  `accounts._expires` reads all of them (before 2000 = a session cookie), `ends(key)` is the earliest end of the cookies the login's
+  proof needs (`describe(key)[3]`: a forum's `<prefix>user`, Instagram's `sessionid`, X's `auth_token` and `ct0` -- not every cookie the site
+  set), `_state` makes a login past it `expired` (`accounts()`, `expired(key)`, `problems()`), `check_accounts` marks it without a request and
+  says one ending within `sync.SOON` (3 days) once a run; Manage Accounts shows "runs out at ..." and an orange dot then. **Sourcerer keeps no
+  cookie a site re-sends** (net.py stores no Set-Cookie): a forum that slides its 30 days along for a browser that visits does not for
+  Sourcerer's copy. A spent cookie no longer goes out at all -- a site that would still have taken it now reads as a visitor.
+- **A login a real read found dead stays red until a new login or Check** (v0.118): `_login_ran_out(..., why=sync.USED)` from a scan or a
+  file; the automatic checks (start, every 5-9 h) skip it -- Instagram's front page names a viewer (`"viewerId"`) whose session its API sends
+  home, so the next check turned the login green again while nothing downloaded. Check in Manage Accounts (`check_accounts([key])`) still asks.
+  **A file that carries the login refused with a 403** (`account_for(media.url)` is the source's login: a forum's attachment, not X's or
+  Instagram's CDN) has the site asked whether it still takes the login, once an hour (`sync._asked`). **A source whose login ran out is
+  never green** (`server._artists`: `ok`/`unknown` becomes `login`; `/api/detect` likewise, `_login_note` reads `accounts.expired`).
 - **Four ways to log in** (`accounts.kind`): `window` (cookies: X, Patreon,
   Pixiv, pixivFanbox, Fantia, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
   server's own Authorize page in the login window, out-of-band redirect,

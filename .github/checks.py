@@ -5527,6 +5527,60 @@ def forum_pass_checks():
         accounts._pending.pop(key, None)
 
 
+def login_ends_checks():
+    """A cookie login runs out by its cookies' own date, in every form the login window writes it, without asking the site; one ending soon
+    is said; a login a real read found dead is not made green again by a page that greets it; a source whose login ran out is not green."""
+    from sourcerer import accounts, sync
+    from sourcerer.sources import instagram
+    when = 1799668800                                                        # 2027-01-11 12:00 UTC
+    for text in ("Thu, 11 Jan 2027 12:00:00 GMT", "Thu, 11-Jan-2027 12:00:00 GMT", "2027-01-11 12:00:00 +0000", str(when)):
+        check(accounts._expires({"expires": text}) == when, "a cookie's date is read in the login window's form", text)
+    for text in ("", "0", "Wed, 31 Dec 1969 23:59:59 GMT", "Mon, 01 Jan 0001 00:00:00 GMT", "soon"):
+        check(accounts._expires({"expires": text}) == 0 and accounts._fresh({"name": "s", "expires": text}), "a session cookie or an unknown form goes out", text)
+    key, host = "xenforo:ends-forum.example", "ends-forum.example"
+    hooks, real_check, real_ig, said = accounts.CHANGED[:], xenforo.still_logged_in, instagram.still_logged_in, []
+    accounts.CHANGED[:] = []
+    stamp = lambda t: time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime(t))
+    login = lambda end, **extra: accounts.save(key, [{"name": "xf_user", "value": "7,abc", "domain": "." + host, "path": "/", "expires": stamp(end)},
+                                                     {"name": "xf_session", "value": "s", "domain": "." + host, "path": "/", "expires": ""}], "login window", base="https://" + host)
+    row = lambda: next(a for a in accounts.accounts() if a["key"] == key)
+    try:
+        xenforo.still_logged_in = lambda k, cookies=None, base=None: said.append(k) or True
+        login(time.time() - 3600)
+        r = row()
+        check(r["logged_in"] and r["state"] == "expired" and "ran out" in r["why"] and 0 < r["ends"] < time.time() and accounts.expired(key),
+              "a forum login past its cookie's date reads as run out, asked of nobody", r)
+        check("xf_user" not in accounts.headers_for("https://%s/media/" % host).get("Cookie", ""), "... and its spent cookie no longer goes out")
+        check(server._login_note("https://%s/members/artist.1/" % host, "ok")["expired"], "... and the card dialog says so under a link of that forum")
+        check(sync.check_accounts([key]) == {host: False} and not said and (accounts.load(key) or {}).get("state") == "expired",
+              "the check marks it without a request", said)
+        login(time.time() + 86400)
+        r = row()
+        check(r["state"] == "ok" and abs(r["ends"] - time.time() - 86400) < 5, "a login with a day left works and names its end", r)
+        sync._warned.clear()
+        sync.check_accounts([key])
+        check(any("runs out on" in l.get("text", "") for l in sync.status()["log"][-3:]) and said == [key], "a login ending within three days is said, and still asked", said)
+        login(time.time() + 40 * 86400)
+        check(row()["state"] == "ok" and not accounts.expired(key), "a login with weeks left is not said to run out")
+        accounts.mark(key, False, sync.USED)
+        said.clear()
+        check(sync.check_accounts().get(host) is False and not said and accounts.expired(key),
+              "a login a download found dead is not made green by the next check's greeting page", said)
+        check(sync.check_accounts([key]).get(host) is True and not accounts.expired(key), "... Check in Manage Accounts asks the site and does")
+        instagram.still_logged_in = lambda k: True
+        accounts.save("instagram", [{"name": "sessionid", "value": "1%3Aabc", "domain": ".instagram.com", "path": "/", "expires": stamp(time.time() - 60)}], "login window")
+        check(accounts.ends("instagram") and accounts.expired("instagram") and "instagram" in {p["key"] for p in accounts.problems()},
+              "Instagram's session cookie past its date is a login that ran out")
+        js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+        check("runs out at" in js and "endsSoon(a)" in js, "Manage Accounts shows when a login runs out")
+        src = (REPO / "Sourcerer_files" / "sourcerer" / "server.py").read_text(encoding="utf-8")
+        check('s["status"] = "login"' in src, "a source whose login ran out is not drawn green")
+    finally:
+        accounts.CHANGED[:], xenforo.still_logged_in, instagram.still_logged_in = hooks, real_check, real_ig
+        for k in (key, "instagram"):
+            accounts.logout(k) if accounts._path(k).exists() else None
+
+
 def login_ways_checks():
     """The review before leaving beta: every login can be made without Sourcerer's window (Mastodon's code pasted, Misskey asked until it answers), a cookies.txt of
     Fantia or a forum is judged by the page the site shows with it, a logout ends a login that waits, X and PoiPiku can tell an expired login, a booru rests under its
@@ -5762,7 +5816,7 @@ def empty_folder_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
