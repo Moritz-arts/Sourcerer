@@ -2747,6 +2747,81 @@ def deviantart_checks():
         _gdl.items, _gdl.available = real
 
 
+def more_sites_checks():
+    """v0.119: ArtStation, Tumblr, Newgrounds, FurAffinity, Itaku, SubscribeStar, Kemono, Inkbunny. Their links, the keys of their files
+    (_listed.py's fields for the seven gallery-dl lists, Tumblr's own reader). (Run once against the real sites -- profile, a page, a download --
+    except FurAffinity and Newgrounds, whose bot checks refused the machine they were written on, and Kemono's download.)"""
+    import json as _json
+    from sourcerer import follows, sources
+    from sourcerer.sources import _gdl, artstation, inkbunny, kemono, tumblr
+    for link, kind, want in (
+            ("https://sparth-a.artstation.com/projects", "artstation", "https://www.artstation.com/sparth-a"),
+            ("https://www.artstation.com/artist-a/albums/1", "artstation", "https://www.artstation.com/artist-a"),
+            ("https://artist-a.tumblr.com/post/123/title", "tumblr", "https://www.tumblr.com/artist-a"),
+            ("https://www.tumblr.com/blog/view/artist-a", "tumblr", "https://www.tumblr.com/artist-a"),
+            ("https://artist-a.newgrounds.com/art", "newgrounds", "https://artist-a.newgrounds.com"),
+            ("https://www.newgrounds.com/art/view/Artist-A/title", "newgrounds", "https://artist-a.newgrounds.com"),
+            ("https://www.furaffinity.net/gallery/Artist-A/", "furaffinity", "https://www.furaffinity.net/user/artist-a/"),
+            ("https://itaku.ee/profile/artist-a/gallery", "itaku", "https://itaku.ee/profile/artist-a"),
+            ("https://subscribestar.adult/artist-a", "subscribestar", "https://subscribestar.adult/artist-a"),
+            ("https://www.subscribestar.com/artist-a?tab=posts", "subscribestar", "https://www.subscribestar.com/artist-a"),
+            ("https://kemono.su/fanbox/user/123/post/9", "kemono", "https://kemono.cr/fanbox/user/123"),
+            ("https://inkbunny.net/gallery/ArtistA", "inkbunny", "https://inkbunny.net/ArtistA")):
+        check(sources.kind_of(link) == kind and sources.normalize(link) == want, "%s link %s is the profile" % (kind, link), (sources.kind_of(link), sources.normalize(link)))
+    for link in ("https://www.artstation.com/artwork/abc", "https://cdna.artstation.com/p/x.jpg", "https://www.tumblr.com/dashboard", "https://64.media.tumblr.com/a/b.jpg",
+                 "https://www.newgrounds.com/portal/view/1", "https://www.subscribestar.com/posts/1", "https://inkbunny.net/s/1", "https://kemono.cr/api/v1/x"):
+        check(sources.kind_of(link) not in ("artstation", "tumblr", "newgrounds", "subscribestar", "inkbunny", "kemono"), "a page of the site's own is no account: %s" % link, sources.kind_of(link))
+    check(follows.handle_text("https://www.artstation.com/artist-a") == "artist-a" and follows.handle_text("https://www.furaffinity.net/user/artist-a/") == "artist-a",
+          "their addresses name the account")
+
+    batch = [{"url": "https://cdnb.example/p/assets/images/images/1/8k/a.jpg?1", "key": 11, "ext": "jpg", "name": "a", "date": "2026-11-01T10:00:00Z",
+              "post_url": "https://www.artstation.com/artwork/x", "w": 100, "h": 200, "thumb": "https://cdnb.example/p/assets/images/images/1/large/a.jpg?1"},
+             {"url": "ytdl:https://youtube.example/v", "key": 12, "ext": "mp4", "name": "clip", "date": "None", "post_url": "p", "w": None, "h": None, "thumb": None}]
+    asked, real = [], (_gdl.items, _gdl.available)
+    _gdl.items = lambda url, section, options, fields, **k: (asked.append((url, section, options, fields)), iter([list(batch)]))[1]
+    _gdl.available = lambda: True
+    try:
+        got = [m for page in artstation.pages("https://www.artstation.com/artist-a") for m in page]
+        check([m.remote_key for m in got] == ["artstation:11"], "a file is keyed by the site's own number, a stream for yt-dlp is left out", [m.remote_key for m in got])
+        check(got[0].thumb.endswith("/medium/a.jpg?1") and got[0].large.endswith("/large/a.jpg?1") and got[0].fetch and got[0].posted == "2026-11-01T10:00:00Z"
+              and got[0].width == 100 and got[0].filename == "a.jpg", "ArtStation: the grid takes the medium copy, the file its largest size", (got[0].thumb, got[0].large))
+        check(asked[0][0] == "https://www.artstation.com/artist-a" and asked[0][3]["key"] == "{asset[id]!j}" and asked[0][3]["url"] == "{_url!j}",
+              "gallery-dl lists the account with the site's fields and the shared ones", asked[0][3])
+        asked.clear()
+        batch[:] = [{"url": "https://kemono.cr/data/aa/bb/aabb.zip", "key": "aabb", "ext": "zip", "name": "pack", "date": "None", "post_url": "p", "thumb": "https://img.kemono.cr/thumbnail/data/aa/bb/aabb.zip"},
+                    {"url": "https://qc.example/files/full/1/1_a.png", "key": "7", "ext": "png", "name": "1_a", "date": "2026-11-01T10:00:00Z", "post_url": "p", "w": "2000", "h": "1400", "thumb": "https://qc.example/t.jpg"}]
+        got = [m for page in kemono.pages("https://kemono.cr/fanbox/user/123") for m in page]
+        check(got[0].remote_key == "kemono:aabb" and got[0].thumb == "" and got[0].posted == "" and asked[0][2].get("original") is True,
+              "Kemono: a file is keyed by its hash, an attachment has no small picture, gallery-dl hands out the originals", (got[0].remote_key, got[0].thumb, asked[0][2]))
+        got = [m for page in inkbunny.pages("https://inkbunny.net/ArtistA") for m in page]
+        check(got[1].width == 2000 and got[1].headers == {"Referer": "https://inkbunny.net/"} and got[1].preview_headers == got[1].headers,
+              "Inkbunny: its numbers come as text, its file host gets a Referer (the gallery's pictures too)", (got[1].width, got[1].headers))
+    finally:
+        _gdl.items, _gdl.available = real
+
+    big = "https://64.media.tumblr.com/%s/1a2b-c3/s2048x3072/f.jpg" % ("a" * 32)
+    posts = {"tumblelog": {"title": "Blog A", "name": "artist-a"}, "posts-total": 3, "posts": [
+        {"id": "1", "url": "https://artist-a.tumblr.com/post/1", "unix-timestamp": 1790000000, "type": "regular",
+         "regular-body": '<p><img src="https://64.media.tumblr.com/%s/1a2b-c3/s640x960/s.jpg" data-orig-width="4000" data-orig-height="3000" '
+                         'srcset="https://64.media.tumblr.com/%s/1a2b-c3/s640x960/s.jpg 640w, %s 2048w"></p>'
+                         '<video><source src="https://va.media.tumblr.com/tumblr_clip1.mp4" type="video/mp4"></video>' % ("a" * 32, "a" * 32, big)},
+        {"id": "2", "url": "u", "unix-timestamp": 1790000000, "type": "photo", "reblogged-root-name": "other-artist",
+         "photo-url-1280": "https://64.media.tumblr.com/%s/tumblr_x_1280.jpg" % ("b" * 32)},
+        {"id": "3", "url": "u", "unix-timestamp": 1790000000, "type": "photo", "reblogged-root-name": "artist-a", "width": 800, "height": 600,
+         "photo-url-1280": "https://64.media.tumblr.com/%s/tumblr_y_1280.jpg" % ("c" * 32)}]}
+    real_get = net.get_text
+    net.get_text = lambda url, params=None, headers=None: ("var tumblr_api_read = %s;" % _json.dumps(posts), url)
+    try:
+        got = [m for page in tumblr.pages("https://www.tumblr.com/artist-a") for m in page]
+        check([m.remote_key for m in got] == ["tumblr:" + "a" * 32, "tumblr:tumblr_clip1", "tumblr:" + "c" * 32],
+              "Tumblr: the pictures and clips of the blog's own posts and its reblogs of itself, not another blog's", [m.remote_key for m in got])
+        check(got[0].url == big and got[0].fetch and got[0].thumb.endswith("/s640x960/s.jpg") and got[0].posted == "2026-09-21T14:13:20Z" and got[1].video
+              and not got[2].fetch and got[2].width == 800, "Tumblr: the largest copy, its original asked for at the download where it is larger", (got[0].url, got[0].posted))
+        check(tumblr.profile("https://artist-a.tumblr.com")["name"] == "Blog A", "Tumblr: the blog's title names it")
+    finally:
+        net.get_text = real_get
+
+
 def walk_resume_checks():
     """v0.106: a long first sync that stopped (MAX_PAGES, Cancel, the window closed, a file that failed) went on by reading every page from the top again: a source that
     is not complete has no early stop. Now a site that pages by a cursor (sources.Page) leaves one behind the last page whose files all settled (sync._Frontier), and the
@@ -5881,7 +5956,7 @@ def empty_folder_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

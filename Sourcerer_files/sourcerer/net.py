@@ -341,9 +341,14 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
           "patreonusercontent.com": "patreon", "x.com": "x", "twitter.com": "x", "twimg.com": "x",
           "bsky.app": "bluesky", "bsky.network": "bluesky", "bsky.social": "bluesky",
           "misskey.io": "misskey", "misskeyusercontent.jp": "misskey", "fanbox.cc": "pixivfanbox", "fantia.jp": "fantia",
-          "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram", "deviantart.com": "deviantart"}
+          "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram", "deviantart.com": "deviantart",
+          "artstation.com": "artstation", "tumblr.com": "tumblr", "newgrounds.com": "newgrounds", "ngfiles.com": "newgrounds",
+          "furaffinity.net": "furaffinity", "itaku.ee": "itaku", "subscribestar.com": "subscribestar", "subscribestar.adult": "subscribestar",
+          "kemono.cr": "kemono", "kemono.su": "kemono", "inkbunny.net": "inkbunny", "metapix.net": "inkbunny"}
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
-         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram", "deviantart": "DeviantArt"}
+         "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram", "deviantart": "DeviantArt",
+         "artstation": "ArtStation", "tumblr": "Tumblr", "newgrounds": "Newgrounds", "furaffinity": "FurAffinity", "itaku": "Itaku",
+         "subscribestar": "SubscribeStar", "kemono": "Kemono", "inkbunny": "Inkbunny"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
 NOTICES = []                # callbacks(site, text): something that is no rest but the activity log should say, once a day (_keep_for_browse)
 _noticed = set()            # (site, day) of the notices said
