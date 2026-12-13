@@ -3253,6 +3253,11 @@ function accFields(a) {
       '<input name="api_key" type="password" placeholder="' + esc(a.key_hint || "API key") + '" aria-label="API key" autocomplete="off">' +
       '<p class="hint">' + accHelp(a.help, "Where is my API key?") + " It stays on this computer.</p>";
   }
+  if (a.kind === "name") {
+    // (the site's list of whom an account follows is public: its name is all the login is, no password)
+    return '<input name="user" type="text" placeholder="Your account name on ' + esc(a.label) + '" aria-label="Account name" autocomplete="off" spellcheck="false">' +
+      '<p class="hint">No password: Sourcerer reads the accounts you follow from ' + esc(a.label) + "'s public list.</p>";
+  }
   return "";
 }
 
@@ -3294,7 +3299,7 @@ var ACC_DOT = { ok: "Works", warn: "Works, but needs attention", error: "Ran out
 
 // A login's site mark with its status dot in the corner (the same as Browse's chips); the bare dot for a
 // type without a mark. The account types are the sites' own names.
-var ACC_LOGOS = { bluesky: "bluesky", mastodon: "mastodon", misskey: "misskey", pixiv: "pixiv", pixivfanbox: "pixivfanbox", fantia: "fantia", poipiku: "poipiku", instagram: "instagram", patreon: "patreon", x: "x", xenforo: "xenforo", booru: "booru" };
+var ACC_LOGOS = { bluesky: "bluesky", mastodon: "mastodon", misskey: "misskey", pixiv: "pixiv", pixivfanbox: "pixivfanbox", fantia: "fantia", poipiku: "poipiku", instagram: "instagram", patreon: "patreon", x: "x", artstation: "artstation", newgrounds: "newgrounds", furaffinity: "furaffinity", xenforo: "xenforo", booru: "booru" };
 function accMark(type, dot) {
   var d = '<i class="dot ' + dot + '" title="' + ACC_DOT[dot] + '"></i>';
   return ACC_LOGOS[type] ? '<span class="mark"><svg class="ic logo" aria-hidden="true"><use href="#l-' + ACC_LOGOS[type] + '"/></svg>' + d + "</span>" : d;
@@ -3317,6 +3322,7 @@ function accAdd(d) {
   var t = types.filter(function (x) { return x.type === S.accType; })[0], fields = "", go = !!t;
   var window_ = t && t.kind === "window";
   if (t && t.type === "bluesky") fields = accFields({ kind: "password" });
+  else if (t && t.kind === "name") fields = accFields({ kind: "name", label: t.label });
   else if (t && ADD[t.type]) {
     // Like the booru list: the servers / forums the cards read, then well-known servers, and "Other..." to type one in.
     // With nothing to offer (a forum, no card on one yet) the field is all there is.
@@ -3564,7 +3570,7 @@ $("acc-grid").addEventListener("submit", function (e) {
   // A server or a forum is picked or typed in; a booru is chosen: nothing is guessed for the user.
   if (add && ADD[type]) body[ADD[type].field] = addPlace(f, type);
   var needed = add ? (ADD[type] ? (f.elements.pick && f.elements.pick.value !== "*" ? f.elements.pick : f.elements[ADD[type].field])
-                     : type === "booru" ? f.elements.booru : null) : null;
+                     : type === "booru" ? f.elements.booru : f.elements.user || null) : null;
   if (add && !type) return f.elements.type.focus();
   if (needed && !needed.value.trim()) return needed.focus();
   if (f.elements.code && !f.elements.code.value.trim()) return f.elements.code.focus();     // (an empty code would start the login over)
@@ -3577,8 +3583,8 @@ $("acc-grid").addEventListener("submit", function (e) {
     box.querySelector("p.error").textContent = S.accError[key] || "";
   };
   S.accBusy[key] = true; S.accError[key] = ""; show();
-  // Bluesky and the boorus are logged in when the answer comes; the others open a window.
-  var instant = f.dataset.kind === "password" || f.dataset.kind === "api_key" || !!(f.elements.code && f.elements.code.value.trim());
+  // Bluesky, the boorus and an account name are logged in when the answer comes; the others open a window.
+  var instant = f.dataset.kind === "password" || f.dataset.kind === "api_key" || f.dataset.kind === "name" || !!(f.elements.code && f.elements.code.value.trim());
   (instant ? api("POST", "/api/accounts/login", body).then(function (d) {
     S.accFocus = d.key; S.accScroll = true;
     toast("Logged in");

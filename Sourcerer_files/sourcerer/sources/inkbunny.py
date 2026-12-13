@@ -14,6 +14,7 @@ KIND = "inkbunny"
 LABEL = "Inkbunny"
 HOME = "https://inkbunny.net"
 SECTION = "inkbunny"
+PROFILE = HOME + "/%s"                     # an account's address, from its name (a name login: accounts.NAMED)
 # Not an account: a submission (/s/), a journal (/j/) and the site's own pages under inkbunny.net/<first part>.
 _NOT_USERS = {"s", "j", "gallery", "scraps", "login", "register", "search", "help", "about", "people", "journals", "pools", "faq", "rules",
               "submissionsviewall", "usersviewall", "api", "files", "thumbnails", "images"}
@@ -56,3 +57,18 @@ def profile(url):
 
 def pages(url):
     return _listed.pages(_SELF, "%s/gallery/%s" % (HOME, _user(url)))
+
+
+_WATCHING = re.compile(r"watchlist_process\.php\?mode=watching&(?:amp;)?user_id=(\d+)")
+
+
+def following(key):
+    """The accounts the name login watches: the public watch list, which is asked for by the account's number -- its profile page links it."""
+    user = _listed.me(_SELF)
+    if not user:
+        return
+    text, _final = net.get_text("%s/%s" % (HOME, user))
+    number = _WATCHING.search(text)
+    if not number:
+        raise RuntimeError("Inkbunny's page of %s links no watch list" % user)
+    yield from _listed.follows(_SELF, "%s/watchlist_process.php?mode=watching&user_id=%s" % (HOME, number.group(1)))

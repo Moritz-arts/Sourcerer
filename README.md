@@ -89,11 +89,11 @@ Full list: *Settings › Keyboard & mouse*.
 | **PoiPiku** | for the original pictures (without it 640 px copies) |
 | **X**, **Instagram** | yes |
 | **DeviantArt** | no (mature works are not listed) |
-| **ArtStation**, **Itaku** | no |
+| **ArtStation**, **Itaku** | no; your account name (no password) brings the artists you follow |
 | **Tumblr** | no (a blog's own posts, not its reblogs of others) |
-| **Newgrounds**, **FurAffinity**, **Inkbunny** | no (only the works rated for everyone are listed) |
-| **SubscribeStar** | no (posts for subscribers are not listed) |
-| **Kemono** (an archive of Patreon, pixivFanbox, Fantia … posts) | no |
+| **Newgrounds**, **FurAffinity**, **Inkbunny** | no (only the works rated for everyone are listed); your account name (no password) brings the artists you follow |
+| **SubscribeStar** | for the posts of your subscriptions |
+| **Kemono** (an archive of Patreon, pixivFanbox, Fantia … posts) | no; with one your favourites join the list |
 | **XenForo** forums (media gallery, attachment browser, albums, threads) | usually yes; behind Cloudflare, *Pass the check only* is enough where the forum shows its pages to visitors |
 | **Boorus** – Danbooru, e621, Gelbooru, Rule 34, yande.re, Konachan … (an artist's tag search) | API key for some |
 

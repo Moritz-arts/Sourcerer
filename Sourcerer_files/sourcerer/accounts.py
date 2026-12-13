@@ -1,6 +1,6 @@
 """Logins, one file per account in Userdata/Accounts/, mode 600.
 
-Four ways in, whichever the site offers:
+Five ways in, whichever the site offers:
 
   window    the site's own login page in a window of Sourcerer's (pywebview);
             once the site has set the cookie that proves a login, its cookies
@@ -16,6 +16,9 @@ Four ways in, whichever the site offers:
             be revoked on its own. Kept is the session it opens, not the password.
   api_key   boorus ("booru:<host>"): the user name and the API key the
             site shows in its account settings.
+  name      ArtStation, FurAffinity, Newgrounds, Itaku, Inkbunny (NAMED): the account's
+            name alone -- whom it follows is a public list on these sites, so the
+            name is all the follow list needs. Nothing secret, nothing logs in.
 
 Sourcerer never sees an account's real password. The files never leave the
 machine and are never logged; Log out deletes them. Cookies go with every
@@ -67,13 +70,23 @@ SITES = {
     # Instagram: the session cookie; a visitor gets a csrftoken and nothing else.
     "instagram": ("Instagram", "https://www.instagram.com/accounts/login/", ("instagram.com",), lambda c: bool(c.get("sessionid"))),
     "poipiku": ("PoiPiku", "https://poipiku.com/LoginFormEmailPcV.jsp", ("poipiku.com",), lambda c: bool(c.get("POIPIKU_LK"))),
+    # Kemono: its favourites are the follow list; a visitor gets DDoS-Guard's cookies only. SubscribeStar: the posts for subscribers --
+    # a visitor gets _subscribestar_session, a login _personalization_id too (gallery-dl's own test of a login).
+    "kemono": ("Kemono", "https://kemono.cr/authentication/login", ("kemono.cr", "kemono.su"), lambda c: bool(c.get("session"))),
+    "subscribestar": ("SubscribeStar", "https://www.subscribestar.com/login", ("subscribestar.com", "subscribestar.adult"),
+                      lambda c: bool(c.get("_personalization_id"))),
 }
+# key: (label, the site's host) of a login that is the account's name alone (kind "name").
+NAMED = {"artstation": ("ArtStation", "artstation.com"), "furaffinity": ("FurAffinity", "furaffinity.net"), "newgrounds": ("Newgrounds", "newgrounds.com"),
+         "itaku": ("Itaku", "itaku.ee"), "inkbunny": ("Inkbunny", "inkbunny.net")}
 # What "Add account" offers, in the order the rows are shown: (type, label, how it logs in).
 # Bluesky, Pixiv, X and Patreon are one login each; a Mastodon server, a forum or a booru is
 # as many as the user has. A site is listed here when Sourcerer can download from it.
 TYPES = [("bluesky", "Bluesky", "password"), ("mastodon", "Mastodon", "oauth"), ("misskey", "Misskey", "oauth"),
          ("pixiv", "Pixiv", "window"), ("pixivfanbox", "pixivFanbox", "window"), ("fantia", "Fantia", "window"), ("poipiku", "PoiPiku", "window"), ("instagram", "Instagram", "window"),
          ("x", "X (Twitter)", "window"), ("patreon", "Patreon", "window"),
+         ("artstation", "ArtStation", "name"), ("furaffinity", "FurAffinity", "name"), ("inkbunny", "Inkbunny", "name"), ("itaku", "Itaku", "name"),
+         ("kemono", "Kemono", "window"), ("newgrounds", "Newgrounds", "name"), ("subscribestar", "SubscribeStar", "window"),
          ("xenforo", "XenForo forum", "window"), ("booru", "Booru", "api_key")]
 ORDER = [t[0] for t in TYPES]
 GROUPS = {"mastodon": "Mastodon", "misskey": "Misskey", "xenforo": "XenForo", "booru": "Booru"}
@@ -99,7 +112,9 @@ def host_of(url):
 
 
 def kind(key):
-    """How an account logs in: window, oauth, password or api_key."""
+    """How an account logs in: window, oauth, password, api_key or name."""
+    if key in NAMED:
+        return "name"
     if key in SITES or key.startswith("xenforo:"):
         return "window"
     if key.startswith(("mastodon:", "misskey:")):
@@ -124,6 +139,8 @@ def careful(key):
 def label(key):
     if key in SITES:
         return SITES[key][0]
+    if key in NAMED:
+        return NAMED[key][0]
     if key == "bluesky":
         return "Bluesky"
     host = key.split(":", 1)[1]
@@ -323,6 +340,8 @@ def logged_in(key):
         return bool(data.get("refresh"))
     if how == "api_key":
         return bool(data.get("user") and data.get("api_key"))
+    if how == "name":
+        return bool(data.get("user"))
     # A forum login without "Stay logged in" sets no <prefix>user cookie;
     # the login window saw the page say so instead (page_login).
     return describe(key)[3](jar(key)) or bool(data.get("page_login"))
@@ -485,7 +504,7 @@ def accounts():
             data = load(p.stem) or {}
             if data.get("key"):
                 have.append(data["key"])
-    fixed = ["bluesky"] + list(SITES)
+    fixed = ["bluesky"] + list(SITES) + list(NAMED)
     rest = sorted({k for k in have if k not in fixed and _known(k)})
     out = []
     for key in sorted(fixed + rest, key=lambda k: (ORDER.index(k.split(":", 1)[0]), k)):

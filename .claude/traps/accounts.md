@@ -1,6 +1,6 @@
 # Logins
 
-Read before working on `accounts.py`, Manage Accounts, the four ways to log in, expired logins, writes on token logins. Part of the project notes (`.claude/CLAUDE.md`); keep it honest in the same commit as the change.
+Read before working on `accounts.py`, Manage Accounts, the five ways to log in, expired logins, writes on token logins. Part of the project notes (`.claude/CLAUDE.md`); keep it honest in the same commit as the change.
 
 - **Logins are made in "Manage your accounts" (`#dlg-accounts`) and nowhere
   else**: one row per login that exists (saved, or being made in a window), one
@@ -87,12 +87,15 @@ Read before working on `accounts.py`, Manage Accounts, the four ways to log in, 
   **A file that carries the login refused with a 403** (`account_for(media.url)` is the source's login: a forum's attachment, not X's or
   Instagram's CDN) has the site asked whether it still takes the login, once an hour (`sync._asked`). **A source whose login ran out is
   never green** (`server._artists`: `ok`/`unknown` becomes `login`; `/api/detect` likewise, `_login_note` reads `accounts.expired`).
-- **Four ways to log in** (`accounts.kind`): `window` (cookies: X, Patreon,
-  Pixiv, pixivFanbox, Fantia, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
+- **Five ways to log in** (`accounts.kind`): `window` (cookies: X, Patreon,
+  Pixiv, pixivFanbox, Fantia, Kemono, SubscribeStar, `xenforo:<host>`), `oauth` (Mastodon, `mastodon:<server>`: the
   server's own Authorize page in the login window, out-of-band redirect,
   read-only token; Misskey, `misskey:<server>`: MiAuth, see its trap), `password` (Bluesky: an app password opens a session;
   the account's real password is refused -- its JWT says
-  `com.atproto.access` instead of `appPass`), `api_key` (`booru:<host>`).
+  `com.atproto.access` instead of `appPass`), `api_key` (`booru:<host>`), `name` (v0.119, `accounts.NAMED`: ArtStation, FurAffinity,
+  Newgrounds, Itaku, Inkbunny -- the account's name alone, because whom it follows is a public list there; `server._name_login` keeps it
+  only once `site.profile(site.PROFILE % name)` answers, so a typo is refused instead of reading nobody's list. Nothing secret, no
+  `still_logged_in`: it never runs out. A key without a `:` -- `sync._site_url` once split every non-cookie key at it).
   Cookies go to a site's hosts through `net.py`; tokens and keys are added
   by the site's module to its API requests only. A source names its login
   with `account_key(url)` and says how much it needs one with `LOGIN` /

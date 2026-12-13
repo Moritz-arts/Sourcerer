@@ -18,6 +18,7 @@ KIND = "artstation"
 LABEL = "ArtStation"
 HOME = "https://www.artstation.com"
 SECTION = "artstation"
+PROFILE = HOME + "/%s"                     # an account's address, from its name (a name login: accounts.NAMED)
 # Not an account: the site's own pages under www.artstation.com/<first part>, and its own subdomains.
 _NOT_USERS = {"artwork", "artists", "search", "learning", "marketplace", "jobs", "prints", "challenges", "contests", "blogs", "about", "guidelines",
               "users", "projects", "studios", "community", "magazine", "channels", "subscribe", "pro", "messages", "notifications", "cart", "settings",
@@ -75,3 +76,10 @@ def _media(f):
 
 def pages(url):
     return _listed.pages(_SELF, normalize(url), make=_media)
+
+
+def following(key):
+    """The accounts the name login follows: its public list (/<user>/following), what a visitor sees too."""
+    user = _listed.me(_SELF)
+    if user:
+        yield from _listed.follows(_SELF, "%s/%s/following" % (HOME, user), ("full_name", "username"), ("medium_avatar_url",))

@@ -2822,6 +2822,72 @@ def more_sites_checks():
         net.get_text = real_get
 
 
+def name_login_checks():
+    """v0.119: a login of ArtStation, FurAffinity, Newgrounds, Itaku or Inkbunny is the account's name alone (accounts.NAMED): kept once the site
+    shows that account, and its public follow list (gallery-dl's -j, one Queue message per account) becomes listed cards. Kemono's favourites and
+    SubscribeStar's posts for subscribers come with a window login; SubscribeStar's listing then gets the login's cookies."""
+    from sourcerer import accounts, follows, sources, sync
+    from sourcerer.sources import _gdl, furaffinity, inkbunny, itaku, kemono, newgrounds, subscribestar
+    client, real = server.app.test_client(), (net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available)
+    asked = []
+    net.get_json = lambda url, **k: (asked.append(url), {"displayname": "Artist A", "avatar_md": "https://itaku.example/a.png"})[1]
+    _gdl.available = lambda: True
+    try:
+        check(accounts.kind("itaku") == "name" and accounts.kind("kemono") == "window" and accounts.label("inkbunny") == "Inkbunny"
+              and follows._site("artstation") is sources.artstation and sync._site_url("newgrounds") == "https://newgrounds.com",
+              "the name logins are a kind of their own, each with its site")
+        r = client.post("/api/accounts/login", json={"key": "itaku", "user": "artist a"})
+        check(r.status_code == 400 and not accounts.logged_in("itaku"), "a name that is no address is refused, nothing is saved", r.status_code)
+        r = client.post("/api/accounts/login", json={"key": "itaku", "user": " @Artist-A "})
+        row = {a["key"]: a for a in client.get("/api/accounts").get_json()["accounts"]}.get("itaku") or {}
+        check(r.status_code == 200 and asked[-1:] == ["https://itaku.ee/api/user_profiles/Artist-A/"] and row.get("logged_in") and row.get("user") == "Artist-A"
+              and row.get("kind") == "name" and "itaku" in follows.keys(), "the name is kept once the site showed that account, and its list is read", (r.status_code, asked, row))
+        net.get_json = lambda url, **k: (_ for _ in ()).throw(RuntimeError("404 Not Found"))
+        r = client.post("/api/accounts/login", json={"key": "itaku", "user": "nobody-here"})
+        check(r.status_code == 502 and accounts.secrets("itaku")["user"] == "Artist-A", "a name the site does not know is not kept", r.status_code)
+
+        lists = []
+        _gdl.info = lambda url, section, options, *a: (lists.append((url, options)), [
+            [6, "https://itaku.ee/profile/artist-b", {"displayname": "Artist B", "avatar_md": "https://itaku.example/b.png"}],
+            [6, "https://www.furaffinity.net/user/artist-c/", {}], [6, "https://artist-d.newgrounds.com", {}],
+            [6, "https://kemono.cr/fanbox/user/77", {"name": "Artist E", "service": "fanbox", "id": "77"}], [2, {"x": 1}], [6, "http://plain.example/x", {}]])[1]
+        got = [(n, p) for n, pages in itaku.following("itaku") for p in pages]
+        check(lists[-1][0] == "https://itaku.ee/profile/Artist-A/following" and got[0][1][0] == {"url": "https://itaku.ee/profile/artist-b", "name": "Artist B",
+              "avatar": "https://itaku.example/b.png"} and len(got[0][1]) == 4, "Itaku: the public list of the name, each account with its name and picture", got)
+        for key in ("furaffinity", "newgrounds"):
+            accounts._write(key, {"key": key, "saved": accounts._now(), "how": "name", "state": "ok", "checked": accounts._now(), "why": "", "user": "Artist-A"})
+        fa = [f for _n, pages in furaffinity.following("furaffinity") for p in pages for f in p]
+        ng = [f for _n, pages in newgrounds.following("newgrounds") for p in pages for f in p]
+        check(lists[-2][0] == "https://www.furaffinity.net/watchlist/by/artist-a/" and fa[1]["avatar"] == "https://a.furaffinity.net/artist-c.gif"
+              and lists[-1][0] == "https://artist-a.newgrounds.com/favorites/following" and ng[2]["name"] == "artist-d",
+              "FurAffinity's watch list gets every account's picture, Newgrounds' the name its subdomain is", (fa[1], ng[2]))
+        check(list(kemono.following("kemono")) == [], "Kemono without a login reads no favourites")
+        accounts._write("kemono", {"key": "kemono", "saved": accounts._now(), "how": "window", "state": "ok", "checked": accounts._now(), "why": "",
+                                   "cookies": [{"name": "session", "value": "s1", "domain": ".kemono.cr", "path": "/", "expires": ""}]})
+        ke = [f for _n, pages in kemono.following("kemono") for p in pages for f in p]
+        check(lists[-1][0] == "https://kemono.cr/account/favorites/artists" and lists[-1][1].get("cookies") == {"session": "s1"}
+              and ke[3] == {"url": "https://kemono.cr/fanbox/user/77", "name": "Artist E", "avatar": "https://img.kemono.cr/icons/fanbox/77"},
+              "Kemono: the login's favourites, read with its cookies", (lists[-1], ke[3:4]))
+        text = '<a href="watchlist_process.php?mode=watching&amp;user_id=4321">Watching</a>'
+        net.get_text = lambda url, **k: (text, url)
+        accounts._write("inkbunny", {"key": "inkbunny", "saved": accounts._now(), "how": "name", "state": "ok", "checked": accounts._now(), "why": "", "user": "ArtistA"})
+        list(p for _n, pages in inkbunny.following("inkbunny") for p in pages)
+        check(lists[-1][0] == "https://inkbunny.net/watchlist_process.php?mode=watching&user_id=4321", "Inkbunny: the watch list by the number the profile page links", lists[-1][0])
+
+        given = []
+        _gdl.items = lambda url, section, options, fields, **k: (given.append(options), iter([]))[1]
+        list(subscribestar.pages("https://www.subscribestar.com/artist-a"))
+        accounts._write("subscribestar", {"key": "subscribestar", "saved": accounts._now(), "how": "window", "state": "ok", "checked": accounts._now(), "why": "",
+                                          "cookies": [{"name": "_personalization_id", "value": "p1", "domain": ".subscribestar.com", "path": "/", "expires": ""}]})
+        list(subscribestar.pages("https://www.subscribestar.com/artist-a"))
+        check("cookies" not in given[0] and given[1].get("cookies") == {"_personalization_id": "p1"} and sources.account_key("https://subscribestar.adult/artist-a") == "subscribestar",
+              "SubscribeStar: a visitor's listing carries no cookies, a login's carries them", given)
+    finally:
+        net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available = real
+        for key in ("itaku", "furaffinity", "newgrounds", "kemono", "inkbunny", "subscribestar"):
+            accounts.logout(key)
+
+
 def walk_resume_checks():
     """v0.106: a long first sync that stopped (MAX_PAGES, Cancel, the window closed, a file that failed) went on by reading every page from the top again: a source that
     is not complete has no early stop. Now a site that pages by a cursor (sources.Page) leaves one behind the last page whose files all settled (sync._Frontier), and the
@@ -5956,7 +6022,7 @@ def empty_folder_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
