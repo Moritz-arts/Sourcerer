@@ -11,7 +11,7 @@ what people download and unpack is these folders, unchanged.
 on the left, their posts on the right), a card dialog (sources with a live dot each, own folder, master source, folder
 layout, what to do with the same picture from two sources), a queued
 background sync that downloads from Bluesky, Mastodon, Misskey, Pixiv, pixivFanbox, Fantia, Patreon, X, Instagram,
-XenForo forums and boorus, a gallery per card (all its sources, straight from
+DeviantArt, ArtStation, Tumblr, Newgrounds, FurAffinity, Itaku, SubscribeStar, Kemono, Inkbunny, XenForo forums and boorus, a gallery per card (all its sources, straight from
 the sites), a login for every site (Manage Accounts, checked at each start),
 settings like TrackImage's, and an
 updater with Stable/Beta and repair; an artist has a menu (edit, auto-download,
