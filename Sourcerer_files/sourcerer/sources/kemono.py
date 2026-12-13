@@ -44,3 +44,12 @@ def profile(url):
 
 def pages(url):
     return _listed.pages(_SELF, normalize(url))
+
+
+def following(key):
+    """The creators the login keeps as favourites (Kemono has no follows): its own list, read with the login's cookies."""
+    from .. import accounts
+    if not accounts.logged_in(KIND):
+        return
+    for name, pages in _listed.follows(_SELF, HOME + "/account/favorites/artists", ("name",), options={"cookies": accounts.jar(KIND, fresh=True)}):
+        yield name, ([dict(f, avatar="https://img.kemono.cr/icons/%s/%s" % _parts(f["url"])) if match(f["url"]) else f for f in page] for page in pages)

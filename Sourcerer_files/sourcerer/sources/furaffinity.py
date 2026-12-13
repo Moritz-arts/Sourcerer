@@ -13,6 +13,7 @@ KIND = "furaffinity"
 LABEL = "FurAffinity"
 HOME = "https://www.furaffinity.net"
 SECTION = "furaffinity"
+PROFILE = HOME + "/user/%s/"               # an account's address, from its name (a name login: accounts.NAMED)
 _URL = re.compile(r"^https?://(?:www\.|sfw\.)?furaffinity\.net/(?:user|gallery|scraps|favorites|journals)/([^/?#\s]{1,60})", re.I)
 OPTIONS = {"sleep-request": "1.0-2.0", "external": False}
 FIELDS = {"key": "{id!j}", "post_url": '"https://www.furaffinity.net/view/{id}/"', "w": "{width!j}", "h": "{height!j}", "thumb": "{thumbnail!j}"}
@@ -44,3 +45,13 @@ def profile(url):
 
 def pages(url):
     return _listed.pages(_SELF, "%s/gallery/%s/" % (HOME, _user(url)))
+
+
+def following(key):
+    """The accounts the name login watches: its public watch list, addresses only (the name comes from the address, the picture is every
+    account's own address at a.furaffinity.net)."""
+    user = _listed.me(_SELF)
+    if not user:
+        return
+    for name, pages in _listed.follows(_SELF, "%s/watchlist/by/%s/" % (HOME, user.lower())):
+        yield name, ([dict(f, avatar="https://a.furaffinity.net/%s.gif" % _user(f["url"])) if match(f["url"]) else f for f in page] for page in pages)

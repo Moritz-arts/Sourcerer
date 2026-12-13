@@ -43,13 +43,13 @@ def run(site, fn, *args):
         raise
 
 
-def pages(site, url, fields=None, make=None):
+def pages(site, url, fields=None, make=None, options=None):
     """Lists of Media from gallery-dl's listing of url. site: the module (KIND, LABEL, HOME, SECTION, OPTIONS, FIELDS); fields: what this
-    listing adds to them; make(f): the Media of a file, where the site builds its own."""
+    listing adds to them; make(f): the Media of a file, where the site builds its own; options: gallery-dl's, beside the site's (a login's cookies)."""
     if not _gdl.available():
         raise RuntimeError("%s needs gallery-dl, which did not install: Settings > Repair" % site.LABEL)
     net._stopped(site.HOME)
-    listing = _gdl.items(url, site.SECTION, dict(site.OPTIONS), {**FIELDS, **site.FIELDS, **(fields or {})}, site=site.HOME)
+    listing = _gdl.items(url, site.SECTION, dict(site.OPTIONS, **(options or {})), {**FIELDS, **site.FIELDS, **(fields or {})}, site=site.HOME)
     make = make or (lambda f: media(site, f))
     while True:
         net._stopped(site.HOME)
@@ -71,3 +71,23 @@ def first(site, url):
     net._stopped(site.HOME)
     messages = run(site, _gdl.info, url, site.SECTION, dict(site.OPTIONS, **{"image-range": "1"}), 90, False, False, site.HOME)
     return next((m[-1] for m in messages if m and m[0] in (2, 3) and isinstance(m[-1], dict)), {})
+
+
+def me(site):
+    """The account name a name login saved (accounts.NAMED), or "" while there is none."""
+    from .. import accounts
+    return str((accounts.secrets(site.KIND) or {}).get("user") or "")
+
+
+def follows(site, url, name=(), avatar=(), options=None):
+    """(list name, pages) for follows.py: gallery-dl's list of the accounts at url (-j: a Queue message, [6, address, fields], per account).
+    name, avatar: the fields that hold them, the first one set wins; a list that names only addresses gets the name from the card's address."""
+    if not _gdl.available():
+        raise RuntimeError("%s's list needs gallery-dl, which did not install: Settings > Repair" % site.LABEL)
+    net._stopped(site.HOME)
+    # (partial: a list that stops half way keeps the accounts read so far; the next look reads it again)
+    messages = run(site, _gdl.info, url, site.SECTION, dict(site.OPTIONS, **(options or {})), 900, True, False, site.HOME)
+    pick = lambda f, keys: next((str(f[k]) for k in keys if isinstance(f.get(k), str) and f[k]), "")
+    out = [{"url": m[1], "name": pick(m[2], name), "avatar": pick(m[2], avatar)} for m in messages
+           if len(m) > 2 and m[0] == 6 and isinstance(m[1], str) and m[1].startswith("https://") and isinstance(m[2], dict)]
+    yield "", iter([out])

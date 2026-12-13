@@ -12,6 +12,13 @@ Read before working on `follows.py`: listed cards, one card per artist across si
   minimum between two looks, X 23 h, pixivFanbox/Fantia 11 h -- keeps it to once a day; **written from gallery-dl's source, not run
   against a real X login**) hand out pages of `{url, name, avatar}`
   through `following(key)` -- it yields `(list name, pages)` -- and each account becomes a card once.
+  **ArtStation, FurAffinity, Newgrounds, Itaku, Inkbunny** (v0.119) read the public list of the name login (`_listed.follows`: gallery-dl `-j`,
+  one Queue message `[6, address, fields]` per account; ArtStation `/<me>/following`, Itaku `/profile/<me>/following`, FurAffinity
+  `/watchlist/by/<me>/`, Newgrounds `<me>.newgrounds.com/favorites/following`, Inkbunny `watchlist_process.php?mode=watching&user_id=<n>`,
+  the number from the profile page's own link); FurAffinity, Newgrounds and Inkbunny name only addresses (FurAffinity's picture is
+  `a.furaffinity.net/<user>.gif`, Newgrounds' name the subdomain -- `follows._name` takes the last path part, which a bare subdomain has not).
+  **Kemono**'s list is the login's favourites (`/account/favorites/artists`, its `session` cookie). ArtStation, Itaku and Inkbunny were
+  read against real public accounts; FurAffinity, Newgrounds (bot checks refused the machine) and Kemono (no login) only from gallery-dl's source.
   **X** falls back to the Following timeline (`https://x.com/home`, gallery-dl `file-range` 1-300: who posted media lately) when its
   full list does not come (no `twid` in the saved login, an empty or failed answer) and says why in the log; **Patreon** reads its
   memberships (`/api/pledges`) and the feed (`/api/stream`, `https://www.patreon.com/feed`; a 400 to `filter[is_following]` is

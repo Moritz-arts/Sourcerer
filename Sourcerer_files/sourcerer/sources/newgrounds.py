@@ -13,6 +13,7 @@ KIND = "newgrounds"
 LABEL = "Newgrounds"
 HOME = "https://www.newgrounds.com"
 SECTION = "newgrounds"
+PROFILE = "https://%s.newgrounds.com"      # an account's address, from its name (a name login: accounts.NAMED)
 # An account is its own subdomain; a post's link names it too (www.newgrounds.com/art/view/<user>/<title>).
 _NOT_USERS = {"www", "api", "css", "img", "js", "uimg", "aicon", "art", "audio", "portal", "games", "movies", "help", "wiki"}
 _URL = re.compile(r"^https?://(?:(?!www\.)([\w-]{1,40})\.newgrounds\.com|(?:www\.)?newgrounds\.com/art/view/([\w-]{1,40}))(?=[/?#]|$)", re.I)
@@ -48,3 +49,13 @@ def profile(url):
 
 def pages(url):
     return _listed.pages(_SELF, normalize(url) + "/art")
+
+
+def following(key):
+    """The accounts the name login follows: its public list (<user>.newgrounds.com/favorites/following), addresses only -- the name is the
+    subdomain (an address with no path names nobody to follows.py)."""
+    user = _listed.me(_SELF)
+    if not user:
+        return
+    for name, pages in _listed.follows(_SELF, "https://%s.newgrounds.com/favorites/following" % user.lower()):
+        yield name, ([dict(f, name=f["name"] or _user(f["url"])) if match(f["url"]) else f for f in page] for page in pages)

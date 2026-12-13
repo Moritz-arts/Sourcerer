@@ -664,6 +664,8 @@ def _site_url(key):
     """A URL of the site a login belongs to, for its pause."""
     if key in accounts.SITES:
         return "https://" + accounts.SITES[key][2][0]
+    if key in accounts.NAMED:
+        return "https://" + accounts.NAMED[key][1]
     if key == "bluesky":
         return "https://bsky.app"
     host = key.split(":", 1)[1]

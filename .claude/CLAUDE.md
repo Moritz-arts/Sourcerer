@@ -226,7 +226,7 @@ new trap to it (a new area gets a new file and a row here). A trap that applies 
 | `traps/gallery.md` | `gallery.py` and the gallery in `app.js`: All artists, snapshots, the grid, the viewer, downloads from it |
 | `traps/sync.md` | `sync.py`: refresh vs download, sweeps, the queue, streaming, resuming, snapshots |
 | `traps/library.md` | dedupe, folders, file names and times, adopted files, profile pictures |
-| `traps/accounts.md` | `accounts.py`, Manage Accounts, the four ways to log in, expired logins, writes on token logins |
+| `traps/accounts.md` | `accounts.py`, Manage Accounts, the five ways to log in, expired logins, writes on token logins |
 | `traps/forums.md` | `sources/xenforo.py`: routes, the visitor pass, the attachment browser, dates, attachments, clips |
 | `traps/pixivfanbox.md` | `sources/pixivfanbox.py`, `fantia.py`: the own lister, gallery-dl's fallback, plans, edits |
 | `traps/poipiku.md` | `sources/poipiku.py`: 640 px copies, signed links, the Following feed, passwords |

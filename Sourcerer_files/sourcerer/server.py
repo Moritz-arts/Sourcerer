@@ -1888,7 +1888,7 @@ def get_accounts():
         if a["kind"] == "api_key":
             a.update(booru.login_help(a["key"]))
         host = a["key"].split(":", 1)[1] if ":" in a["key"] else (
-            accounts.SITES[a["key"]][2][0] if a["key"] in accounts.SITES else "bsky.social")
+            accounts.SITES[a["key"]][2][0] if a["key"] in accounts.SITES else accounts.NAMED[a["key"]][1] if a["key"] in accounts.NAMED else "bsky.social")
         if a["key"].startswith("booru:"):
             host = booru.BOORUS.get(host, (0, 0, 0, 0, None))[4] or host       # paused under its API host
         rest = net.paused(host)
@@ -1932,6 +1932,17 @@ def _login_choices(have):
     return {k: [dict(x) for x in v if x["key"] not in have] for k, v in _choices["out"].items()}
 
 
+def _name_login(key, name):
+    """A login that is the account's name (accounts.NAMED): kept once the site shows that account -- a typo would read nobody's follows."""
+    site = follows._site(key)
+    name = name.strip().lstrip("@")
+    if not re.fullmatch(r"[\w.~-]{1,60}", name):
+        raise ValueError("Type the account's name as its address on %s writes it." % site.LABEL)
+    url = site.normalize(site.PROFILE % name)
+    site.profile(url)
+    accounts.save_token(key, "name", user=site.account_name(url))
+
+
 @app.post("/api/accounts/login")
 def account_login():
     """Log in: a window for cookie and Mastodon logins; the fields for the others."""
@@ -1946,6 +1957,9 @@ def account_login():
         if how == "api_key":
             from .sources import booru
             booru.login(key, body.get("user") or "", body.get("api_key") or "")
+            return jsonify(ok=True, key=key)
+        if how == "name":
+            _name_login(key, body.get("user") or "")
             return jsonify(ok=True, key=key)
     except ValueError as e:
         return jsonify(error=str(e)), 400
