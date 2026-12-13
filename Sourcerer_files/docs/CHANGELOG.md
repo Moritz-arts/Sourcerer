@@ -3,6 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v0.119 — 2026-12-13
+
+- Eight more sites: ArtStation, Tumblr, Newgrounds, FurAffinity, Itaku, SubscribeStar, Kemono and Inkbunny are listed and downloaded
+- Logins for the new sites: an account name brings its follows from ArtStation, FurAffinity, Newgrounds, Itaku and Inkbunny; Kemono's favourites and SubscribeStar's subscriber posts come with a login
+
 ## v0.118 — 2026-12-12
 
 - Logins run out by their cookies' own date, and a source whose login ran out is no longer shown as working
