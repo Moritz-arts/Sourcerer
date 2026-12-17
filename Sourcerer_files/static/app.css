@@ -689,14 +689,32 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 @keyframes tileflash { from { outline: 3px solid transparent; outline-offset: -3px; } to { outline: 3px solid var(--fill-accent); outline-offset: -3px; } }
 .merge-row .why { display: block; color: var(--text-muted); font-size: 11px; font-weight: 400; line-height: 1.35; white-space: normal; text-align: left; }
 
-/* The log viewer: the file's end in a monospace box, warnings and errors coloured. */
+/* The log viewer: the file's end as a table -- a start and a day are headings, a line is time | level | module | text,
+   a traceback folds under its line. Empty columns (update.log, the installer's, console.log) shrink to nothing. */
 .log-view { flex: 1; min-height: 0; gap: 8px; overflow: hidden; }
 .log-tools { display: flex; align-items: center; gap: 8px; }
 .log-tools input { flex: 1; min-width: 0; }
-.log-text { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px; border-radius: var(--radius); background: var(--surface-1);
-  border: .5px solid var(--border); font: 12px/1.5 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
-.log-text .lw { color: var(--text-warning); }
-.log-text .le { color: var(--text-danger); }
+.log-text { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 4px 10px 10px; border-radius: var(--radius); background: var(--surface-1);
+  border: .5px solid var(--border); font-size: 12px; line-height: 1.45; }
+.log-text table { width: 100%; border-collapse: collapse; }
+.log-text td { padding: 3px 8px 3px 0; vertical-align: top; border-bottom: .5px solid var(--border); }
+.log-text .lg-time, .log-text .lg-lv, .log-text .lg-mod { width: 1%; white-space: nowrap; }
+.log-text .lg-time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.log-text .lg-mod { color: var(--text-muted); }
+.log-text .lg-lv .badge { font-size: 11px; padding: 0 6px; }
+.log-text .lg-text { word-break: break-word; }
+.log-text .warn .lg-text { color: var(--text-warning); }
+.log-text .err .lg-text { color: var(--text-danger); }
+.log-text .lg-n { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.log-text .lg-start td { padding: 5px 8px; background: var(--bg-accent); border: none; border-top: 14px solid var(--surface-1); }   /* (the border is the gap above) */
+.log-text tr.lg-start:first-child td { border-top-width: 6px; }
+.log-text .lg-start b { font-weight: 600; color: var(--text-accent); }
+.log-text .lg-at, .log-text .lg-sys { margin-left: 10px; color: var(--text-muted); }
+.log-text .lg-day td { padding: 10px 0 3px; font-weight: 500; color: var(--text-secondary); }
+.log-text details { margin-top: 2px; color: var(--text-secondary); }
+.log-text summary { cursor: pointer; }
+.log-text pre { margin: 4px 0 0; padding: 6px 8px; border-radius: var(--radius); background: var(--surface-2); white-space: pre-wrap; word-break: break-word;
+  font: 11px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
 
 /* What a site says of the open picture (a forum's title, description, who and when): a caption low on the stage. */
 .gal-about { position: absolute; left: 140px; bottom: 18px; max-width: min(560px, calc(100% - 300px)); z-index: 2; padding: 8px 12px;
