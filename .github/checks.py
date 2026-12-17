@@ -2828,10 +2828,13 @@ def name_login_checks():
     SubscribeStar's posts for subscribers come with a window login; SubscribeStar's listing then gets the login's cookies."""
     from sourcerer import accounts, follows, sources, sync
     from sourcerer.sources import _gdl, furaffinity, inkbunny, itaku, kemono, newgrounds, subscribestar
-    client, real = server.app.test_client(), (net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available)
+    client, real = server.app.test_client(), (net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available, follows.look_async)
     asked = []
     net.get_json = lambda url, **k: (asked.append(url), {"displayname": "Artist A", "avatar_md": "https://itaku.example/a.png"})[1]
     _gdl.available = lambda: True
+    # A login made reads its follow list in a thread of its own (follows._after_login). Left running, that thread called the
+    # _gdl.info stubbed below at any moment and put its address between the ones checked by position: a check now and then failed.
+    follows.look_async = lambda *a, **k: None
     try:
         check(accounts.kind("itaku") == "name" and accounts.kind("kemono") == "window" and accounts.label("inkbunny") == "Inkbunny"
               and follows._site("artstation") is sources.artstation and sync._site_url("newgrounds") == "https://newgrounds.com",
@@ -2883,7 +2886,7 @@ def name_login_checks():
         check("cookies" not in given[0] and given[1].get("cookies") == {"_personalization_id": "p1"} and sources.account_key("https://subscribestar.adult/artist-a") == "subscribestar",
               "SubscribeStar: a visitor's listing carries no cookies, a login's carries them", given)
     finally:
-        net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available = real
+        net.get_json, net.get_text, _gdl.info, _gdl.items, _gdl.available, follows.look_async = real
         for key in ("itaku", "furaffinity", "newgrounds", "kemono", "inkbunny", "subscribestar"):
             accounts.logout(key)
 
