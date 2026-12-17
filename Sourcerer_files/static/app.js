@@ -3129,14 +3129,17 @@ function drawLogTabs() {
 // module, text), a traceback folded under the line it belongs to, the same line said again in a row one row with "×n".
 // The program log's lines are "date time,ms LEVEL module | text"; update.log's and the installer's "date time  text";
 // console.log's have no time at all -- there a "Traceback" opens an entry that its indented lines and the exception join.
+// cut: the view shows the file's last lines only, so lines without a time before the first with one are the end of an
+// entry whose start is not shown (a traceback cut in two): they fold into one entry rather than a row each.
 var LOG_LINE = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)(?:[,.]\d+)?\s+(?:(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s+(\S+) \| )?(.*)$/;
-function logEntries(lines) {
-  var out = [], cur = null;
-  lines.forEach(function (l) {
+function logEntries(lines, cut) {
+  var out = [], cur = null, first = cut ? lines.findIndex(function (l) { return LOG_LINE.test(l); }) : -1;
+  if (first > 0) out.push({ date: "", time: "", level: "", module: "", text: "The end of an earlier entry", more: lines.slice(0, first), n: 1, cut: true });
+  lines.slice(Math.max(first, 0)).forEach(function (l) {
     var m = LOG_LINE.exec(l), start = /^=== (.+) ===$/.exec((m ? m[5] : l).trim()), last = out[out.length - 1];
     if (start) { out.push({ start: start[1], date: m ? m[1] : "", time: m ? m[2] : "" }); cur = null; return; }
     if (m) {
-      if (last && !last.start && !last.more.length && last.level === (m[3] || "") && last.module === (m[4] || "") && last.text === m[5]) {
+      if (last && !last.start && !last.more.length && last.date === m[1] && last.level === (m[3] || "") && last.module === (m[4] || "") && last.text === m[5]) {
         last.n++; last.until = m[2]; cur = last; return;
       }
       out.push(cur = { date: m[1], time: m[2], level: m[3] || "", module: m[4] || "", text: m[5], more: [], n: 1 }); return;
@@ -3147,8 +3150,8 @@ function logEntries(lines) {
       if (cur.tb && !/^\s/.test(l)) { cur.more.unshift(cur.text); cur.text = l.trim(); cur.tb = false; } else cur.more.push(l);
       return;
     }
-    out.push(cur = { date: "", time: "", module: "", text: l.trim(), more: [], n: 1, tb: /^Traceback/.test(l),
-                     level: /^Traceback|Error\b|Exception\b/.test(l) ? "ERROR" : /Warning\b/.test(l) ? "WARNING" : "" });
+    var tb = /^Traceback/.test(l);                     // (console.log has no level: a line that names an error class may be a warning)
+    out.push(cur = { date: "", time: "", module: "", text: l.trim(), more: [], n: 1, tb: tb, level: tb ? "ERROR" : "" });
   });
   return out;
 }
@@ -3157,9 +3160,9 @@ function logDay(date) {
   var back = Math.round((today - d) / 864e5);
   return (back === 0 ? "Today · " : back === 1 ? "Yesterday · " : "") + d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 }
-function drawLog(lines) {
+function drawLog(lines, cut) {
   var day = "", warn = 0, err = 0;
-  var rows = logEntries(lines).map(function (e) {
+  var rows = logEntries(lines, cut).map(function (e) {
     if (e.start) {
       var v = /^(Sourcerer v[\d.]+) started:?\s*(.*)$/.exec(e.start), at = e.date ? logDay(e.date) + ", " + e.time.slice(0, 5) : "";
       day = e.date || day;
@@ -3170,13 +3173,13 @@ function drawLog(lines) {
     if (e.date && e.date !== day) { day = e.date; head = '<tr class="lg-day"><td colspan="4">' + esc(logDay(day)) + "</td></tr>"; }
     var lv = /ERROR|CRITICAL/.test(e.level) ? "err" : e.level === "WARNING" ? "warn" : "";
     if (lv === "err") err += e.n; else if (lv === "warn") warn += e.n;
-    var tail = e.more.filter(function (x) { return x.trim(); }).pop() || "";
+    var tail = e.more.filter(function (x) { return x.trim(); }).pop() || "", tb = /^\s*Traceback/.test(e.more[0] || "");
     return head + '<tr class="lg-row' + (lv ? " " + lv : "") + '"><td class="lg-time">' + esc(e.time) + "</td>" +
       '<td class="lg-lv">' + (lv ? '<span class="badge ' + (lv === "err" ? "danger" : "warning") + '">' + (lv === "err" ? "Error" : "Warning") + "</span>" : "") + "</td>" +
       '<td class="lg-mod">' + esc(e.module) + "</td>" +
-      '<td class="lg-text">' + esc(e.text) + (e.n > 1 ? ' <span class="lg-n" title="' + esc("Said " + e.n + " times in a row, the last at " + e.until) + '">×' + e.n + "</span>" : "") +
-      (e.more.length ? "<details><summary>" + esc(!/^\s*Traceback/.test(e.more[0]) ? plural(e.more.length, "more line") : e.time && tail ? "Traceback: " + tail.trim() : "Traceback") +
-        "</summary><pre>" + esc(e.more.join("\n")) + "</pre></details>" : "") + "</td></tr>";
+      '<td class="lg-text">' + esc(e.text) + (e.n > 1 ? ' <span class="lg-n" title="' + esc("Said " + e.n + " times, the last at " + e.until) + '">×' + e.n + "</span>" : "") +
+      (tb || e.cut ? "<details><summary>" + esc(e.cut ? plural(e.more.length, "line") : e.time && tail ? "Traceback: " + tail.trim() : "Traceback") +
+        "</summary><pre>" + esc(e.more.join("\n")) + "</pre></details>" : e.more.length ? '<pre class="lg-more">' + esc(e.more.join("\n")) + "</pre>" : "") + "</td></tr>";
   });
   $("logs-text").innerHTML = rows.length ? "<table>" + rows.join("") + "</table>" : '<p class="hint">' + (LG.problems ? "No warnings or errors." : "No lines.") + "</p>";
   return [warn && plural(warn, "warning"), err && plural(err, "error")].filter(Boolean);
@@ -3185,7 +3188,7 @@ function loadLog() {
   if (!LG.name) { $("logs-text").textContent = ""; $("logs-sum").textContent = ""; LG.raw = ""; return; }
   api("GET", "/api/logs/" + encodeURIComponent(LG.name) + "?problems=" + (LG.problems ? 1 : 0) + "&q=" + encodeURIComponent($("logs-q").value)).then(function (d) {
     LG.raw = d.lines.join("\n");                         // Copy hands on the lines as the file has them
-    var counts = drawLog(d.lines), box = $("logs-text");
+    var counts = drawLog(d.lines, d.total > d.lines.length), box = $("logs-text");
     box.scrollTop = box.scrollHeight;                    // the newest is at the end
     $("logs-sum").textContent = [d.total > d.lines.length ? "The last " + d.lines.length + " of " + d.total + " lines" : plural(d.total, "line")].concat(counts).join(" · ");
   }).catch(fail);

@@ -715,6 +715,7 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .log-text summary { cursor: pointer; }
 .log-text pre { margin: 4px 0 0; padding: 6px 8px; border-radius: var(--radius); background: var(--surface-2); white-space: pre-wrap; word-break: break-word;
   font: 11px/1.45 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+.log-text pre.lg-more { margin: 2px 0 0; padding: 0; background: none; font: inherit; }
 
 /* What a site says of the open picture (a forum's title, description, who and when): a caption low on the stage. */
 .gal-about { position: absolute; left: 140px; bottom: 18px; max-width: min(560px, calc(100% - 300px)); z-index: 2; padding: 8px 12px;

@@ -6021,8 +6021,38 @@ def empty_folder_checks():
     check(server._has_files(base), "a file in a folder below counts")
 
 
+def log_view_checks():
+    """Activity > Log files reads a file as entries (app.js logEntries), run here in node against lines of each file's kind."""
+    import subprocess
+    js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+    code = js[js.index("var LOG_LINE"):js.index("function logDay")]
+    warn = "WARNING net | forum.example.com answered 403"
+    cases = [
+        [["2026-12-14 08:00:00,100 " + warn, "2026-12-17 04:40:06,500 " + warn], False],          # Problems only: a start apart
+        [["2026-12-17 04:40:06,500 " + warn, "2026-12-17 04:40:09,500 " + warn], False],
+        [["2026-12-17 04:40:00,568 INFO    sourcerer | === Sourcerer v0.1 started: Linux ===", "2026-12-17 04:41:00,000 ERROR   sync | Artist A: the sync failed",
+          "Traceback (most recent call last):", '  File "sync.py", line 1, in run', "    x()", "ValueError: boom"], False],
+        [["=== Sourcerer v0.1 started: Windows ===", "(This file is the program's raw output.)", "  forum.example.com: ConnectionError, trying again",
+          "Traceback (most recent call last):", '  File "app.py", line 3, in <module>', "    main()", "RuntimeError: window died"], False],
+        [['  File "a.py", line 3, in f', "    g()", "ValueError: boom", "2026-12-17 04:40:06,500 INFO    net | ok"], True],
+        [["2026-12-17 04:40:00  update by Setup", "setup failed (code 1); Sourcerer starts again"], False],
+    ]
+    run = subprocess.run(["node", "-e", code + "console.log(JSON.stringify(%s.map(function (c) { return logEntries(c[0], c[1]); })))" % json.dumps(cases)],
+                         capture_output=True, text=True, timeout=60)
+    days, again, program, console, cut, update = json.loads(run.stdout)
+    check(len(days) == 2 and [e["date"] for e in days] == ["2026-12-14", "2026-12-17"], "the same warning on two days stays two rows, each under its day", days)
+    check(len(again) == 1 and again[0]["n"] == 2 and again[0]["until"] == "04:40:09", "the same line again on the same day is one row with x2", again)
+    check(program[0].get("start") == "Sourcerer v0.1 started: Linux" and program[1]["level"] == "ERROR" and program[1]["module"] == "sync"
+          and len(program[1]["more"]) == 4 and program[1]["more"][-1] == "ValueError: boom", "a start is a heading; a traceback folds under its line", program)
+    check(console[0].get("note", "").startswith("(This file") and console[1]["level"] == "" and console[2]["level"] == "ERROR"
+          and console[2]["text"] == "RuntimeError: window died" and console[2]["more"][0].startswith("Traceback"),
+          "console.log: a line naming an error class is no error; a traceback is one entry with the exception as its text", console)
+    check(len(cut) == 2 and cut[0].get("cut") and len(cut[0]["more"]) == 3 and cut[1]["text"] == "ok", "a traceback the view cut in two is one entry, not a row a line", cut)
+    check(len(update) == 1 and update[0]["more"] == ["setup failed (code 1); Sourcerer starts again"], "update.log: a line without a time joins the line above it", update)
+
+
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks):
+    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
