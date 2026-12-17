@@ -773,6 +773,7 @@ def announce(url, headers, name=""):
     limit, left, host = int(limit), int(left), (urllib.parse.urlparse(url).hostname or "")
     key, now = (host, name), time.time()
     reset = _as_time(headers.get(names[2]))
+    at = time.strftime("%H:%M", time.localtime(reset)) if reset else headers.get(names[2]) or "?"     # (X's raw "1797519726" said nothing)
     with _lock:
         if reset:
             _windows[(site_of(url), name)] = (left, limit, reset, now)
@@ -783,10 +784,10 @@ def announce(url, headers, name=""):
             _low[key] = now
     where = "%s%s" % (host, " " + name if name else "")
     if first:
-        log.info("%s says it allows %d requests per window (%d left, resets %s%s)", where, limit, left,
-                 headers.get(names[2]) or "?", ", policy " + headers["RateLimit-Policy"] if headers.get("RateLimit-Policy") else "")
+        log.info("%s says it allows %d requests per window (%d left, resets at %s%s)", where, limit, left,
+                 at, ", policy " + headers["RateLimit-Policy"] if headers.get("RateLimit-Policy") else "")
     if warn:
-        log.warning("%s: only %d of %d requests are left in this window (resets %s)", where, left, limit, headers.get(names[2]) or "?")
+        log.warning("%s: only %d of %d requests are left in this window (resets at %s)", where, left, limit, at)
     # A kind of request with its own small window (X's timelines: 50 in a quarter of an hour) is left alone BEFORE it is empty: the next card is not started
     # (x.pages asks _stopped between its pages), where bursting down to 3 left ended in a 429 and a rest of 101 minutes -- the account's reputation, not just the hour.
     if guard("windows") and name and limit <= 200 and left <= max(6, limit // 8) and reset and reset > now and not paused(url):
