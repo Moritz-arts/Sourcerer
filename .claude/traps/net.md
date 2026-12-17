@@ -9,7 +9,10 @@ Read before working on `net.py`: lanes, the speed levels and sliders, the guards
   for the request signature); if no request line shows up at all (its log format changed) a page counts as one. `net._get` tallies every request of a
   login or token lane. **The log** (`sourcerer.log`) has "requests today on X: 150 of 600 allowed (UserMedia 90, UserByScreenName 55, ...)" every
   50 requests, "<host> says it allows N requests per window" the first time a site announces its limit (Mastodon `X-RateLimit-*`, Bluesky
-  `RateLimit-*`, X `x-rate-limit-*`) and a warning when under 5 % is left; Manage Accounts shows "N of M requests today". **Measured, guest
+  `RateLimit-*`, X `x-rate-limit-*`; its reset as the local time, X's raw Unix seconds said nothing) and a warning when under 5 % is left; Manage
+  Accounts shows "N of M requests today". **A kind of request is its path without ids** (`net._endpoint`): runs of three digits and hex hashes of
+  eight or more with a digit become `#` -- a forum's thumbnails (`/data/xfmg/thumbnail/1234/12345-<md5>.jpg`) were each a kind of their own, the
+  day's `MAX_ENDPOINTS` filled up and the tally read "(other) 1221". A day's tally keeps its kinds until the day ends. **Measured, guest
   token, 2026-10-22: X announces UserByScreenName 150 and UserMedia 500 per 15 minutes** -- far above the daily budget, so the budget is
   Sourcerer's caution against *account reputation* (nobody publishes a number for that), not against the rate limit. The values in `net.BUDGETS`
   (X 600, pixivFanbox / Fantia 300, pixiv / Patreon 1500) are guesses; tune them by the tally. pixiv and Patreon count every request of their cookie
