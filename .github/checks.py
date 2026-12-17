@@ -779,6 +779,10 @@ def gateway_checks():
               and net._endpoint("https://forum.example/forum/index.php?attachments/12345/") == "/forum/index.php?attachments"
               and net._endpoint("https://forum.example/index.php") == "/index.php" and net._endpoint("https://x.com/i/api/graphql/abc/UserMedia?variables=1") == "/i/api/graphql/abc/UserMedia"
               and net._endpoint("https://forum.example/forum/index.php?page=2") == "/forum/index.php", "a forum behind index.php? is tallied by the words of its route, not as one kind of request")
+        check(net._endpoint("https://forum.example/forum/data/xfmg/thumbnail/1234/12345-b5b1c0d8ccfa27b7acdc0f0edb3e4a91.jpg") == "/forum/data/xfmg/thumbnail/#/#-#.jpg"
+              and net._endpoint("https://forum.example/attachments/feedback/") == "/attachments/feedback/" and net._endpoint("https://a.example/avatars/deadbeef.png") == "/avatars/deadbeef.png",
+              "a hash in a path is one kind of request (a forum's thumbnails), a word of hex letters is not", [net._endpoint(u) for u in (
+                  "https://forum.example/forum/data/xfmg/thumbnail/1234/12345-b5b1c0d8ccfa27b7acdc0f0edb3e4a91.jpg", "https://a.example/avatars/deadbeef.png")])
 
         net._stored("paused")[site][0] = time.time() - 1                       # (the rest is over)
         state["hits"].clear()

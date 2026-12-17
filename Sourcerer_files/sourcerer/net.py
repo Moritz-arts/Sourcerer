@@ -690,9 +690,10 @@ _windows = {}               # (site, kind of request) -> (left, limit, reset as 
 def _endpoint(url):
     """The kind of request, not the one: the path without ids and without the query ('/ajax/user/#/profile/all'). A forum that routes through `index.php?` keeps its route in
     the query, and with the path alone a whole day of it was one kind of request ('/forum/index.php 5894' -- pages, files or what?): the words of the route stay
-    ('/forum/index.php?media/full', '/forum/index.php?members/following'), the names and numbers in it do not."""
+    ('/forum/index.php?media/full', '/forum/index.php?members/following'), the names and numbers in it do not. A hash goes too: a forum's thumbnails
+    ('/data/xfmg/thumbnail/1234/12345-b5b1c0d8...jpg') were each a kind of their own, and after MAX_ENDPOINTS a day's tally was nearly all "(other)"."""
     parts = urllib.parse.urlparse(url)
-    path = re.sub(r"\d{3,}", "#", parts.path or "/")
+    path = re.sub(r"(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{8,}|\d{3,}", "#", parts.path or "/")
     route = parts.query.split("&", 1)[0]
     if path.endswith("index.php") and route and "=" not in route:
         words = [w for w in route.strip("/").split("/") if re.fullmatch(r"[a-z][a-z-]{1,24}", w)]
