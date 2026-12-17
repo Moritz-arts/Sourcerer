@@ -24,7 +24,11 @@ Read before working on `static/app.js` / `app.css` in general: preferences, view
   every start opens with a `=== Sourcerer vX started ===` line), `console.log` is only what the process prints itself -- warnings and
   crashes; INFO is no longer copied into it, it made the two files read alike -- `update.log` the update helper's steps, `setup.log` the
   Windows installer's. `Logs/README.txt` says which is which, and Activity > Log files opens a viewer (the end of each file, a filter,
-  *Problems only* = WARNING and ERROR with their traceback lines, Copy). A new log file goes into `LOG_FILES`.
+  *Problems only* = WARNING and ERROR with their traceback lines, Copy). A new log file goes into `LOG_FILES`. **The viewer reads
+  entries, not text** (`logEntries`, `drawLog`): a `=== ... started ===` line is a heading, a new day a heading, a line a table row
+  (time | level badge | module | text; empty columns shrink away), a traceback folds under its line (`<details>`), the same line said
+  again in a row is one row with ×n. A line without a time joins the stamped entry above; console.log has no times, so there a
+  `Traceback` opens an entry its indented lines and the exception line join. **Copy hands on the raw lines** (`LG.raw`), not the table.
 - **Three views, one window** (`S.view`: `artists | gallery | recommended`, localStorage `sourcerer.view`; `setView` / `showView`, the
   switch sits beside the logo): **Gallery is the Browse that was**, so every Browse key and poll is guarded by `S.view === "gallery"`
   (`load()` opens the artist only there, or the page asked a gallery to open under a hidden view). **Artists** (`renderArtists`) is a
