@@ -3,10 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v0.120 — 2026-12-17
+## v1.120 — 2026-12-17
 
 - Log files: each file is shown as a table with starts and days as headings, tracebacks folded
 - Log files: a warning repeated on another day keeps its own row, and console warnings are no longer shown as errors
+- Sourcerer is a full version now: the number goes from 0.120 to 1.120
 
 ## v0.119 — 2026-12-13
 
