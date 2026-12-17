@@ -3158,7 +3158,7 @@ function logEntries(lines, cut) {
 function logDay(date) {
   var d = new Date(date + "T00:00:00"), today = new Date(); today.setHours(0, 0, 0, 0);
   var back = Math.round((today - d) / 864e5);
-  return (back === 0 ? "Today · " : back === 1 ? "Yesterday · " : "") + d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  return (back === 0 ? "Today · " : back === 1 ? "Yesterday · " : "") + d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });   // (the page is English: "[]" gave the system's "Do., 17. Dez.")
 }
 function drawLog(lines, cut) {
   var day = "", warn = 0, err = 0;
