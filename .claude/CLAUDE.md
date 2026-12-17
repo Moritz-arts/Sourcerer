@@ -120,6 +120,14 @@ else — `launch.py` prints the banner from it, the launchers carry no number.
 Do not spell the number out in code; a new place that must print it goes into
 `PLACES` in `.github/release.py`.
 
+**The one exception is a new first number, and only on the user's word.** The
+workflow raises the last part only. v1.120, the first full version (the user,
+2026-12-17: v0.120 released as Stable, "the number is now v1.120"), was made by
+setting VERSION and README.md to `1.119` in a pull request: the bump on its
+merge made `1.120`, and Publish with *release* ticked released it. The numbers
+compare part by part (`updater.version_tuple`, `release.version_key`), so 1.120
+is newer than every 0.x.
+
 If a change genuinely must not raise the version, put `[skip version]` in the
 **pull request's title** (merge commit and squash both carry it into the
 message the workflow reads) or, for a direct push, in its last commit. In a
