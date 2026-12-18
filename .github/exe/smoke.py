@@ -412,7 +412,7 @@ def main():
                 # that refuses an icon, a Linux without a tray is a line in the log, not a failure), but the code must have run and not raised: the Win32 prototypes and AppKit's
                 # status item are what nothing else here exercises. On the Windows runner it says "in the notification area".
                 lines = []
-                for _ in range(10):
+                for _ in range(40):              # (up to 20 s: the macOS Intel runner once wrote the line 8.4 s after the start, and 5 s failed a good build)
                     try:
                         text = (logs / "sourcerer.log").read_text(encoding="utf-8", errors="replace")
                     except OSError:
