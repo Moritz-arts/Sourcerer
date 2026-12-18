@@ -3,6 +3,12 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v1.122 — 2026-12-18
+
+- Browse: pictures that come through Sourcerer load up to three times faster, and an artist opened again shows them at once
+- Browse: twelve pictures at once on Normal and sixteen on Fast, so a forum's grid fills about as fast as in a browser
+- Standalone smoke test: the tray icon's log line is waited for up to 20 seconds, not 5
+
 ## v1.121 — 2026-12-17
 
 - Log files: each file is shown as a table with starts and days as headings, tracebacks folded
