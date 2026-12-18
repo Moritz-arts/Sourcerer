@@ -248,7 +248,7 @@ def forum_checks():
     except Exception as e:
         shown = str(e)
     check("another file" in shown, "the check refuses another member's file in the viewer", shown)
-    check(not any(k[0] == "forum" and str(k[2]).endswith("/attachments/101/") for k in gallery._cache), "and nothing wrong is kept for a download to find")
+    check(not any(str(k[0]).endswith("/attachments/101/") for k in gallery._cache), "and nothing wrong is kept for a download to find")
     MODE["hits"].clear()
     for _ in range(3):
         try:
@@ -258,6 +258,14 @@ def forum_checks():
     fetched = [h for h in MODE["hits"] if h.startswith(("/attachments/", "/threads/"))]
     check(len([h for h in fetched if h.startswith("/attachments/")]) == 0 and len([h for h in fetched if h.startswith("/threads/")]) == 0,
           "a viewer opened again does not fetch the wrong original or the page again", fetched)
+    forget()
+    gallery._cache[(base + "/attachments/101/", "")] = ("image/jpeg", STRANGERS[101])     # the guessed address, kept for another item it was right for
+    try:
+        gallery.picture("forum", order["101"], "large")
+        shown = "shown"
+    except Exception as e:
+        shown = str(e)
+    check("another file" in shown, "a picture kept by its address for another item is checked for this one too (the cache is every gallery's)", shown)
     forget()
     got = xenforo.resolve(by_data["103"])                          # a picture shown inline at full size: found by its name in its own post
     check(got[0].endswith("/attachments/c-jpg.9003/") and got[1] is None, "an inline picture is found by its name in its own post", got)
@@ -555,6 +563,11 @@ def speed_checks():
         fresh("normal")
         starts, peak = lane(site_url, 12, 0.3, browse=True)
         check(peak == 6, "normal: pictures from a login site six at once, a browser's way", (peak, starts[-1]))
+        pause, net.PROFILES["normal"]["pause"] = net.PROFILES["normal"]["pause"], 1.0
+        fresh("normal")
+        starts, peak = lane(site_url, 6, 0.05, browse=True)
+        net.PROFILES["normal"]["pause"] = pause
+        check(starts[-1] < 0.5, "... and no pause between them: the level's pause between requests is not the pictures' (it held a grid to ten a second)", starts)
         fresh("careful")
         starts, peak = lane(site_url, 9, 0.3, browse=True)
         check(peak == 3, "careful: three at once", peak)
@@ -1339,8 +1352,10 @@ def media_checks():
     gallery.picture("vid", 5, "large")
     check(gallery._cached_video[0] >= len(clip) and gallery._cached[0] >= len(files["/wide.jpg"][0]), "videos and pictures are counted apart",
           (gallery._cached_video[0], gallery._cached[0]))
+    kept = (gallery._cached_video[0], gallery._cached[0])
     gallery._forget("vid")
-    check((gallery._cached_video[0], gallery._cached[0]) == before, "closing a gallery gives its clips and pictures back", ((gallery._cached_video[0], gallery._cached[0]), before))
+    check((gallery._cached_video[0], gallery._cached[0]) == kept and kept != before,
+          "a closed gallery's clips and pictures stay for the next opening (kept by address, within the memory's budgets)", (kept, before))
     gallery._galleries["vid"] = types.SimpleNamespace(items=[(types.SimpleNamespace(site=site), m) for m in items], seen=0)
     for n, why in ((5, "an untyped clip asked for as a grid picture"), (6, "a zip asked for as a grid picture"), (7, "a sound asked for as a grid picture")):
         sent.clear()
@@ -1374,6 +1389,25 @@ def media_checks():
     check(got[7]["thumb"] == "" and not got[7]["video"] and "crop" not in got[7], "a plain attachment has no tile picture, no crop and no player", got[7])
     check(got[9]["saved"] and "crop" not in got[9] and "whole" not in got[9] and got[9]["thumb"].startswith("/api/thumb/99"),
           "a downloaded picture shows the library's thumbnail, in its own shape: no crop, no whole picture to ask the forum for", got[9])
+
+    # a page of items handed out: the grid pictures that go through Sourcerer are fetched at once, not when the page gets to them
+    def fake(name, path):
+        files[path] = (jpeg((200, 10, 10), (64, 48)), "image/jpeg")
+        return types.SimpleNamespace(items={1: (types.SimpleNamespace(site=site), item(thumb=base + path, remote_key=name))}, seen=0,
+                                     lock=threading.Lock(), sources=[], since=None, state=lambda: [], window_over=lambda: False,
+                                     more=lambda n: [{"id": 1, "thumb": "/api/gallery/%s/1/thumb" % name}])
+    gallery._galleries["pre"], gallery._galleries["gone"] = fake("pre", "/pre.jpg"), fake("gone", "/gone.jpg")
+    gallery.more("pre", 1)
+    gallery._ahead.put(("gone", 1))                                  # (an artist the page has left)
+    for _ in range(100):
+        if (base + "/pre.jpg", "") in gallery._cache:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+    check((base + "/pre.jpg", "") in gallery._cache, "the grid's pictures are fetched as soon as a page of items is handed out")
+    check("/gone.jpg" not in sent, "... only for the gallery the page shows", sorted(sent))
+    for name in ("pre", "gone"):
+        gallery._galleries.pop(name, None)
 
     # served in ranges, and "whole" is a size
     client = server.app.test_client()

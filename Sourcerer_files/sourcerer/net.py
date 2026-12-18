@@ -1141,7 +1141,9 @@ class _Polite:
             own_lane = guard("lane")
             self.jitter = JITTER if own_lane else (1.0, 1.0)
             if self.browse:                      # a browser's way; the host's own limits still hold
-                limit, pace = min(speed["browse"][0], limit), max(speed["browse"][1], pace)
+                # (not the level's `pause`: 'normal' kept a tenth of a second between two pictures, so a forum's grid came at ten a second at
+                # most, whatever "six at once and no pause" promised -- a grid of sixty took six seconds on a forum that answers at once)
+                limit, pace = min(speed["browse"][0], limit), max(speed["browse"][1], own[1])
             elif self.login and not own_lane:
                 # No lane of its own (Settings > Speed & safety > guards): a login's requests go like any other site's, at the sliders' pace -- a page every `pace`
                 # seconds, a file every `files`, as many at once as the level says -- with no jitter and no reading break.
