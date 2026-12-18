@@ -114,7 +114,9 @@ Read before working on `net.py`: lanes, the speed levels and sliders, the guards
   login lane goes `look` seconds apart at most and half of it at least (v0.61: 1.0 s on pixiv whatever was chosen: 'normal' halves it). **The pictures somebody
   looks at** -- the grid, the Artists overview, avatars: `fetch_picture` without `first`; the large view keeps its lane -- use the row's `preview` from a host that
   carries no login (the preview lane) and `browse` from a site that wants the login (`_Polite(browse=True)`: a lane of its own, a fifth element of the `_hosts` key,
-  counted in the day's budget and stopped by a pause like any request): 'normal' and 'fast' take **six at once and no pause, the way a browser asks for a page of them**
+  counted in the day's budget and stopped by a pause like any request): 'normal' takes **twelve at once and 'fast' sixteen, with no pause, the way a browser asks for a page of them**
+  (six until v1.122; the user, 2026-12-18: "every source must fetch its pictures at once -- if Bluesky can, a forum can": a browser asks a forum over HTTP/2 for every picture of
+  the page at once on one connection, `requests` opens one connection per picture, so twelve is the nearest; Settings' sliders go to 24, `_picture_session` keeps 32 per host)
   (**not even the level's `pause`**: until v1.121 `_Polite` kept it -- 0.1 s on Normal -- so a forum's grid came at ten pictures a second at most; the host's own `HOSTS` pace still holds)
   (it opens six connections to a site and asks for everything at once; at 4 at once and 0.08 s apart -- v0.60 -- a page of sixty took 7 s, from a login at 3 and 0.3 s
   24 s, and on the careful lane one picture per 2-3 s, minutes); the host's own limits still hold (`HOSTS`: pixivFanbox's file host is two at 0.6 s). The user's report that

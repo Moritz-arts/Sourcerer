@@ -113,8 +113,9 @@ FORUM_READ_BREAK = (6, 20)
 #             `every` files (None: no rest). The start gap is the speed: 'normal' was 0.6 s (a file a second, ~330 KB/s of ordinary pictures) with two
 #             at once until v0.70 -- the second slot never helped, the gap did not allow a file to wait for it
 #   look      seconds between two requests of such a site while somebody waits for the page (a gallery opened, a click): at most this, at least half
-#   preview   (at once, seconds apart) of the pictures somebody looks at, from a host that carries no login: a browser opens six connections to a CDN to
-#             show a page of them and asks for them all at once, so 'normal' does -- at one picture per HOSTS' pace a page of sixty took half a minute
+#   preview   (at once, seconds apart) of the pictures somebody looks at, from a host that carries no login: a browser asks for a page of them all at
+#             once (HTTP/2: every picture over one connection; requests has one connection per picture), so 'normal' takes twelve, 'fast' sixteen -- six until
+#             v1.122 (the user: "Bluesky's pictures are there at once, so a forum's can be"); at one picture per HOSTS' pace a page of sixty took half a minute
 #   browse    the same from a site that wants the login (a forum's attachments, Fanbox, Fantia): its own lane, still counted in the day's budget and
 #             stopped by a pause like every other request, and at LOGIN_PACE a page of sixty took minutes
 # Lists, pages and everything else a login asks keep `pace` (LOGIN_PACE in every level): those requests are what an account is flagged for, a file or a
@@ -124,9 +125,9 @@ PROFILES = {
     "careful": {"parallel": 8, "per_host": 4, "pause": 0.25, "gap": (15, 60), "pace": LOGIN_PACE, "files": 2.0, "login_files": 1, "every": (20, 40),
                 "rest": (15, 60), "look": 1.0, "preview": (4, 0.08), "browse": (3, 0.3)},
     "normal": {"parallel": 24, "per_host": 32, "pause": 0.1, "gap": (3, 15), "pace": LOGIN_PACE, "files": 0.2, "login_files": 4, "every": (150, 300),
-               "rest": (6, 20), "look": 0.5, "preview": (6, 0.0), "browse": (6, 0.0)},
+               "rest": (6, 20), "look": 0.5, "preview": (12, 0.0), "browse": (12, 0.0)},
     "fast": {"parallel": 48, "per_host": 32, "pause": 0.0, "gap": (1, 6), "pace": LOGIN_PACE, "files": 0.1, "login_files": 6, "every": None, "rest": None,
-             "look": 0.25, "preview": (6, 0.0), "browse": (6, 0.0)},
+             "look": 0.25, "preview": (16, 0.0), "browse": (16, 0.0)},
 }
 
 
@@ -165,8 +166,8 @@ KNOBS = [
     _knob("gap_min", "login", "Between two artists, at least", "s", 0, 120, 1, "low", 3, 1, True, "Sourcerer draws a gap between the two."),
     _knob("gap_max", "login", "Between two artists, at most", "s", 0, 180, 1, "low", 15, 6, True),
     _knob("look", "login", "While you wait for a page", "s", 0.1, 3, 0.05, "low", 0.5, 0.25, True, "A gallery you open, a click."),
-    _knob("preview_n", "browse", "Pictures at once, sites without a login", "", 1, 12, 1, "high", 6, 10, False, "A browser opens six."),
-    _knob("browse_n", "browse", "Pictures at once, sites with your login", "", 1, 12, 1, "high", 6, 10, True),
+    _knob("preview_n", "browse", "Pictures at once, sites without a login", "", 1, 24, 1, "high", 12, 16, False, "A browser asks for a page's pictures all at once."),
+    _knob("browse_n", "browse", "Pictures at once, sites with your login", "", 1, 24, 1, "high", 12, 16, True),
 ] + [_knob("limit_" + key, "limits", label, "requests", low, high, 50, "high", default, default * 2, True, default=default)
      for key, label, default, low, high in (("pixiv", "pixiv", 1500, 200, 6000), ("patreon", "Patreon", 1500, 200, 6000), ("x", "X", 600, 100, 3000),
                                             ("pixivfanbox", "pixivFanbox", 300, 50, 1500), ("fantia", "Fantia", 300, 50, 1500), ("poipiku", "PoiPiku", 1000, 100, 4000), ("instagram", "Instagram", 200, 50, 1500),
@@ -1088,10 +1089,10 @@ def _picture_session():
             s = _shared = requests.Session()
             s.headers["User-Agent"] = config.USER_AGENT
             s.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
-            s.mount("https://", _Tls13(pool_connections=32, pool_maxsize=16))
+            s.mount("https://", _Tls13(pool_connections=32, pool_maxsize=32))      # (a connection per picture of a host's lane at once)
         for netloc in list(_OLD_TLS):
             if "https://%s/" % netloc not in _shared.adapters:
-                _shared.mount("https://%s/" % netloc, HTTPAdapter(pool_connections=4, pool_maxsize=16))
+                _shared.mount("https://%s/" % netloc, HTTPAdapter(pool_connections=4, pool_maxsize=32))
         return _shared
 
 
