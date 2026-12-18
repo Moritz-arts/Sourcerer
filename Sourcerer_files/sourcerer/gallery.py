@@ -75,15 +75,16 @@ SEED_PAGES = 3               # pages a seeded source reads looking for a post it
 SEED_AGE = 7 * 86400         # a snapshot older than this is not shown (its links may have expired: Patreon's thumbnails)
 OFFLINE_AGE = 30 * 86400     # ... except in All artists on a login site, which is nothing BUT snapshots (see _Source.offline): its links stay good
 AHEAD = 24                   # a source with fewer pictures waiting than this is asked for its next page already
+PREFETCH = 6                 # grid pictures fetched at once before the page asks for them (the browse lane's own limit holds them anyway)
 POOL = 6                     # listings running at once, all galleries together
 SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku", "instagram", "deviantart",
           "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "inkbunny")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
 _lock = threading.Lock()
 _galleries = {}
-_cache = collections.OrderedDict()       # (gallery, item, size) -> (content type, bytes)
+_cache = collections.OrderedDict()       # (address, "" or what was made of it) -> (content type, bytes), for every gallery: reopening an artist asks no site
 _cached = [0]
 _cached_video = [0]
-_flight = {}                             # (gallery, item, size) -> Event, while it is being fetched
+_flight = {}                             # (address, ...) -> Event, while it is being fetched
 _serial = set()                          # sites with a serial source being listed now
 _spaced = {}                             # login site -> (card id, when another card may ask it): All artists
 _work = queue.PriorityQueue()           # (priority, order, future, fn): an artist's own gallery before All artists' hundreds of sources
@@ -714,7 +715,7 @@ def info(gallery_id, number):
     def get():
         with net.interactive():
             return ask(m)
-    got = _once(gallery_id, (gallery_id, number, "info", ""), lambda: ("application/json", json.dumps(get()).encode()))
+    got = _once((s.row["id"], m.remote_key, "info"), lambda: ("application/json", json.dumps(get()).encode()))
     data = json.loads(got[1])
     if data.get("posted"):
         m.posted = data["posted"]                    # the date is known now (the picture's own page: it wins over an estimate): the viewer and the item say so
@@ -746,6 +747,10 @@ def more(gallery_id, n=PAGE):
     with g.lock:                                     # one page at a time per gallery
         items = g.more(max(1, min(int(n), 200)))
         state = g.state()
+    _shown[0] = gallery_id
+    for it in items:                                 # (only what Sourcerer fetches: a CDN's pictures the page loads itself)
+        if it["thumb"] == "/api/gallery/%s/%d/thumb" % (gallery_id, it["id"]):
+            _ahead.put((gallery_id, it["id"]))
     return {"items": items, "sources": state,
             "new_posts": sum(s.new for s in g.sources),
             "loading": any(s.loading() for s in g.sources),
@@ -770,6 +775,22 @@ def close(gallery_id):
 
 
 _no_animation = {}                       # gallery -> item numbers whose animation failed: not asked again while it is open
+# The grid's pictures that go through Sourcerer (a forum's, a login site's) are fetched as soon as a page of items is handed out, PREFETCH at once:
+# the page asks for four at a time (GAL_AT_ONCE, the browser's six connections to Sourcerer are shared with everything else), so a forum's grid
+# took a request's wait per four pictures. The page's own request finds the picture kept, or waits for the fetch on its way (_once).
+_ahead = queue.Queue()                   # (gallery id, item number)
+_shown = [None]                          # the gallery the page asked for items last: an artist left behind is not fetched on
+
+
+def _prefetch():
+    while True:
+        gallery_id, number = _ahead.get()
+        if gallery_id != _shown[0]:
+            continue
+        try:
+            picture(gallery_id, number, "thumb")
+        except Exception:
+            pass                             # (the page's own request asks again and says what went wrong)
 
 
 def _video_of(data):
@@ -777,22 +798,17 @@ def _video_of(data):
 
 
 def _forget(gallery_id):
+    # Its pictures stay: they are kept by address, for the next gallery that shows them (until v1.121 every opening of an artist asked the
+    # site for every picture again -- a forum's grid took as long the tenth time as the first).
     with _lock:
-        for key in [k for k in _cache if k[0] == gallery_id]:
-            old = _cache.pop(key, None)
-            if old:
-                (_cached_video if _video_of(old) else _cached)[0] -= len(old[1])
         _no_animation.pop(gallery_id, None)
 
 
-def _kept(gallery_id, key, data):
-    """Keep fetched bytes in memory (the oldest dropped first, pictures and videos each within their own budget); nothing of a gallery that
-    closed meanwhile."""
+def _kept(key, data):
+    """Keep fetched bytes in memory (the oldest dropped first, pictures and videos each within their own budget)."""
     if not data:                                     # (nothing to keep: a None here once poisoned the cache, see _once)
         return
     with _lock:
-        if gallery_id not in _galleries:
-            return
         old = _cache.pop(key, None)
         if old:
             (_cached_video if _video_of(old) else _cached)[0] -= len(old[1])
@@ -804,7 +820,7 @@ def _kept(gallery_id, key, data):
                 used[0] -= len(_cache.pop(same.pop(0))[1])
 
 
-def _once(gallery_id, key, make):
+def _once(key, make):
     """make() once per key, kept: a second asker waits for the first instead of asking the site --
     with a login -- again (the grid's picture, then the same one in the large view, stepping away and back)."""
     while True:
@@ -820,7 +836,7 @@ def _once(gallery_id, key, make):
         flight.wait(120)
     try:
         data = make()
-        _kept(gallery_id, key, data)           # (make() may answer None: pixiv's animation of a work that is no ugoira)
+        _kept(key, data)                       # (make() may answer None: pixiv's animation of a work that is no ugoira)
     finally:
         with _lock:
             _flight.pop(key).set()
@@ -850,7 +866,7 @@ def picture(gallery_id, number, size):
         # a site's animation (pixiv's ugoira) plays in the large view. It answers None for a work that is no ugoira, and an
         # animation that failed is not asked for again each time the picture is opened: pixiv's ugoira_meta is a request.
         try:
-            got = _once(gallery_id, (gallery_id, number, "animation", ""), lambda: animate(m))
+            got = _once((s.row["id"], m.remote_key, "animation"), lambda: animate(m))
             if got:
                 return got
             _no_animation.setdefault(gallery_id, set()).add(number)
@@ -883,12 +899,15 @@ def picture(gallery_id, number, size):
             if check:
                 check(data[1])                       # before it is kept: a wrong file must not sit in the cache for a download to find
             return data
-        return _once(gallery_id, (gallery_id, number, address, ""), make)
+        data = _once((address, ""), make)
+        if check:
+            check(data[1])                           # (kept by address: a guessed address may hold another item's file, fetched for that one)
+        return data
 
     if whole:
         def shrunk():
             with _lock:
-                data = _cache.get((gallery_id, number, url, ""))      # (the viewer's fetch, when it was made already)
+                data = _cache.get((url, ""))                          # (the viewer's fetch, when it was made already)
             if not data:
                 data = get(url)                                       # (not kept: only the small copy below is)
             if check:
@@ -898,7 +917,7 @@ def picture(gallery_id, number, size):
             if imaging.animated(data[1]):
                 return data                                           # it moves: the grid shows it as it is
             return "image/jpeg", imaging.preview(io.BytesIO(data[1]), WHOLE)
-        return _once(gallery_id, (gallery_id, number, url, "whole"), shrunk)
+        return _once((url, "whole"), shrunk)
     try:
         data = fetch(url, check)
     except Exception:
@@ -914,7 +933,7 @@ def picture(gallery_id, number, size):
         # (an animated WebP or APNG: the listing cannot say, the file does), which the grid then shows as it is.
         if _maybe_animated(m) and imaging.animated(data[1]):
             return data
-        return _once(gallery_id, (gallery_id, number, url, "small"),
+        return _once((url, "small"),
                      lambda: ("image/jpeg", imaging.preview(io.BytesIO(data[1]), 400)))
     return data
 
@@ -930,11 +949,16 @@ def download(gallery_id, number):
         src = con.execute("SELECT * FROM sources WHERE id = ?", (s.row["id"],)).fetchone()
     try:
         with net.interactive():                          # (somebody waits for the page that names a forum's attachment)
-            where = _file_of(s.site, m, m.large)[0]      # (the address its post's page gave)
+            where, check = _file_of(s.site, m, m.large)  # (the address its post's page gave)
     except Exception:
-        where = m.large
+        where, check = m.large, None
     with _lock:
-        seen = _cache.get((gallery_id, number, where, ""))
+        seen = _cache.get((where, ""))
+    if seen and check:
+        try:
+            check(seen[1])                           # (kept by address: it may be another item's file, see picture)
+        except Exception:
+            seen = None
     if seen and m.large and m.large == m.url and m.filename and not m.fetch:
         m = _from_memory(m, *seen)             # the large view already fetched the original: no second request
     # Somebody is waiting for this one: ahead of what waits in the site's lane, no reading break.
@@ -1097,3 +1121,5 @@ def _reaper():
 
 
 threading.Thread(target=_reaper, daemon=True, name="gallery-reaper").start()
+for _ in range(PREFETCH):
+    threading.Thread(target=_prefetch, daemon=True, name="gallery-prefetch").start()

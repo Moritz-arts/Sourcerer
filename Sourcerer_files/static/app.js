@@ -1104,7 +1104,7 @@ galSeen.observe($("gal-end"));
 // Pictures Sourcerer fetches wait in the site's polite lane, and the browser
 // opens six connections to Sourcerer at most: fifty of them asked for at once
 // held back the large view, the next page and the state poll. So GAL_AT_ONCE
-// at a time (the server's lane for small pictures takes four), those near the screen only.
+// at a time, those near the screen only. (The server fetches a page's pictures as soon as it hands the items out, so most are waiting in its memory.)
 var GAL_AT_ONCE = 4;
 var galQueue = [], galFlight = new Set();
 var galNear = new IntersectionObserver(function (entries) {

@@ -77,7 +77,7 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   the card was edited or deleted, it is dropped and opens again from its snapshots. **A `more`
   or download that answers after its gallery was left must still be stored in it** (the server
   never hands the items out twice) -- only the drawing is skipped (`g !== G`). The picture
-  cache is per gallery id, which is why reopening a gallery refetched every proxied thumbnail. **A login made, renewed or removed closes the galleries that read a source of its site** (v0.91, `gallery.close_for_login`,
+  cache was per gallery id until v1.121, which is why reopening a gallery refetched every proxied thumbnail -- see *Pictures are kept by address*. **A login made, renewed or removed closes the galleries that read a source of its site** (v0.91, `gallery.close_for_login`,
   called by `server._login_changed`; the user: Patreon logged in again, the artist opened, and the chip still said "refused access (403)" -- a gallery kept aside holds the old login's error for its fifteen minutes): the page opens it again from
   the snapshots at the next look (the 410 of `galPoll`), and the *open* gallery -- nobody polls it -- is opened afresh when Manage Accounts closes while one of its chips shows an error. `checks.py` (`login_gallery_checks`).
 - **A gallery-dl listing of a source past the window is parked** (`_Source.fill`: `SERIAL` kinds in All artists once `enough()`):
@@ -133,6 +133,20 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   its first page as ever -- what the artist posted meanwhile is counted as new then, a few minutes later than before, and *Refresh* on the artist reads
   the site at once. The chip's tooltip says so (`fresh` in `state()`). Without this every opening cost one request per source, a logged-in one on
   X, pixiv and Patreon.
+- **Pictures are kept by address, for every gallery, and the grid's are fetched before the page asks** (the user, 2026-12-18: "some sources are quick, the
+  XenForo ones take for ever -- when I click a source the data must be there at once"; the user chose memory only, no thumbnails on disk -- README's promise
+  stands). Measured with a made-up forum and the real lanes (60 grid pictures, the page's four at a time): 7.2 s at 0.4 s per answer and the same again
+  at every opening; now 4.4 s the first time and **0.0 s, no request, every time after** (0.15 s per answer: 6.1 s -> 1.9 s). Three causes: (1) `gallery._cache`
+  was keyed by gallery id and item number and dropped when the gallery closed, so every opening asked the forum for every picture again -- it is keyed
+  by address now (`(address, "")`, `"whole"`, `"small"`; a post's `info` and animation by source and remote key), shared by all galleries within
+  `MEMORY` / `VIDEO_MEMORY`, and `_forget` drops only `_no_animation`. **A picture found by address is checked for the item that asks** (`picture`'s
+  `fetch`, `download`): a forum's guessed attachment address may hold another item's file, fetched and checked for that one. (2) The page fetches
+  pictures that go through Sourcerer four at a time (`GAL_AT_ONCE`: the browser's six connections to Sourcerer are shared with everything else), so a
+  forum's grid waited one answer per four pictures while a CDN's loaded at once (the page loads those itself) -- `gallery.more` puts every item whose
+  `thumb` is the proxy's on `_ahead`, `PREFETCH` (6) daemon threads fetch them at once (the browse lane's own limit holds them), the page's request
+  finds the picture kept or waits for the fetch on its way (`_once`); an item of a gallery the page left (`_shown`: the last one asked for items) is
+  not fetched on. Only `thumb`: Full mode's `whole` is an original. (3) The browse lane kept the level's `pause` (0.1 s on Normal) between two pictures
+  -- see *net.md*. `checks.py` (`media_checks`, `forum_checks`, the lanes). Not done: thumbnails on disk (the user said no), warming artists nobody opened.
 - **The gallery lists every post from the site, never from the library** (v0.97, the user, 2026-12-03: "remove that feature completely"): v0.78-v0.96 listed the posts past a complete
   download's newest page from `files` (`_Local`, `reads_library`, setting `browse_library`, Settings > Appearance > *Older posts from your library*) -- gone with its setting and its check.
   A downloaded post still shows the library's own picture (`item()`: `mine`), and All artists still never asks a login site (its snapshots only).
