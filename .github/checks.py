@@ -561,8 +561,8 @@ def speed_checks():
 
     try:
         fresh("normal")
-        starts, peak = lane(site_url, 12, 0.3, browse=True)
-        check(peak == 6, "normal: pictures from a login site six at once, a browser's way", (peak, starts[-1]))
+        starts, peak = lane(site_url, 16, 0.3, browse=True)
+        check(peak == 12, "normal: pictures from a login site twelve at once (a browser asks for a page's pictures all at once)", (peak, starts[-1]))
         pause, net.PROFILES["normal"]["pause"] = net.PROFILES["normal"]["pause"], 1.0
         fresh("normal")
         starts, peak = lane(site_url, 6, 0.05, browse=True)
@@ -572,7 +572,7 @@ def speed_checks():
         starts, peak = lane(site_url, 9, 0.3, browse=True)
         check(peak == 3, "careful: three at once", peak)
         fresh("normal")
-        check(lane("https://cdn.example/a.jpg", 12, 0.3, login=False, preview=True)[1] == 6, "normal: pictures from a host with no login six at once")
+        check(lane("https://cdn.example/a.jpg", 16, 0.3, login=False, preview=True)[1] == 12, "normal: pictures from a host with no login twelve at once")
         fresh("careful")
         check(lane("https://cdn.example/a.jpg", 12, 0.3, login=False, preview=True)[1] == 4, "careful: four at once (what it was)")
         net.HOSTS["downloads.fanbox.cc"] = (2, 0.05)
@@ -1075,7 +1075,7 @@ def tune_checks():
     row = net.profile()
     check(got["tuned"] and got["limits_changed"] and got["level"] == "normal" and row["parallel"] == 10 and row["files"] == 3.0 and row["every"] is None
           and tuple(row["gap"]) == (5.0, 9.0) and tuple(row["preview"]) == (3, 0.0), "moved sliders are laid over the level's row", row)
-    check(row["per_host"] == 32 and row["look"] == 0.5 and row["pace"] == 2.0 and tuple(row["browse"]) == (6, 0.0), "and everything else stays the level's")
+    check(row["per_host"] == 32 and row["look"] == 0.5 and row["pace"] == 2.0 and tuple(row["browse"]) == (12, 0.0), "and everything else stays the level's")
     check(net.day_limit("x") == 100 and net.day_limit("pixiv") == 1500 and net.day_limit("forum.example") == 3000, "a daily limit is the user's, the others stay the defaults")
     url = "https://forum.example/attachments/1/"
     check(net._rhythm(url, True)[0] == 3.0 and net._rhythm(url, True)[1] is None, "the files slider paces the files, and no breaks", net._rhythm(url, True))

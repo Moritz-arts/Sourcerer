@@ -135,18 +135,19 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   X, pixiv and Patreon.
 - **Pictures are kept by address, for every gallery, and the grid's are fetched before the page asks** (the user, 2026-12-18: "some sources are quick, the
   XenForo ones take for ever -- when I click a source the data must be there at once"; the user chose memory only, no thumbnails on disk -- README's promise
-  stands). Measured with a made-up forum and the real lanes (60 grid pictures, the page's four at a time): 7.2 s at 0.4 s per answer and the same again
-  at every opening; now 4.4 s the first time and **0.0 s, no request, every time after** (0.15 s per answer: 6.1 s -> 1.9 s). Three causes: (1) `gallery._cache`
+  stands). Measured with a made-up forum and the real lanes (60 grid pictures, the page's four at a time; the made-up server needs a listen backlog over
+  16 -- Python's default 5 drops connections and a retried SYN costs a second): 7.2 s at 0.4 s per answer and the same again at every opening; now
+  2.2 s the first time (the first 24 in 0.9 s) and **0.0 s, no request, every time after** (0.15 s per answer: 6.1 s -> 1.0 s, the first 24 in 0.4 s). Three causes: (1) `gallery._cache`
   was keyed by gallery id and item number and dropped when the gallery closed, so every opening asked the forum for every picture again -- it is keyed
   by address now (`(address, "")`, `"whole"`, `"small"`; a post's `info` and animation by source and remote key), shared by all galleries within
   `MEMORY` / `VIDEO_MEMORY`, and `_forget` drops only `_no_animation`. **A picture found by address is checked for the item that asks** (`picture`'s
   `fetch`, `download`): a forum's guessed attachment address may hold another item's file, fetched and checked for that one. (2) The page fetches
   pictures that go through Sourcerer four at a time (`GAL_AT_ONCE`: the browser's six connections to Sourcerer are shared with everything else), so a
   forum's grid waited one answer per four pictures while a CDN's loaded at once (the page loads those itself) -- `gallery.more` puts every item whose
-  `thumb` is the proxy's on `_ahead`, `PREFETCH` (6) daemon threads fetch them at once (the browse lane's own limit holds them), the page's request
+  `thumb` is the proxy's on `_ahead`, `PREFETCH` (16) daemon threads fetch them at once (the lanes' own limits hold them: twelve on Normal), the page's request
   finds the picture kept or waits for the fetch on its way (`_once`); an item of a gallery the page left (`_shown`: the last one asked for items) is
-  not fetched on. Only `thumb`: Full mode's `whole` is an original. (3) The browse lane kept the level's `pause` (0.1 s on Normal) between two pictures
-  -- see *net.md*. `checks.py` (`media_checks`, `forum_checks`, the lanes). Not done: thumbnails on disk (the user said no), warming artists nobody opened.
+  not fetched on. Only `thumb`: Full mode's `whole` is an original. (3) The browse lane kept the level's `pause` (0.1 s on Normal) between two pictures,
+  and both picture lanes took six at once -- twelve now, see *net.md*. `checks.py` (`media_checks`, `forum_checks`, the lanes). Not done: thumbnails on disk (the user said no), warming artists nobody opened.
 - **The gallery lists every post from the site, never from the library** (v0.97, the user, 2026-12-03: "remove that feature completely"): v0.78-v0.96 listed the posts past a complete
   download's newest page from `files` (`_Local`, `reads_library`, setting `browse_library`, Settings > Appearance > *Older posts from your library*) -- gone with its setting and its check.
   A downloaded post still shows the library's own picture (`item()`: `mine`), and All artists still never asks a login site (its snapshots only).
@@ -237,8 +238,8 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   pictures wait in a site's polite lane; fifty asked for at once held back
   the large view, the next page and the state poll for a minute. `app.js`
   loads them four at a time (`GAL_AT_ONCE`), near the screen only -- the viewer's
-  request and the state poll are the other two of the browser's six; the lanes take six
-  at once under 'normal', so it is the page that sets the pace -- the large
-  view shows the grid's picture until its own arrives.
+  request and the state poll are the other two of the browser's six. Since v1.122 the page no longer sets the pace: the server
+  fetches a page's pictures as soon as it hands the items out (twelve at once under 'normal', see *Pictures are kept by address*),
+  so the page's four mostly pick up what waits in memory -- the large view shows the grid's picture until its own arrives.
 - **Pikura is GPL-3.0.** Its gallery was studied for ideas (pixiv's small
   previews with a Referer); none of its code may be copied here.

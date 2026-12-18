@@ -75,7 +75,7 @@ SEED_PAGES = 3               # pages a seeded source reads looking for a post it
 SEED_AGE = 7 * 86400         # a snapshot older than this is not shown (its links may have expired: Patreon's thumbnails)
 OFFLINE_AGE = 30 * 86400     # ... except in All artists on a login site, which is nothing BUT snapshots (see _Source.offline): its links stay good
 AHEAD = 24                   # a source with fewer pictures waiting than this is asked for its next page already
-PREFETCH = 6                 # grid pictures fetched at once before the page asks for them (the browse lane's own limit holds them anyway)
+PREFETCH = 16                # grid pictures fetched at once before the page asks for them (the lanes' own limits hold them: 12 on Normal, 16 on Fast)
 POOL = 6                     # listings running at once, all galleries together
 SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku", "instagram", "deviantart",
           "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "inkbunny")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
