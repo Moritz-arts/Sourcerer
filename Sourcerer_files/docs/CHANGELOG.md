@@ -3,6 +3,10 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v1.123 — 2026-12-23
+
+- Boorus: ATF Booru is supported, logged in through a window of its own under Manage Accounts > Add account > Booru
+
 ## v1.122 — 2026-12-18
 
 - Browse: pictures that come through Sourcerer load up to three times faster, and an artist opened again shows them at once
