@@ -3340,8 +3340,8 @@ function accBox(a, win) {
         (a.visitor ? "Renew pass" : "Pass the check only") + "</button>";
       btns += '<button type="button" data-acc="drop" title="' + (a.visitor ? "Forget the pass" : "Forget this attempt") + '">Remove</button>';   // a login that failed or was closed, or a pass
     }
-    // A forum may refuse the embedded window (403): its cookies.txt from a normal browser is the way in.
-    if (a.kind === "window" && (!win || a.key.indexOf("xenforo:") === 0)) btns +='<button type="button" data-acc="import" title="Import a cookies.txt">Import&hellip;</button>';
+    // A forum (or ATF Booru behind its bot check) may refuse the embedded window (403): its cookies.txt from a normal browser is the way in.
+    if (a.kind === "window" && (!win || a.key.indexOf("xenforo:") === 0 || a.key.indexOf("booru:") === 0)) btns +='<button type="button" data-acc="import" title="Import a cookies.txt">Import&hellip;</button>';
   }
   var meter = accUsageBar(a);
   return '<form class="accbox' + (expired || ranOut ? " expired" : "") + (meter ? " metered" : "") + (a.key === S.accFocus ? " focus" : "") + '" data-key="' + key + '" data-kind="' + a.kind + '">' +
@@ -3396,9 +3396,13 @@ function accAdd(d) {
     go = other || !!S.accPick;
   } else if (t && t.type === "booru") {
     var b = d.boorus.filter(function (x) { return x.host === S.accBooru; })[0];
+    // A booru that logs in on its own page (ATF): a window, as for the cookie sites, not the key fields.
+    if (b && b.kind === "window") window_ = true;
     fields = '<select name="booru" aria-label="Booru"><option value="">Choose a booru…</option>' + d.boorus.map(function (x) {
       return '<option value="' + esc(x.host) + '"' + (x.host === S.accBooru ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("") + "</select>" +
-      (b ? accFields({ kind: "api_key", user_label: b.user_label, key_hint: b.key_hint, help: b.help }) : "");
+      (!b ? "" : window_ ? '<p class="hint">' + (S.window ? "A window of Sourcerer's own opens: log in to " + esc(b.name) + " there."
+        : "Sourcerer's own window is needed for this login. Import the site's cookies.txt instead.") + "</p>"
+        : accFields({ kind: "api_key", user_label: b.user_label, key_hint: b.key_hint, help: b.help }));
     go = !!b;
   } else if (t) {
     fields = '<p class="hint">' + (S.window ? "A window of Sourcerer's own opens: log in to " + esc(t.label) + " there."
@@ -3409,9 +3413,9 @@ function accAdd(d) {
     (needsWindow ? ' title="Needs Sourcerer\'s own window"' : "") + ">Log in</button>";
   if (t && t.type === "xenforo" && S.window) btns += '<button type="button" data-acc="pass-add"' + (!go || S.accBusy.add ? " disabled" : "") +
     ' title="A forum behind Cloudflare that shows its pages to visitors: open it in a window, pass the check there and keep only the pass">Pass the check only</button>';
-  if (t && t.kind === "window" && (!S.window || t.type === "xenforo")) btns +='<button type="button" data-acc="import-add" title="Import a cookies.txt">Import&hellip;</button>';
+  if (window_ && (!S.window || t.type === "xenforo" || t.type === "booru")) btns +='<button type="button" data-acc="import-add" title="Import a cookies.txt">Import&hellip;</button>';
   btns += '<button type="button" data-acc="cancel">Cancel</button>';
-  return '<form class="accbox adding' + (S.accFocus === "add" ? " focus" : "") + '" data-key="add" data-add="1" data-kind="' + (t ? t.kind : "") + '">' +
+  return '<form class="accbox adding' + (S.accFocus === "add" ? " focus" : "") + '" data-key="add" data-add="1" data-kind="' + (window_ ? "window" : t ? t.kind : "") + '">' +
     '<div class="acc-id">' + accMark(t ? t.type : "", "blank") + '<div class="acc-text"><div class="acc-top"><b>Add account</b></div>' +
     '<select name="type" aria-label="Type of account"><option value="">Choose the type of account…</option>' +
     types.map(function (x) { return '<option value="' + x.type + '"' + (x.type === S.accType ? " selected" : "") + ">" + esc(x.label) + "</option>"; }).join("") +
@@ -3581,7 +3585,8 @@ $("acc-grid").addEventListener("click", function (e) {
     if (type === "xenforo") {
       if (!addPlace(f, type).trim()) return (f.elements.forum || f.elements.pick).focus();
       S.importBody = { forum: addPlace(f, type) };
-    } else S.importBody = { key: type };
+    } else if (type === "booru") S.importBody = { booru: f.elements.booru.value };
+    else S.importBody = { key: type };
     S.importAdd = true;
     $("acc-file").value = "";
     return $("acc-file").click();

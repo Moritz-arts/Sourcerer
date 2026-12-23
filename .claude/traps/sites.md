@@ -97,6 +97,13 @@ Read before working on a new site module, `remote_key`, Mastodon, Misskey, Insta
   can get the artist's tag years later, deep in the id order where the
   early stop never looks: booru sources are walked all the way once a week
   (`FULL_WALK_DAYS`, `sources.walked`).
+- **ATF Booru logs in in a window, not with a key** (`booru.WINDOW_HOSTS`, the user's wish: a real login window).
+  `accounts.kind` says "window" for it, so Manage Accounts, the cookies.txt import and `account_for` treat it like a
+  cookie site; `_secrets` is None, so no Basic header is ever made of its cookies. A guest gets `_danbooru2_session`
+  too: the cookie proves nothing (`describe`'s test is False), the page decides (`_PAGE_SAYS`, keyed by the full
+  `booru:booru.allthefallen.moe` -- the lookup is `startswith`), and a cookies.txt is asked against `/profile.json`
+  (a guest has no id). It has a DDoS check of its own: a window that shows it is no login, and its row offers Import
+  always. Not tested with a real account yet.
 - **A pasted link is normalised before it is stored.** `sources.normalize`
   turns any page of a profile (`/media`, a post) into the profile; dedupe
   happens after that. `remote_key` is untouched by it.
