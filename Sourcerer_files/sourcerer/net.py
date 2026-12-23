@@ -73,7 +73,7 @@ HOSTS = {"www.pixiv.net": (1, 1.5), "i.pximg.net": (2, 0.4), "www.patreon.com": 
          "gelbooru.com": (1, 1.0), "api.rule34.xxx": (1, 1.0),
          "safebooru.org": (1, 1.0), "yande.re": (1, 1.0), "konachan.com": (1, 1.0),
          "konachan.net": (1, 1.0), "www.sakugabooru.com": (1, 1.0), "aibooru.online": (1, 1.0),
-         "xbooru.com": (1, 1.0), "tbib.org": (1, 1.0), "hypnohub.net": (1, 1.0),
+         "xbooru.com": (1, 1.0), "tbib.org": (1, 1.0), "hypnohub.net": (1, 1.0), "booru.allthefallen.moe": (1, 1.0),
          "misskey.io": (2, 0.5),
          # Fanbox, Fantia and PoiPiku read with a login: one request at a time, the login lane spaces them further.
          "downloads.fanbox.cc": (2, 0.6), "api.fanbox.cc": (1, 1.5), "fantia.jp": (1, 1.5), "c.fantia.jp": (2, 0.6),
@@ -971,7 +971,9 @@ def _carries_login(url, headers=None, params=None):
     """True for a request that carries a cookie login or a booru's key (the careful lane: one at a time, LOGIN_PACE apart,
     reading breaks, a daily budget -- what an account gets banned for); "token" for one that only carries a
     token (Mastodon, Bluesky): TOKEN_PACE apart, nothing more; False for none."""
-    if accounts.headers_for(url) or (params and any(k in params for k in ("api_key", "login"))):
+    # (a Cookie of the caller's own: a cookies.txt asked about before it is kept is a login all the same)
+    if accounts.headers_for(url) or any(k.lower() == "cookie" for k in (headers or {})) or \
+            (params and any(k in params for k in ("api_key", "login"))):
         return True
     return "token" if any(k.lower() == "authorization" for k in (headers or {})) else False
 

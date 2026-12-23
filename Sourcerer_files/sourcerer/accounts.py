@@ -122,7 +122,8 @@ def kind(key):
     if key == "bluesky":
         return "password"
     if key.startswith("booru:"):
-        return "api_key"
+        from .sources import booru               # here: sources import this module
+        return "window" if key.split(":", 1)[1] in booru.WINDOW_HOSTS else "api_key"
     raise KeyError(key)
 
 
@@ -170,6 +171,10 @@ def describe(key, base=None):
         base = (base or _bases.get(key) or (load(key) or {}).get("base") or "https://" + host).rstrip("/")
         return (host, base + XF_LOGIN, (host,),
                 lambda c: any(_XF_USER.match(n) and v for n, v in c.items()))
+    if key.startswith("booru:") and kind(key) == "window":
+        # A guest gets _danbooru2_session too: only the page says who is in (_PAGE_SAYS), as with Fantia.
+        from .sources import booru
+        return (booru.BOORUS[booru.ATF_HOST][1], booru.ATF_LOGIN, (booru.ATF_HOST, "allthefallen.moe"), lambda c: False)
     raise KeyError(key)
 
 
@@ -361,6 +366,8 @@ def account_for(url):
     key = key_for(url)
     if key:
         return key
+    if _path("booru:" + host).exists() and kind("booru:" + host) == "window":
+        return "booru:" + host                   # (a key booru's file holds no cookies: its key goes as a header of booru.py's)
     if not _path("xenforo:" + host).exists():
         return None
     return "xenforo:" + host
@@ -376,7 +383,7 @@ def headers_for(url):
     data = load(key) or {}
     cookies = {c["name"]: c["value"] for c in data.get("cookies") or [] if _fresh(c)}
     out = {"Cookie": "; ".join("%s=%s" % kv for kv in cookies.items())} if cookies else {}
-    if (key.startswith("xenforo:") or key == "patreon") and data.get("ua") and "cf_clearance" in cookies:
+    if (key.startswith(("xenforo:", "booru:")) or key == "patreon") and data.get("ua") and "cf_clearance" in cookies:
         out["User-Agent"] = data["ua"]          # (a Cloudflare pass is bound to the User-Agent it was given to: the same one goes back with it -- no other identity is made up)
     return out
 
@@ -577,6 +584,9 @@ _PAGE_SAYS = {
     "xenforo:": "document.documentElement.getAttribute('data-logged-in') === 'true'",
     "fantia": "!!document.body && !!document.body.getAttribute('data-user-type') && "
               "document.body.getAttribute('data-user-type') !== 'visitor'",
+    # Danbooru's forks mark the body with the user; the exact key: a host-only prefix would not match the "booru:" key.
+    "booru:booru.allthefallen.moe": "!!document.body && document.body.getAttribute('data-current-user-is-anonymous') === 'false' && "
+                                    "!!document.body.getAttribute('data-current-user-id') && !!document.body.getAttribute('data-current-user-name')",
 }
 
 

@@ -19,7 +19,9 @@ keyed by the post id -- "booru:<host>:<id>", forever.
 Logins are a user name and the API key the site shows in its account
 settings ("booru:<host>"). gelbooru.com and rule34.xxx answer their API only
 with one; e621 leaves out the files of some posts without one; Danbooru and
-Moebooru show logged-out visitors nearly everything.
+Moebooru show logged-out visitors nearly everything. ATF Booru (a Danbooru fork)
+logs in in a window instead (WINDOW_HOSTS): its session cookie goes with every
+request to the site, files included, as a forum's does -- never a Basic header.
 """
 import base64
 import datetime
@@ -39,6 +41,11 @@ MAX_NEW = 1000            # a big tag's first sync is spread over several
 # they sit deep in the id order, where the early stop never looks.
 FULL_WALK_DAYS = 7
 
+ATF_HOST = "booru.allthefallen.moe"
+ATF_LOGIN = "https://booru.allthefallen.moe/login?url=%2Fprofile"
+# Boorus whose login is the site's own page in a window (accounts.kind "window"), not a key.
+WINDOW_HOSTS = {ATF_HOST}
+
 # host: (engine, name, login (None, "optional", "recommended", "required"),
 #        where the API key is, API host if not the site's own)
 BOORUS = {
@@ -46,6 +53,8 @@ BOORUS = {
     "safebooru.donmai.us": ("danbooru", "Safebooru (Danbooru)", "optional",
                             "https://safebooru.donmai.us/profile", None),
     "aibooru.online": ("danbooru", "AIBooru", "optional", "https://aibooru.online/profile", None),
+    # Logged out, ATF hides much of its posts; its login is a window (WINDOW_HOSTS), the API answers to the cookie.
+    ATF_HOST: ("danbooru", "ATF Booru", "recommended", ATF_LOGIN, None),
     "e621.net": ("e621", "e621", "recommended", "https://e621.net/users/home", None),
     # e926 is e621 with rating:s forced -- and answers Python with a Cloudflare
     # challenge where e621.net does not: asked through e621's API.
@@ -68,7 +77,8 @@ BOORUS = {
 # that site, so the same post is one file whichever of them a card lists.
 SAME_POSTS = {"konachan.net": "konachan.com", "e926.net": "e621.net",
               "safebooru.donmai.us": "danbooru.donmai.us"}
-LOGIN_SITES = [{"host": h, "name": b[1]} for h, b in BOORUS.items() if b[2]]
+LOGIN_SITES = [{"host": h, "name": b[1], "kind": "window" if h in WINDOW_HOSTS else "api_key"}
+               for h, b in BOORUS.items() if b[2]]
 _WHY = {"required": "%s answers its API only to an account's API key.",
         "recommended": "Logged out, %s leaves out the files of some posts."}
 PAGE = {"danbooru": 200, "e621": 320, "gelbooru": 100, "moebooru": 100}
@@ -215,7 +225,8 @@ def login_help(key):
 
 
 def _secrets(host):
-    return accounts.secrets("booru:" + host)
+    """A key login's user and key; None for a window login (its cookies go with every request by themselves: accounts.headers_for)."""
+    return None if host in WINDOW_HOSTS else accounts.secrets("booru:" + host)
 
 
 def _auth_headers(host, data=None):
@@ -262,18 +273,21 @@ def login(key, user, api_key):
     accounts.save_token(key, "API key", user=user, api_key=api_key)
 
 
-def still_logged_in(key):
+def still_logged_in(key, cookies=None, base=None):
+    """cookies: {name: value} to ask with instead of the saved login's (a cookies.txt before it is kept: accounts._site_greets)."""
     host = key.split(":", 1)[1]
-    return _check(host, _secrets(host))
+    return _check(host, _secrets(host), cookies)
 
 
-def _check(host, data):
-    """Whether the site takes these credentials -- asked so that a wrong key fails."""
+def _check(host, data, cookies=None):
+    """Whether the site takes these credentials -- asked so that a wrong key fails. A window login's
+    cookies are sent by net itself; a guest gets a session cookie too, so only the profile's id tells."""
     engine = BOORUS[host][0]
+    headers = {"Cookie": "; ".join("%s=%s" % kv for kv in cookies.items())} if cookies else _auth_headers(host, data)
     try:
         if engine in ("danbooru", "e621"):     # a guest is a user without id; a wrong key is a 401
             return net.get_json("https://%s/%s.json" % (host, "profile" if engine == "danbooru" else "users/me"),
-                                headers=_auth_headers(host, data)).get("id") is not None
+                                headers=headers).get("id") is not None
         _gelbooru(host, "", 0, 1, data)
         return True
     except requests.HTTPError as e:
