@@ -4304,6 +4304,32 @@ def pool_checks():
     check(" as pool:" not in (REPO / "Sourcerer_files" / "sourcerer" / "sync.py").read_text(encoding="utf-8"), "no other pool in sync.py takes the download pool's name")
 
 
+
+def browse_download_checks():
+    """2026-12-26, the user: artists with auto-download showed new pictures in Browse that were never downloaded. Opening an artist is a read (looked_at), so
+    the sweeps left it alone for hours and every opening began them again. Now its first page queues the card when it shows a post the library lacks."""
+    from sourcerer import sync
+    with db.connect() as con:
+        con.execute("INSERT INTO artists (id, name, auto_download, listed) VALUES (990, 'Artist B', 1, 0)")
+        con.execute("INSERT INTO artists (id, name, auto_download, listed) VALUES (991, 'Artist C', 0, 0)")
+        con.execute("INSERT INTO sources (id, artist_id, url, kind, complete) VALUES (990, 990, 'https://browse.test/b', 'fake', 1)")
+        con.execute("INSERT INTO files (artist_id, source_id, remote_key) VALUES (990, 990, 'old')")
+        con.execute("INSERT INTO failures (artist_id, remote_key, count) VALUES (990, 'lost', ?)", (sync.GIVE_UP,))
+    asked, real = [], sync.enqueue
+    sync.enqueue = lambda ids=None, **kw: asked.append((list(ids), kw)) or 1
+    page = lambda *keys: [Media(remote_key=k, url="https://browse.test/%s.jpg" % k, post_url="p", posted="", name=k, filename="") for k in keys]
+    try:
+        b, c = ({"id": i, "name": n, "auto_download": a, "listed": 0} for i, n, a in ((990, "Artist B", 1), (991, "Artist C", 0)))
+        gallery._download_new(b, page("old", "lost"))
+        check(not asked, "a first page of saved posts and posts given up on queues nothing", repr(asked))
+        gallery._download_new(c, page("new"))
+        check(not asked, "a card without auto-download is not queued by Browse", repr(asked))
+        gallery._download_new(b, page("new", "old"))
+        check(asked == [([990], {})], "a card with auto-download whose first page in Browse shows a new post is queued for its download", repr(asked))
+    finally:
+        sync.enqueue = real
+
+
 def site_icon_checks():
     """2026-11-30, the user: "one of the two XenForos still has no logo". The icon was looked for at the host's root only -- /favicon.ico, the front page there -- and the first
     <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
@@ -6143,7 +6169,7 @@ def log_view_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
