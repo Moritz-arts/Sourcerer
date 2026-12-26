@@ -4254,6 +4254,34 @@ def redefined_checks():
     check(not found and scanned > 20, "no module of the program defines a name twice at its top level (%d looked at)" % scanned, "; ".join(found))
 
 
+def undefined_checks():
+    """A private name (`_x`) used but bound nowhere in its module: v0.106 to v1.123 called `_account_key_body()`, which never existed, so Manage Accounts' Check and
+    Log out failed with a NameError -- py_compile and a start never show it, only pressing the button. Any binding anywhere in the module counts (a cheap guard, not a linter)."""
+    import ast
+    import builtins
+    found = []
+    for path in sorted((REPO / "Sourcerer_files").rglob("*.py")):
+        if {"venv", "Userdata"} & set(path.relative_to(REPO).parts):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        bound, used = set(dir(builtins)) | {"__file__"}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                bound.add(node.name)
+            elif isinstance(node, ast.Name):
+                (bound.add(node.id) if isinstance(node.ctx, (ast.Store, ast.Del)) else used.setdefault(node.id, node.lineno))
+            elif isinstance(node, ast.alias):
+                bound.add((node.asname or node.name).split(".")[0])
+            elif isinstance(node, ast.arg):
+                bound.add(node.arg)
+            elif isinstance(node, ast.ExceptHandler) and node.name:
+                bound.add(node.name)
+            elif isinstance(node, (ast.Global, ast.Nonlocal)):
+                bound.update(node.names)
+        found += ["%s:%d %s" % (path.relative_to(REPO), line, name) for name, line in used.items() if name.startswith("_") and name not in bound]
+    check(not found, "every private name the program uses is bound in its module", "; ".join(found))
+
+
 def site_icon_checks():
     """2026-11-30, the user: "one of the two XenForos still has no logo". The icon was looked for at the host's root only -- /favicon.ico, the front page there -- and the first
     <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
@@ -6093,7 +6121,7 @@ def log_view_checks():
 
 
 def main():
-    for group in (redefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

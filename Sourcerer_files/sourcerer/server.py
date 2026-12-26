@@ -2006,7 +2006,7 @@ def account_login():
 
 @app.post("/api/accounts/check")
 def account_check():
-    key, _base = _account_key_body()
+    key, _base = _account_key(_body())
     sync.check_accounts([key])
     return get_accounts()
 
@@ -2014,7 +2014,7 @@ def account_check():
 @app.post("/api/accounts/logout")
 def account_logout():
     """Forget a login -- after asking its site to end it, where the site has a way."""
-    key = _account_key_body()[0]
+    key = _account_key(_body())[0]
     site = next((s for s in sources.SITES if s.KIND == key.split(":", 1)[0]), None)
     if getattr(site, "logout", None):
         site.logout(key)
