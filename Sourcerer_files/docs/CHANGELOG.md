@@ -3,10 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v1.125 — 2026-12-26
+## v1.126 — 2026-12-26
 
 - Manage Accounts: Check and Log out work again instead of failing with an error
 - Downloads: an artist on several sites gets the level's full number of parallel downloads, and a quiet forum is read a page a second
+- Auto-download: new posts an artist shows in Browse are downloaded at once
 
 ## v1.123 — 2026-12-23
 
