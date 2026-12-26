@@ -37,7 +37,7 @@ import random
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as _wait_all
 
 import requests
 
@@ -69,6 +69,7 @@ SWEEP_FILES = 200            # files one card downloads in a sweep (the refresh 
 OFFLINE_AFTER = 4            # downloads in a row that lose their connection before the rest of a sync is left for the next one
 
 _lock = threading.Lock()
+_pools = {}                 # workers -> the download pool of that size, kept for good (_pool)
 _save = threading.Lock()     # deciding and saving happen one file at a time
 _queue = []                  # artist ids waiting
 _auto = set()                # of those, queued by a sweep (the automatic refresh, the refresh at start): the look gaps hold (_cooling)
@@ -216,6 +217,19 @@ def _final_path(folder, media, ext, server_name, posted, artist=None, scheme=Non
 
 _swept = -1e9                # when a sweep was last queued (monotonic): the automatic refresh that falls due within SWEEP_GAP of it has nothing to add
 SWEEP_GAP = 1800
+
+
+def _pool(workers):
+    """The download pool, kept between artists: a pool per artist started cold threads, and every thread builds its own session (net._session),
+    so every artist paid a new TLS handshake per worker and host before its first file came."""
+    return _pools.setdefault(workers, ThreadPoolExecutor(max_workers=workers, thread_name_prefix="download"))
+
+
+def _finish(futures):
+    """Waits for every download handed to the pool, then raises the first that raised (as a pool of its own did on leaving its `with`)."""
+    _wait_all(futures)
+    for future in futures:
+        future.result()
 
 
 def next_card():
@@ -1049,7 +1063,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
     frontier = _Frontier()
     if stream:
         net.apply_settings()
-        pool = ThreadPoolExecutor(max_workers=net.profile()["parallel"])
+        pool = _pool(net.profile()["parallel"])
 
     def hand_over(src, site, items):
         batch = [(src, site, m) for m in items]
@@ -1152,8 +1166,9 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
                     cur["scanning"] = max(0, cur["scanning"] - 1) if stream else 0
 
     if len(by_site) > 1:
-        with ThreadPoolExecutor(max_workers=len(by_site)) as pool:
-            list(pool.map(look_site, by_site.values()))
+        # (not called `pool`: hand_over submits to that name, and the files of an artist on two sites went to these looking threads, behind the looks)
+        with ThreadPoolExecutor(max_workers=len(by_site)) as lookers:
+            list(lookers.map(look_site, by_site.values()))
     else:
         for group in by_site.values():
             look_site(group)
@@ -1176,11 +1191,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         return _looked(artist, todo, cur, logins, looked)
     if stream:
         # Everything is on its way already; what is left is to wait for it. A file that raised is raised here, as pool.map did.
-        try:
-            for future in futures:
-                future.result()
-        finally:
-            pool.shutdown(wait=True)
+        _finish(futures)
         with _lock:
             cur["scanning"] = 0
         todo = jobs
@@ -1211,8 +1222,8 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
             numbers.update(_numbers(artist_id, todo))
         else:
             when.update(_timeline(artist_id, todo, orders))
-        with ThreadPoolExecutor(max_workers=net.profile()["parallel"]) as classic:
-            list(classic.map(one, todo))
+        classic = _pool(net.profile()["parallel"])
+        _finish([classic.submit(one, job) for job in todo])
     left = [m.remote_key for _src, site, m in todo if getattr(site, "SKIPS_KNOWN", False)]
     if left:
         with db.connect() as con:

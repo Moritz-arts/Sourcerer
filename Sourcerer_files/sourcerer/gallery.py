@@ -815,6 +815,8 @@ def _kept(key, data):
         _cache[key] = data
         (_cached_video if _video_of(data) else _cached)[0] += len(data[1])
         for video, used, cap in ((False, _cached, MEMORY), (True, _cached_video, VIDEO_MEMORY)):
+            if used[0] <= cap:
+                continue                             # (the list below walks the whole cache: thousands of pictures, under the lock every picture waits for)
             same = [k for k, v in _cache.items() if v and _video_of(v) == video]
             while used[0] > cap and len(same) > 1:
                 used[0] -= len(_cache.pop(same.pop(0))[1])

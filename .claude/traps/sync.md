@@ -143,3 +143,7 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   pause, MAX_NEW cut) or is still being retried (`failures`, count below
   `GIVE_UP`) is taken out of that set, or its missing page would be lost for
   good; one given up on is put in, or it would be listed on every sync.
+- **The download pool is kept between artists, and nothing else may be called `pool`** (v1.125, `sync._pool`, `_finish`): `hand_over` submits to the name `pool` of `_sync`, and the
+  looks of an artist on two or more sites ran in `with ThreadPoolExecutor(len(by_site)) as pool` -- the same name, so a streamed run's files went to those two or three looking threads,
+  behind the looks, instead of the level's 24 (the looking pool is `lookers` now). A pool per artist also started cold threads, and every thread builds its own session (`net._session`):
+  a new TLS handshake per worker and host for every artist. `_pool(n)` keeps one pool per size for good; `_finish` waits for all its futures, then raises the first error, as leaving a `with` did.

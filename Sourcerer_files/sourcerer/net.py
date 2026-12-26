@@ -118,7 +118,7 @@ FORUM_READ_BREAK = (6, 20)
 #             v1.122 (the user: "Bluesky's pictures are there at once, so a forum's can be"); at one picture per HOSTS' pace a page of sixty took half a minute
 #   browse    the same from a site that wants the login (a forum's attachments, Fanbox, Fantia): its own lane, still counted in the day's budget and
 #             stopped by a pause like every other request, and at LOGIN_PACE a page of sixty took minutes
-# Lists, pages and everything else a login asks keep `pace` (LOGIN_PACE in every level): those requests are what an account is flagged for, a file or a
+# Lists, pages and everything else a login asks keep `pace` (LOGIN_PACE; 'fast' 1 s since v1.125): those requests are what an account is flagged for, a file or a
 # picture is a file. A site that said a word lately (_calm) is read carefully whatever is chosen. 'normal' is what the settings were until v0.62
 # (the user's own, 2026-10-23) with the pictures as a browser takes them; 'careful' is v0.33's.
 PROFILES = {
@@ -126,7 +126,7 @@ PROFILES = {
                 "rest": (15, 60), "look": 1.0, "preview": (4, 0.08), "browse": (3, 0.3)},
     "normal": {"parallel": 24, "per_host": 32, "pause": 0.1, "gap": (3, 15), "pace": LOGIN_PACE, "files": 0.2, "login_files": 4, "every": (150, 300),
                "rest": (6, 20), "look": 0.5, "preview": (12, 0.0), "browse": (12, 0.0)},
-    "fast": {"parallel": 48, "per_host": 32, "pause": 0.0, "gap": (1, 6), "pace": LOGIN_PACE, "files": 0.1, "login_files": 6, "every": None, "rest": None,
+    "fast": {"parallel": 48, "per_host": 32, "pause": 0.0, "gap": (1, 6), "pace": 1.0, "files": 0.1, "login_files": 6, "every": None, "rest": None,
              "look": 0.25, "preview": (16, 0.0), "browse": (16, 0.0)},
 }
 
@@ -1016,17 +1016,20 @@ def _tls13():
     return ctx
 
 
+_CTX = _tls13()             # one for every session: building one loads the system's certificates, ~6 ms per thread's session
+
+
 class _Tls13(HTTPAdapter):
     """Python's default TLS context, TLS 1.3 only. baraag.net answered 403
     and VerticalScope's forums 409 (or nothing) to urllib3's handshake, while
     this one, curl's and a browser's passed -- with the same honest headers."""
 
     def init_poolmanager(self, *args, **kwargs):
-        kwargs["ssl_context"] = _tls13()
+        kwargs["ssl_context"] = _CTX
         return super().init_poolmanager(*args, **kwargs)
 
     def proxy_manager_for(self, *args, **kwargs):
-        kwargs["ssl_context"] = _tls13()
+        kwargs["ssl_context"] = _CTX
         return super().proxy_manager_for(*args, **kwargs)
 
 
@@ -1151,7 +1154,9 @@ class _Polite:
                 # No lane of its own (Settings > Speed & safety > guards): a login's requests go like any other site's, at the sliders' pace -- a page every `pace`
                 # seconds, a file every `files`, as many at once as the level says -- with no jitter and no reading break.
                 limit = max(1, min(int(speed.get("login_files") or 1) if self.bulk else speed["per_host"], own[0]))
-                pace = max(pace, speed["files"] if self.bulk else speed["pace"])
+                # (a quiet forum's earned page a second holds here too: with the guard off its pages stayed at `pace` while the log said "a page a second now")
+                page = min(FORUM_PACE, speed["pace"]) if site_of(self.url) in _fast else speed["pace"]
+                pace = max(pace, speed["files"] if self.bulk else page)
             elif self.login:                     # Settings can make this gentler, never faster
                 base, every, rest = _rhythm(self.url, self.bulk)
                 limit, pace = 1, max(pace, base)
@@ -1173,8 +1178,9 @@ class _Polite:
             lane = (self.host, self.login, self.preview, self.token, self.browse, self.bulk)
             entry = _hosts.get(lane)
             if entry is None or entry["limit"] != limit:
+                # (a new limit keeps the old lane's times: a site that just said a word got its next request at once, with no gap at all)
                 entry = _hosts[lane] = {
-                    "sem": threading.BoundedSemaphore(limit), "limit": limit, "start": 0.0, "end": 0.0,
+                    "sem": threading.BoundedSemaphore(limit), "limit": limit, "start": entry["start"] if entry else 0.0, "end": entry["end"] if entry else 0.0,
                     "count": 0, "break": random.randint(*(every or READ_EVERY)), "first": 0}
             self.entry = entry
             if self.first:
