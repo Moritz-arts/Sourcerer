@@ -332,6 +332,7 @@ class _Source:
         if self.pages == 1:
             snapshots.save(self.row["id"], page)          # the next opening starts from this
             self.checked = True
+            _download_new(getattr(self, "artist", None), page)      # (getattr: a made-up source of the checks has none)
         if self.seeded:
             # The snapshot's posts are shown already; their links are renewed as they are handed out.
             self.live.update({m.remote_key: m for m in page if m.remote_key in self.known})
@@ -795,6 +796,26 @@ def _prefetch():
 
 def _video_of(data):
     return bool(data) and str(data[0]).startswith("video/")
+
+
+def _download_new(artist, page):
+    """A card with auto-download whose first page in Browse shows posts the library lacks downloads them now. Opening an artist is a read
+    (snapshots.save sets looked_at), so the sweeps left its sources alone for Automatic refresh's hours, and every opening began them again: the
+    gallery showed the new pictures and nothing fetched them (the user, 2026-12-26). Files given up on (GIVE_UP) do not count, or every opening would
+    queue the card for them."""
+    if not artist or not artist.get("auto_download") or artist.get("listed") or not page:
+        return
+    keys = list({m.remote_key for m in page})[:900]
+    marks = ",".join("?" * len(keys))
+    try:
+        with db.connect() as con:
+            have = {r[0] for r in con.execute("SELECT remote_key FROM files WHERE artist_id = ? AND remote_key IN (%s)" % marks, [artist["id"], *keys])}
+            have |= {r[0] for r in con.execute("SELECT remote_key FROM failures WHERE artist_id = ? AND count >= ? AND remote_key IN (%s)" % marks,
+                                                [artist["id"], sync.GIVE_UP, *keys])}
+        if set(keys) - have and sync.enqueue([artist["id"]]):
+            log.info("gallery: %s shows posts that are not saved: its auto-download fetches them", artist.get("name"))
+    except Exception:                                  # (never the gallery's undoing)
+        log.exception("auto-download from the gallery of %s", artist.get("name"))
 
 
 def _forget(gallery_id):

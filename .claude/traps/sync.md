@@ -17,6 +17,9 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   no reason to wait; `db.init` fills it once from `last_checked` for looks without an error (`looked_at_v1`). A sweep says once, when it is done,
   "N sources were left alone, read lately (X 120, Pixiv 40, ...) -- a sweep reads one again after 8 hours" (`_cooled`; 12 until v0.91) -- "nothing happened at the start" must be answerable
   from the log; the per-card Refresh always reads.
+  **Opening an artist in Browse counts as a read, so it must download what it shows** (v1.126, `gallery._download_new`; the user, 2026-12-26: "artists on auto-download show new pictures that are never
+  downloaded"): the gallery's first page sets `looked_at` (`snapshots.save`), the sweeps then left the card alone for the hours, and every opening began them again -- a card somebody looked at daily was never
+  swept. Now a card with auto-download whose first page in Browse holds a post the library lacks (not one given up on, `GIVE_UP`) is queued like its own Refresh (`enqueue([id])`). `checks.py` (`browse_download_checks`).
   **One time for everything** (v0.85, Settings > Auto-download > **Automatic refresh**: Off, 3, 6, **12** (the default), 24 or 168 hours; `db.refresh_hours`, `config.REFRESH_CHOICES`, anything else is the default): it is the look gap of a sweep
   (`_cooling`), the interval of the automatic refresh (`sync._auto_due`, `next_auto`, drawn 0.85-1.2 times the hours so it is no clock; **a `next_auto` that is missing -- a first start, the hours just changed -- is drawn from now, never
   due at once**, or the refresh at start and the automatic one would both fire) and how long an artist opened on its own is shown from its snapshot (`gallery.fresh_artist`), so "an artist is read when I open it and its last look is older
