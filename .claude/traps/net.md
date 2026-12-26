@@ -129,7 +129,7 @@ Read before working on `net.py`: lanes, the speed levels and sliders, the guards
   The page draws every slider from `KNOBS` (label, range, step, where it turns risky: `safe` = no riskier than Normal, `danger` = riskier than any level offers, `zero`)
   and colours it 0/1/2 (`knobRisk`; the pill reads Low / Raised / High, so Fast reads "raised"): the page holds no number of its own. The notice "At your own risk" is a plain
   banner at the top of the pane, no dialog (the no-warning-boxes rule). `pace` (seconds between two pages, lists and API calls with a login) is a row key now
-  (`LOGIN_PACE` in every level); **a site that said a word is still read at the careful lane whatever the sliders say** (`_rhythm`: never faster than `LOGIN_PACE`), and a touchy
+  (`LOGIN_PACE`; **'fast' 1.0 s since v1.125**: a forum without the Media Gallery needs a page per post before its files, and the page pace was the whole speed -- Normal and Fast both 2.6 files/s); **a site that said a word is still read at the careful lane whatever the sliders say** (`_rhythm`: never faster than `LOGIN_PACE`), and a touchy
   host (`HOSTS`) keeps its own limit. The server checks, clamps and puts every value on its step (`clean_tune`); one equal to its level's own is no change. **`PUT /api/speed` checks the whole call before it writes anything** (v0.100: a slider that is no number answers 400 -- it used to reset the slider silently -- and the guards of a refused call are not saved half-way), a gap's "at most" below its "at least" is raised to it where the page sees it (`clean_tune`; `_row` used to raise it unseen), the page drops an older save's answer that comes after a newer one (`tuneSeq`), a files slider the user moved rules a quiet forum too (`_rhythm`), and `/api/state` carries the fixed tables (`knobs`, `groups`, `levels`) only when asked with `?speed=full` -- the page asks once (`load`), `/api/settings` and `/api/speed` always carry them. `every` is `(n, 2n)`
   and `rest` `(r, 4r)`: Normal's rest of 6-20 s is 6-24 s only once the rest slider was touched (an untouched knob keeps the level's exact pair). The page's reading breaks for
   pages (`READ_EVERY`, `READ_BREAK`) are no slider -- they are what accounts are flagged for. Checked by `.github/checks.py` (`tune_checks`) and in Chromium against the real server.
@@ -204,3 +204,7 @@ Read before working on `net.py`: lanes, the speed levels and sliders, the guards
   about who Sourcerer says it is. A Cloudflare challenge (e926, some forums) is
   another matter: only a browser passes it -- the login window's
   `cf_clearance` for a forum.
+- **With the `lane` guard off (the default) a quiet forum still earns its page a second** (v1.125, `_Polite`'s no-own-lane branch): that branch read `speed["pace"]` only, so the log said
+  "reads it a page a second now" while pages stayed 2 s apart -- the guard off was slower than on. `measure_speed.py forum normal 30 2`: 1.02 -> 1.77 files/s. **A lane whose limit changes keeps its
+  times** (`entry["start"]` / `["end"]`): a login's file lane falls from 4 to 1 at once when the site says a word, and the new lane began at 0 -- its next request went with no gap. **One TLS context**
+  (`_CTX`) for every session: `_tls13()` per thread's session loaded the certificates again (~6 ms).

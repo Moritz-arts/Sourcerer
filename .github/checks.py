@@ -4282,6 +4282,28 @@ def undefined_checks():
     check(not found, "every private name the program uses is bound in its module", "; ".join(found))
 
 
+
+def pool_checks():
+    """v1.125: a streamed run's files went to the looking threads of an artist on two sites (`with ... as pool` took the name hand_over submits to), and a pool per
+    artist started cold threads -- a new session and TLS handshake per worker and host. One pool per size, kept; nothing else in _sync is called `pool`."""
+    from sourcerer import sync
+    check(sync._pool(3) is sync._pool(3), "the download pool is kept between artists")
+    done = []
+
+    def job(n):
+        time.sleep(0.05 * n)
+        done.append(n)
+        if n == 0:
+            raise ValueError("boom")
+    try:
+        sync._finish([sync._pool(3).submit(job, n) for n in range(3)])
+        raised = False
+    except ValueError:
+        raised = True
+    check(raised and sorted(done) == [0, 1, 2], "a download that raised is raised after every other one has finished", repr(done))
+    check(" as pool:" not in (REPO / "Sourcerer_files" / "sourcerer" / "sync.py").read_text(encoding="utf-8"), "no other pool in sync.py takes the download pool's name")
+
+
 def site_icon_checks():
     """2026-11-30, the user: "one of the two XenForos still has no logo". The icon was looked for at the host's root only -- /favicon.ico, the front page there -- and the first
     <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
@@ -6121,7 +6143,7 @@ def log_view_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
