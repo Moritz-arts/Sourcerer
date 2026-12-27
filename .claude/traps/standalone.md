@@ -14,7 +14,7 @@ file like a user *before* it is attached -- a failing check keeps that system's 
 (`fail-fast: false`: the other systems still publish). It is **not** a replacement: the repository stays the
 program. **The README leads with the four apps; Sourcerer.zip (launchers, system Python, in-app updater) stands below them for other
 systems and advanced users** (v0.99, the user, 2026-12-03: "do I need the zip at all?" -- kept, because only it updates itself on every system,
-has a Beta of every commit of main, updates gallery-dl between releases and runs where no app does: Linux on ARM, a glibc older than Ubuntu 22.04's). **Never
+has a Beta of every commit of main and runs where no app does: Linux on ARM, a glibc older than Ubuntu 22.04's). **Never
 drop it from a release**: every zip install asks the latest release for `Sourcerer.zip`, and without it Install stays greyed for ever (the v0.56 trap).
 The README links each file directly (`releases/latest/download/<name>`), so a renamed file changes those links too. Nothing exe-only is
 added to the root; the build files live in `.github/exe/`, outside every archive.
@@ -28,8 +28,7 @@ places** (signed bundle, squashfs mount) holding the unpacked program, so they s
 `$XDG_DATA_HOME|~/.local/share/Sourcerer/Userdata` (the AppImage sets `APPIMAGE`), and the default library
 `~/Pictures/Sourcerer`. Further differences, all behind `config.FROZEN`: no launch.py, so `desktop.main`
 finds a running Sourcerer itself and `SOURCERER_DETACHED` is set in `app.py`; no venv, so gallery-dl is the
-program started with `--gallery-dl` (dispatched first thing in `app.py`) and is upgraded only by a new build
-(`_gdl.upgrade` refuses, the weekly upgrade is skipped); no Python for the swap helper, so **an installed
+program started with `--gallery-dl` (dispatched first thing in `app.py`) and is brought up to date without pip (below); no Python for the swap helper, so **an installed
 Windows copy updates through its own installer** (`updater.installed()`: the installer's own uninstall entry in the registry names this folder -- `INNO_KEY`, "Inno Setup: App Path" --, or, for an install of v0.89 or older, `unins000.exe` beside the program;
 `_install_setup` downloads the latest `Sourcerer-Windows.exe`, checks GitHub's SHA-256 of the asset and runs
 it silently with `/START=1`; the new `Sourcerer.exe` replaces the old one and Userdata stays beside it). **An AppImage and a macOS app update themselves too since v0.106**
@@ -42,7 +41,7 @@ hand** (`check` returns `manual`, the page shows *Download* for `updater.ASSET` 
 (`/AppTranslocation/` -- an app opened from Downloads), a folder the user cannot write to. `checks.py` (`bundle_update_checks`: the AppImage swap, the checksum, the script against made-up apps);
 `smoke.py` expects every built copy to update itself; **neither swap was run on a real desktop**, and macOS's own reaction to a replaced, unsigned app (Gatekeeper, the Background Items list) is unseen. **An old portable copy runs its own, older updater**: a Windows zip already asks for `Sourcerer-Windows.exe` (a manual update: *Download*), but a Linux tar.gz asks for
 `Sourcerer-Linux.tar.gz`, finds none in a release made since and shows Install greyed for ever (the v0.56 trap again) -- it is replaced by the AppImage by hand, once; `updater.ASSET` can only name files for builds that contain it. The
-*venv* and *reinstall* repairs and gallery-dl's row are hidden, and *Restart* starts the program with `--restart`, which waits until the old one stopped answering (an AppImage restarts through
+*venv* and *reinstall* repairs are hidden, and *Restart* starts the program with `--restart`, which waits until the old one stopped answering (an AppImage restarts through
 `$APPIMAGE`, its inner binary dies with the mount).
 
 Traps:
@@ -57,6 +56,13 @@ Traps:
 - **A publishing gate must not depend on a site we do not control.** The first smoke test failed the whole
   build on GitHub's API rationing a shared runner address (502 from our own endpoint) and no file
   was ever attached. Only a TLS failure ("cannot connect") fails the update check now.
+- **The apps fetch gallery-dl themselves** (v1.127, `_gdl._fetch_newest`, `_newer`; until then only a new build brought one, and a macOS or Linux app waited for the next Stable release while X stayed
+  broken): the wheel PyPI names (plain Python, checked against PyPI's SHA-256) goes to `Userdata/gallery-dl/program/<version>/`, is tried out with the app's own Python (`--gallery-dl --probe`,
+  `gdl_run.probe`: every module imported, so one that needs a package or a stdlib module PyInstaller left out fails there) and only then marked `works`. Every run names the folder in
+  `SOURCERER_GDL_PROGRAM` and `gdl_run.main` puts it in front of `sys.path` -- which wins over the bundled copy only because PyInstaller 6 finds its modules through `sys.path` (`PyiFrozenFinder`), not
+  through an importer of its own ahead of it; `smoke.py` runs a copy under another number and would show it if that changed. The bundled one is used again as soon as a new app carries a newer
+  one. The folder of the version before stays until the next upgrade: a listing may still read from it. PyInstaller switches `.pyc` files off, `gdl_run.main` switches them on for the fetched copy. `checks.py`
+  (`gdl_fetch_checks`, a made-up PyPI).
 - **gallery-dl loads its extractors by name**, which PyInstaller's scan does not see:
   `--collect-submodules gallery_dl` and `--copy-metadata gallery-dl` (its `version()`) are in
   `build.py`; `smoke.py` runs `--list-extractors` to catch a missing module.

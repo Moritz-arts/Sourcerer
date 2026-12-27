@@ -7,8 +7,9 @@ broken until the next Sourcerer release. gallery-dl only *lists* here (-N
 prints one JSON line per file and downloads nothing); Sourcerer downloads the
 files itself, through net.py, with its own names and duplicate rules.
 
-A separate process, not an import: gallery-dl is GPL-2.0, and a pip upgrade
-of it (Settings > Updates) reaches the next X fix without a Sourcerer release.
+A separate process, not an import: gallery-dl is GPL-2.0, and an upgrade of it
+(Settings > Updates, once a week by itself; pip, in the apps _fetch_newest)
+reaches the next X fix without a Sourcerer release.
 Its cookies come from a config file written for the one run (mode 600, then
 deleted) -- never the command line, which other programs can read. Its cache
 holds login state and lives in Userdata, like everything Sourcerer keeps.
@@ -20,15 +21,19 @@ import logging
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
+import zipfile
 
 from .. import config, net
 
 log = logging.getLogger(__name__)
 DIR = config.USERDATA / "gallery-dl"
 CACHE = DIR / "cache.sqlite3"
+PROGRAM = DIR / "program"     # the apps: a folder per gallery-dl fetched since the app was built (_fetch_newest)
+PYPI = "https://pypi.org/pypi/gallery-dl/json"
 PAGE = 20                     # files per page handed to sync's scan, for its early stop
 STOP = object()               # what a `warn` function returns to end the listing at once: the process is terminated and what it printed so far stands (no "exit 4" failure)
 _count = [0]
@@ -41,6 +46,7 @@ _count = [0]
 _busy = {}
 _busy_lock = threading.Lock()
 WAIT_INFO = 30
+_fetching = threading.Lock()
 
 
 def _site_lock(section):
@@ -62,10 +68,12 @@ def available():
 
 def upgrade():
     """pip install -U gallery-dl into Sourcerer's own environment -- the way X's
-    fixes reach users between Sourcerer releases. Returns the version after."""
+    fixes reach users between Sourcerer releases. The apps have no pip: _fetch_newest.
+    Returns the version after."""
     if config.FROZEN:
-        raise RuntimeError("The standalone Sourcerer carries its own gallery-dl; a new Sourcerer "
-                           "release brings the newest one.")
+        with _fetching:                                # (the button, while the weekly one runs)
+            _fetch_newest()
+        return version()
     env = dict(os.environ, PIP_CACHE_DIR=str(config.ROOT / "venv" / "pip-cache"),
                PIP_DISABLE_PIP_VERSION_CHECK="1", PYTHONNOUSERSITE="1")
     kwargs = {"capture_output": True, "timeout": 600, "env": env}
@@ -79,12 +87,61 @@ def upgrade():
     return version()
 
 
-def version():
+def _fetch_newest():
+    """What pip does, for the apps: the newest gallery-dl from PyPI, checked against the SHA-256 PyPI names, into a folder of its own in Userdata. It is
+    plain Python and needs only what the app already holds (requests); a version that needs more fails its trial run and is never used.
+    The folder in use is left alone: a listing may be reading from it."""
+    from ..updater import version_tuple
+    info = net.get_json(PYPI)
+    new = info["info"]["version"]
+    if version_tuple(new) <= version_tuple(version()):
+        return
+    wheel = next((u for u in info["urls"] if u["filename"].endswith("-none-any.whl") and not u["yanked"]), None)
+    if not re.fullmatch(r"\d+(\.\d+)+", new) or not wheel:
+        raise RuntimeError("PyPI has no gallery-dl %s for this app" % new)
+    folder, used = PROGRAM / new, _newer()
+    shutil.rmtree(folder, ignore_errors=True)          # (one that failed before)
+    part, sha, _ext, _name = net.download(wheel["url"], PROGRAM)
+    try:
+        if sha != wheel["digests"]["sha256"]:
+            raise RuntimeError("the download does not match PyPI's checksum")
+        with zipfile.ZipFile(part) as z:
+            z.extractall(folder, [n for n in z.namelist() if n.startswith("gallery_dl/")])
+        out, err, code = _finish(_start([sys.executable, "--gallery-dl", "--probe"], program=folder), 180)
+        if code or out.decode("utf-8", "replace").strip() != new:
+            raise RuntimeError("gallery-dl %s does not run in this app (%s)" % (new, (err.decode("utf-8", "replace").strip().splitlines() or ["?"])[-1][:200]))
+        (folder / "works").touch()                     # only now is it used (_newer)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    finally:
+        part.unlink(missing_ok=True)
+    for old in PROGRAM.iterdir():
+        if old not in (folder, used):
+            shutil.rmtree(old, ignore_errors=True)
+    log.info("gallery-dl is now %s", new)
+
+
+def _bundled():
     try:
         from importlib.metadata import version as v
         return v("gallery-dl")
     except Exception:
         return ""
+
+
+def _newer():
+    """The folder of the gallery-dl fetched since this app was built, or None: a new app may carry a newer one than the last one fetched."""
+    if not config.FROZEN:
+        return None
+    from ..updater import version_tuple
+    best = max((p.parent for p in PROGRAM.glob("*/works")), key=lambda p: version_tuple(p.name), default=None)
+    return best if best and version_tuple(best.name) > version_tuple(_bundled()) else None
+
+
+def version():
+    newer = _newer()
+    return newer.name if newer else _bundled()
 
 
 def _python():
@@ -159,15 +216,18 @@ def _command(conf, args, url, trace=False):
             "--cache-file", str(CACHE), "--no-input"] + args + [url]
 
 
-def _start(cmd, trace=False, conf=None):
+def _start(cmd, trace=False, conf=None, program=None):
     # In the one-file build gallery-dl is the program itself again; it shares the parent's unpacked
     # folder unless told otherwise, so it must not be told otherwise (see updater.INDEPENDENT).
     # trace: True is gdl_run.py's whole shim (X's answers, the follows' recovery); "limits" only reports the limits X announces;
     # "xenforo" lets a forum's media list carry the dates its page shows.
+    # program: the folder of the gallery-dl to run instead of the app's own (gdl_run.py), by default the newest one fetched.
+    program = program or _newer()
     env = {k: v for k, v in os.environ.items() if k != "PYINSTALLER_RESET_ENVIRONMENT"}
     kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "stdin": subprocess.DEVNULL,
               "cwd": str(DIR), "env": dict(env, PYTHONIOENCODING="utf-8",
                                            **({"SOURCERER_GDL_TRACE": trace if isinstance(trace, str) else "1"} if trace else {}),
+                                           **({"SOURCERER_GDL_PROGRAM": str(program)} if program else {}),
                                            **({"SOURCERER_GDL_COOKIES": str(_jar(conf))} if conf and _jar(conf).exists() else {}))}
     if os.name == "nt":
         kwargs["creationflags"] = 0x08000000           # CREATE_NO_WINDOW
@@ -355,24 +415,28 @@ def _digest(messages, lines):
                                                       " | ".join(said[:6]) or "nothing")
 
 
+def _finish(proc, timeout):
+    """(what it printed, its errors, its exit code) of a run that is short; Failed when it takes longer than timeout."""
+    try:
+        return proc.communicate(timeout=timeout) + (proc.returncode,)
+    except subprocess.TimeoutExpired:
+        # Left running it would go on asking the site with the account's cookies while the next listing starts.
+        proc.kill()
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:         # the one-file build: kill() reaches the bootloader, its child keeps the pipes open
+            for pipe in (proc.stdout, proc.stderr):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        raise Failed("gallery-dl took more than %d s; it was stopped" % timeout) from None
+
+
 def _info(url, section, options, timeout=120, partial=False, verbose=False, site=None):
     conf = _config(section, options)
     try:
-        proc = _start(_command(conf, ["-j"] + (["-v"] if verbose else []), url, verbose), verbose, conf)
-        try:
-            out, err = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            # Left running it would go on asking the site with the account's cookies while the next listing starts.
-            proc.kill()
-            try:
-                proc.communicate(timeout=5)
-            except subprocess.TimeoutExpired:         # the one-file build: kill() reaches the bootloader, its child keeps the pipes open
-                for pipe in (proc.stdout, proc.stderr):
-                    try:
-                        pipe.close()
-                    except OSError:
-                        pass
-            raise Failed("gallery-dl took more than %d s; it was stopped" % timeout) from None
+        out, err, code = _finish(_start(_command(conf, ["-j"] + (["-v"] if verbose else []), url, verbose), verbose, conf), timeout)
     finally:
         conf.unlink(missing_ok=True)
         _take_cookies(conf)
@@ -384,10 +448,10 @@ def _info(url, section, options, timeout=120, partial=False, verbose=False, site
     if verbose and section == "twitter":          # the limits X announced on this read (gdl_run.py): where its window stands
         for line in lines:
             _limit_line("https://x.com", line)
-    if proc.returncode:
+    if code:
         if verbose:
-            log.info("gallery-dl %s stopped (exit %d): %s", section, proc.returncode, _digest([], lines))
-        raise _failure(proc.returncode, [l for l in lines if "][error]" in l], lines)
+            log.info("gallery-dl %s stopped (exit %d): %s", section, code, _digest([], lines))
+        raise _failure(code, [l for l in lines if "][error]" in l], lines)
     messages = json.loads(out.decode("utf-8") or "[]")
     if verbose:
         log.info("gallery-dl %s: %s", section, _digest(messages, lines))

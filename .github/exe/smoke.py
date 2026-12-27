@@ -11,6 +11,7 @@ as a second run of the program (all its extractors present), the second start fi
 --window also starts it as a user does and reports whether the app window came up -- reported,
 not enforced: a CI runner is no desktop.
 """
+import importlib.util
 import json
 import os
 import pathlib
@@ -359,6 +360,12 @@ def main():
     done = subprocess.run([str(exe), "--gallery-dl", "--list-extractors"], capture_output=True, timeout=300, env=env)
     check(done.returncode == 0 and b"Twitter" in done.stdout and len(done.stdout.splitlines()) > 1000,
           "gallery-dl knows its extractors (X among them)", "%d lines" % len(done.stdout.splitlines()))
+    # A newer gallery-dl the app fetched (_gdl._fetch_newest) runs instead of its own: here the build machine's copy under another number.
+    newer = work / "newer"
+    shutil.copytree(pathlib.Path(importlib.util.find_spec("gallery_dl").origin).parent, newer / "gallery_dl", ignore=shutil.ignore_patterns("__pycache__"))
+    (newer / "gallery_dl" / "version.py").write_text('__version__ = "99.0"\n__variant__ = None\n')
+    done = subprocess.run([str(exe), "--gallery-dl", "--probe"], capture_output=True, timeout=300, env=dict(env, SOURCERER_GDL_PROGRAM=str(newer)))
+    check(done.returncode == 0 and done.stdout.strip() == b"99.0", "a fetched gallery-dl runs in place of its own", (done.stdout + done.stderr[-500:]).decode("utf-8", "replace"))
 
     began = time.time()
     app = start("--no-open", "--port", str(PORT))
