@@ -130,6 +130,10 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   `_auto_due` (Settings > Auto-download not off and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
   not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read within the hours (`_cooling`): "every 6 hours" is the sweep,
   not a promise to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
+- **A file whose connection drops goes on from where it stopped** (v1.127, `net._stream`, `_rest_of`, `RESUMES`): a clip of hundreds of MB that dropped once was thrown away and began at 0 at the next sync, on
+  a poor line for ever. The rest is asked for in the same download with `Range` + `If-Range` (the file's strong ETag, else its Last-Modified) and taken only as a 206 that starts at our byte of a file of the same
+  length; anything else -- a site without ranges, a changed file, no ETag and no date -- is the dropped connection it was. Nothing is kept between two runs: a `.part` a crash leaves is still cleaned
+  up. `checks.py` (`carry_on_checks`).
 - **A full disk is not the file's fault either** (v1.127, `net._room`, `DiskFull`, `no_room`, `DISK_RESERVE`; `sync._fetch`): with no room left every file was asked of its site, thrown away and
   counted as failed, and after `GIVE_UP` syncs all of them were given up on -- skipped by every later sync, room or not. `net.download` looks at the free space before it asks (200 MB stay free) and again once the
   length is known; a full disk ends the rest of the sync like a dead connection, a single file too big for what is left does not stop the others. Neither counts towards `GIVE_UP`. A drive that

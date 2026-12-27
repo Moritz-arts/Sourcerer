@@ -27,6 +27,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * a sync that was stopped (the connection dropped, Cancel, a crash) is carried on: what was saved stays, the source is walked again, a dropped connection is not counted against
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
+* a file whose connection drops is carried on from the byte it stopped at, and only when the site says it is still the same file (net.py: _stream, _rest_of);
 * a full disk is not the files' fault: no site is asked for a file there is no room for, the rest of the sync waits, nothing is counted towards giving up; one file
   too big for what is left does not stop the others (net.py: _room, no_room; sync.py: _fetch);
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
@@ -6170,6 +6171,63 @@ def log_view_checks():
     check(len(update) == 1 and update[0]["more"] == ["setup failed (code 1); Sourcerer starts again"], "update.log: a line without a time joins the line above it", update)
 
 
+def carry_on_checks():
+    """A download that is cut off asks for the rest of the file, never for a rest that may belong to another one."""
+    data = bytes(range(256)) * 4000                               # 1 MB, no two halves alike enough to pass by luck
+    other = data[::-1]
+    state, asked = {}, []
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            span, asks = self.headers.get("Range"), len(asked)
+            asked.append((span, self.headers.get("If-Range")))
+            body, start = data, 0
+            if span and state.get("changed"):
+                body = other                                      # another file by now: If-Range has the whole of it sent
+            elif span and not state.get("no_ranges"):
+                start = int(span[6:-1])
+            self.send_response(206 if start else 200)
+            if start:
+                said = start + state.get("shift", 0)
+                self.send_header("Content-Range", "bytes %d-%d/%d" % (said, len(data) - 1, len(data)))
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(len(body) - start))
+            for k, v in state.get("mark", {"ETag": '"one"'}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            drops = asks < state.get("drops", 1)
+            self.wfile.write(body[start:start + 262144] if drops else body[start:])
+    base, folder = serve(Cdn), WORK / "carry"
+    clock = net.time
+
+    def get(**how):
+        state.clear()
+        state.update(how)
+        del asked[:]
+        try:
+            part, sha, _ext, _name = net.download(base + "/clip.mp4", folder, progress=lambda n: None)
+            ok = part.read_bytes() == data and sha == hashlib.sha256(data).hexdigest()
+            part.unlink()
+            return "whole" if ok else "WRONG"
+        except Exception as e:
+            return type(e).__name__ if not list(folder.glob(".*.part")) else "left a part behind"
+    net.time = types.SimpleNamespace(**dict(vars(time), sleep=lambda s: None))
+    try:
+        check(get() == "whole" and asked == [(None, None), ("bytes=262144-", '"one"')], "a file cut off in the middle goes on from there, with its ETag", asked)
+        check(get(drops=3) == "whole" and [a[0] for a in asked] == [None, "bytes=262144-", "bytes=524288-", "bytes=786432-"], "... as often as the connection drops", asked)
+        check(get(mark={"Last-Modified": "Sun, 06 Nov 1994 08:49:37 GMT", "ETag": 'W/"weak"'}) == "whole" and asked[-1][1].startswith("Sun"), "a weak ETag is no proof: the file's date is", asked)
+        check(get(mark={}) == "ChunkedEncodingError" and len(asked) == 1, "nothing to tell the file by: it is not put together from two answers", asked)
+        check(get(changed=True) == "ChunkedEncodingError", "a file that changed in between is not finished with the new one's end")
+        check(get(no_ranges=True) == "ChunkedEncodingError" and len(asked) == 2, "a site that sends the whole file again is asked once, the next sync tries anew", asked)
+        check(get(shift=-1000) == "ChunkedEncodingError", "an answer that starts at another byte is not taken")
+        check(get(drops=99) == "whole" or len(asked) <= net.RESUMES + 1, "it does not go on for ever", len(asked))
+    finally:
+        net.time = clock
+
+
 def disk_checks():
     """No room on the disk: the files wait for a later sync, they are never given up on for it."""
     import errno
@@ -6233,7 +6291,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, disk_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
