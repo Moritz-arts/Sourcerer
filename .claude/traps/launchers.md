@@ -15,7 +15,7 @@ Read before working on the three start scripts and `launch.py`: finding Python, 
   CI built with. **Python 3.11 is the minimum since v0.99** (the user's decision: 3.10 is end of life since 2026-10, Pillow 13, pyobjc 13 and
   `pythonnet` 3.2 need 3.11; a Python 3.10 install gets the launcher's "needs Python 3.11" after the update and must install a newer Python once).
   CI and the standalone builds run **Python 3.15** (v0.99; every compiled package has cp315 wheels for Windows, macOS arm64 / x86_64 and Linux,
-  PyInstaller 6.22.3 supports it, `pythonnet` up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7. Before moving to the
+  PyInstaller 6.22.3 supports it, `pythonnet` up to 3.15), the actions are `checkout` / `setup-python` / `upload-artifact` v7, `download-artifact` v8 (the pair upload v7 / download v8 is the one its README shows). Before moving to the
   next Python, look for its wheels of Pillow, cffi, pyobjc, PyQt6-sip, charset-normalizer, markupsafe and pythonnet's `requires_python`.
 - **The console is for the setup, not for the running program** (TrackImage's
   way). `launch.py` starts `app.py` detached -- `pythonw.exe` on Windows, a
