@@ -3,6 +3,12 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v1.127 — 2026-12-27
+
+- A full disk no longer makes Sourcerer give up on files: they wait and are downloaded once there is room
+- Downloads: a file whose connection drops goes on from where it stopped instead of starting over
+- The apps for Windows, macOS and Linux update gallery-dl by themselves, once a week or on click
+
 ## v1.126 — 2026-12-26
 
 - Manage Accounts: Check and Log out work again instead of failing with an error
