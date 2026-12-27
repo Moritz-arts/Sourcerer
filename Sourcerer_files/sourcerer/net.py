@@ -57,6 +57,7 @@ from . import accounts, config
 log = logging.getLogger(__name__)
 TIMEOUT = (15, 60)          # connect, read
 RETRIES = 4
+RESUMES = 8                 # how often one file whose connection drops is carried on from where it stopped (_rest_of)
 DISK_RESERVE = 200 << 20    # what a download leaves free on the disk: a system with none left breaks in stranger ways than a missing picture
 
 _local = threading.local()
@@ -1624,6 +1625,21 @@ def clean_parts(folder, older=3600):
         pass
 
 
+def _rest_of(url, headers, held, total, mark, dropped):
+    """The answer that carries a file on from byte `held` after its connection dropped -- or `dropped`, the error that cut it off, when the site does not
+    give exactly that: If-Range (mark: the file's ETag or date) makes it send the whole file when it changed since, and two halves of different
+    files must never become one."""
+    try:
+        resp = _get(url, stream=True, file=True, headers=dict(headers or {}, **{"Range": "bytes=%d-" % held, "If-Range": mark, "Accept-Encoding": "identity"}))
+    except requests.RequestException:
+        raise dropped from None
+    span = re.match(r"bytes (\d+)-\d+/(\d+)$", resp.headers.get("Content-Range") or "")
+    if resp.status_code != 206 or resp.headers.get("Content-Encoding") or not span or (int(span[1]), int(span[2])) != (held, total):
+        resp.close()
+        raise dropped
+    return resp
+
+
 def _stream(url, part, digest, mime_hint, progress, headers):
     resp = _get(url, stream=True, headers=headers, file=True)
     try:
@@ -1640,21 +1656,35 @@ def _stream(url, part, digest, mime_hint, progress, headers):
         except ValueError:
             total = 0
         _room(part.parent, total)
-        written = 0
+        whole = total and not resp.headers.get("Content-Encoding")          # (compressed: the length says nothing about the bytes that arrive)
+        etag = (resp.headers.get("ETag") or "").strip()
+        mark = (etag if etag.startswith('"') else resp.headers.get("Last-Modified")) if whole else None      # (a weak ETag, W/"...", is no promise about bytes)
+        written = resumed = 0
         with open(part, "wb") as out:
-            for chunk in resp.iter_content(1 << 16):
-                digest.update(chunk)
-                out.write(chunk)
-                written += len(chunk)
-                if progress:
-                    progress(len(chunk))
-                if watch:
-                    done += len(chunk)
-                    watch(done, total)
-        # A connection that closed early is not a short file: with the length known (and no compression to change it) it is an error, or a
-        # picture cut off in the middle would be kept as the whole one.
-        if total and written != total and not resp.headers.get("Content-Encoding"):
-            raise requests.exceptions.ChunkedEncodingError("the connection closed after %d of %d bytes" % (written, total))
+            while True:
+                try:
+                    for chunk in resp.iter_content(1 << 16):
+                        digest.update(chunk)
+                        out.write(chunk)
+                        written += len(chunk)
+                        if progress:
+                            progress(len(chunk))
+                        if watch:
+                            done += len(chunk)
+                            watch(done, total)
+                    # A connection that closed early is not a short file: with the length known (and no compression to change it) it is an error, or a
+                    # picture cut off in the middle would be kept as the whole one.
+                    if whole and written != total:
+                        raise requests.exceptions.ChunkedEncodingError("the connection closed after %d of %d bytes" % (written, total))
+                    break
+                except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as e:
+                    if not mark or not 0 < written < total or resumed >= RESUMES:
+                        raise
+                    resumed += 1
+                    resp.close()
+                    log.info("%s: the connection dropped after %d of %d bytes, going on from there", urllib.parse.urlparse(url).hostname, written, total)
+                    time.sleep(3 * random.uniform(1.0, 1.25))
+                    resp = _rest_of(url, headers, written, total, mark, e)
     except BaseException:
         part.unlink(missing_ok=True)
         raise
