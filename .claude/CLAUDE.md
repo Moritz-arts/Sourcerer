@@ -194,6 +194,8 @@ stays with the diff.
    Its title stays "Beta"; never a release per version. A Stable release of the newest version is
    Publish with `release` ticked and no branch. `release-notes.yml` leaves `beta` alone; tag fetches take
    `--force`, because the tag moves.
+   Of the Stable releases before v1.0 only v0.109 is kept (the user, 2026-12-27): `delete-old-releases.yml`, started by hand,
+   deletes the others and leaves every tag. A cloud session may not delete a release itself (403).
 
 **On command -- Actions > Publish (`publish.yml`, `workflow_dispatch`).** Inputs: `branch`
 (its open pull request is merged, rebased so every commit stays one changelog line; a
