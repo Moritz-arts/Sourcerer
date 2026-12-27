@@ -31,6 +31,7 @@ page refused):
 import contextlib
 import datetime
 import email.utils
+import errno
 import hashlib
 import http.cookiejar
 import ipaddress
@@ -41,6 +42,7 @@ import os
 import pathlib
 import random
 import re
+import shutil
 import socket
 import ssl
 import threading
@@ -55,6 +57,7 @@ from . import accounts, config
 log = logging.getLogger(__name__)
 TIMEOUT = (15, 60)          # connect, read
 RETRIES = 4
+DISK_RESERVE = 200 << 20    # what a download leaves free on the disk: a system with none left breaks in stranger ways than a missing picture
 
 _local = threading.local()
 _lock = threading.Lock()
@@ -1569,6 +1572,32 @@ def _disposition_name(header):
     return m.group(1).strip() if m else ""
 
 
+class DiskFull(OSError):
+    """A download the disk has no room for. full: no other file would fit either; False: only this one is too big for what is left."""
+
+    def __init__(self, text, full=True):
+        super().__init__(text)
+        self.full = full
+
+
+def _room(folder, size=0):
+    """Raise DiskFull when a file of `size` bytes (0: not known yet) would leave less than DISK_RESERVE free where `folder` is."""
+    try:
+        disk = shutil.disk_usage(folder)
+    except OSError:
+        return
+    if disk.total and disk.free < size + DISK_RESERVE:             # (total 0: a network drive that does not say)
+        full = disk.free < DISK_RESERVE
+        raise DiskFull("%d MB free in %s" % (disk.free >> 20, folder) if full else
+                       "a file of %d MB does not fit: %d MB free in %s" % (size >> 20, disk.free >> 20, folder), full)
+
+
+def no_room(e):
+    """Whether e says the disk has no room: ours (_room), or the system's own word while a file was written (a quota, a length nobody announced)."""
+    return isinstance(e, DiskFull) or isinstance(e, OSError) and (e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+                                                                  or getattr(e, "winerror", None) in (39, 112))
+
+
 def download(url, folder, mime_hint="", progress=None, headers=None):
     """Stream url into folder/<random>.part.
 
@@ -1576,6 +1605,7 @@ def download(url, folder, mime_hint="", progress=None, headers=None):
     progress(n) is called with every chunk's size, for the speed shown.
     """
     folder.mkdir(parents=True, exist_ok=True)
+    _room(folder)                                # before the site is asked: a full disk would throw away every file it sends
     part = folder / (".%s.part" % os.urandom(6).hex())
     digest = hashlib.sha256()
     # The whole transfer counts against the site's limit, not just its start.
@@ -1609,6 +1639,7 @@ def _stream(url, part, digest, mime_hint, progress, headers):
             total = int(resp.headers.get("Content-Length") or 0)
         except ValueError:
             total = 0
+        _room(part.parent, total)
         written = 0
         with open(part, "wb") as out:
             for chunk in resp.iter_content(1 << 16):

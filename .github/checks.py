@@ -27,6 +27,8 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
 * a sync that was stopped (the connection dropped, Cancel, a crash) is carried on: what was saved stays, the source is walked again, a dropped connection is not counted against
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
+* a full disk is not the files' fault: no site is asked for a file there is no room for, the rest of the sync waits, nothing is counted towards giving up; one file
+  too big for what is left does not stop the others (net.py: _room, no_room; sync.py: _fetch);
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
 * numbered names count from the oldest file up: a run reads the whole list of what is new first (not streamed), numbers it oldest first -- the posts in the order they were made, the images of a post in its own
   order --, goes on from the last number, and a capped sweep takes the oldest (sync.py: _by_age, _numbers, _hold_rest);
@@ -6168,8 +6170,70 @@ def log_view_checks():
     check(len(update) == 1 and update[0]["more"] == ["setup failed (code 1); Sourcerer starts again"], "update.log: a line without a time joins the line above it", update)
 
 
+def disk_checks():
+    """No room on the disk: the files wait for a later sync, they are never given up on for it."""
+    import errno
+    import shutil as sh
+    from sourcerer import sources, sync
+    folder = WORK / "disk"
+    N, asked = 6, []
+    bodies = {n: jpeg((n * 40, 90, 200 - n * 30), (64, 48)) for n in range(N)}
+
+    class Cdn(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            n = int(self.path.strip("/").split(".")[0])
+            asked.append(n)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(5 << 30 if n == 2 and state["big"] else len(bodies[n])))
+            self.end_headers()
+            self.wfile.write(bodies[n])
+    base = serve(Cdn)
+    state = {"big": False, "free": 1 << 30, "total": 1 << 40}
+    items = [Media(remote_key="d%d" % n, url="%s/%d.jpg" % (base, n), post_url="p%d" % n, posted="", name="n%d" % n, filename="") for n in range(N)]
+    fake = types.SimpleNamespace(KIND="fake", LABEL="Fakesite", match=lambda url: url.startswith("https://fake.test/"), pages=lambda url: iter([items]), profile=lambda url: {})
+    said, real = [], (sh.disk_usage, sync.event, net.RETRIES)
+
+    def run():
+        del asked[:], said[:]
+        sync._sync_artist(22, mode="download")
+        with db.connect() as con:
+            return (con.execute("SELECT COUNT(*) FROM files WHERE artist_id = 22 AND path IS NOT NULL").fetchone()[0],
+                    con.execute("SELECT COALESCE(SUM(count), 0) FROM failures WHERE artist_id = 22").fetchone()[0])
+    sources.SITES.insert(0, fake)
+    sh.disk_usage = lambda path: types.SimpleNamespace(total=state["total"], used=0, free=state["free"])
+    sync.event = lambda level, text, artist=None, **k: said.append((level, text))
+    net.RETRIES = 1
+    try:
+        with db.connect() as con:
+            con.execute("INSERT INTO artists (id, name, folder, layout, dedupe, auto_download, listed) VALUES (22, 'Artist D', ?, 'together', 'keep_all', 1, 0)", (str(folder),))
+            con.execute("INSERT INTO sources (id, artist_id, kind, url, complete) VALUES (22, 22, 'fake', 'https://fake.test/d', 0)")
+        state["free"] = 10 << 20
+        got = [run() for _ in range(sync.GIVE_UP + 1)][-1]
+        full = [t for level, t in said if "disk is full" in t]
+        check(got == (0, 0) and asked == [], "a full disk: no file is asked of the site and none is counted towards giving up, however often it is tried", (got, asked))
+        check(len(full) == 1, "... and it is said once a sync", said)
+        state.update(free=1 << 30, big=True)
+        got = run()
+        check(got == (N - 1, 0) and any("does not fit" in t for _l, t in said), "a file too big for what is left waits, the others are saved", (got, said))
+        state["big"] = False
+        check(run() == (N, 0), "room again: the next sync saves what waited")
+        state.update(free=0, total=0)
+        net._room(folder, 1 << 40)
+        check(True, "a drive that does not say how much room it has stops nothing")
+        check(net.no_room(OSError(errno.ENOSPC, "No space left on device")) and not net.no_room(OSError(errno.EACCES, "no")) and not net.no_room(net.requests.ConnectionError("x")),
+              "the system's own 'no space left' is a full disk, any other error is not")
+    finally:
+        sh.disk_usage, sync.event, net.RETRIES = real
+        sources.SITES.remove(fake)
+        sync._running.pop(22, None)                                        # (the worker does this; left in, no card with this number can be merged in the checks after)
+
+
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, disk_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
