@@ -28,6 +28,7 @@ Run by .github/workflows/checks.yml on every pull request, and by hand before pu
   a file, a cut-off file is no file, leftover .part files are cleaned; the automatic sync queues the cards with auto-download and is due after Sourcerer was closed
   for days (sync.py: _sync_artist, _fetch, _auto_due, enqueue);
 * a file whose connection drops is carried on from the byte it stopped at, and only when the site says it is still the same file (net.py: _stream, _rest_of);
+* the apps fetch a newer gallery-dl than the one they were built with (sources/_gdl.py: _fetch_newest, _newer; gdl_run.py: probe): checked, tried out, and only then used;
 * a full disk is not the files' fault: no site is asked for a file there is no room for, the rest of the sync waits, nothing is counted towards giving up; one file
   too big for what is left does not stop the others (net.py: _room, no_room; sync.py: _fetch);
 * file names (sync.py: naming, _final_path, _local_names): the site's own name or a number, the artist or the date in front of it or behind it; the old settings move over;
@@ -6228,6 +6229,72 @@ def carry_on_checks():
         net.time = clock
 
 
+def gdl_fetch_checks():
+    """gallery-dl brought up to date inside an app, from a made-up PyPI."""
+    import zipfile
+    from importlib.metadata import version as installed
+    from sourcerer import config
+    from sourcerer.sources import _gdl
+    app = WORK / "app"                                            # what the exe is: Sourcerer.exe --gallery-dl ... is app.py's first lines
+    app.write_text("#!%s\nimport sys\nsys.path.insert(0, %r)\nassert sys.argv.pop(1) == '--gallery-dl'\nfrom sourcerer.gdl_run import main\nsys.exit(main())\n"
+                   % (sys.executable, str(WORK / "Sourcerer_files")))
+    app.chmod(0o755)
+    wheels, asked = {}, []
+
+    def release(number, body=""):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("gallery_dl/__init__.py", "__version__ = %r\n" % number)
+            z.writestr("gallery_dl/extractor.py", body)
+            z.writestr("gallery_dl/__main__.py", "raise SystemExit('never imported')")
+            z.writestr("../outside.py", "x")
+        wheels["/%s.whl" % number] = data = out.getvalue()
+        return {"info": {"version": number}, "urls": [{"filename": "gallery_dl-%s-py3-none-any.whl" % number, "yanked": False, "url": "%s/%s.whl" % (base, number),
+                                                       "digests": {"sha256": hashlib.sha256(data).hexdigest()}}]}
+
+    class Pypi(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(wheels[self.path])))
+            self.end_headers()
+            self.wfile.write(wheels[self.path])
+    base = serve(Pypi)
+    real = config.FROZEN, sys.executable, net.get_json
+
+    def fetch(info):
+        net.get_json = lambda url, *a, **k: info
+        try:
+            return _gdl.upgrade()
+        except RuntimeError as e:
+            return str(e)
+    config.FROZEN, sys.executable = True, str(app)
+    try:
+        own = installed("gallery-dl")
+        check(_gdl.version() == own and _gdl._newer() is None, "an app runs the gallery-dl it was built with", _gdl.version())
+        check(fetch(release("0.1.0")) == own and not asked, "an older one is not fetched", asked)
+        got = fetch(release("99.1.0"))
+        out, _err, code = _gdl._finish(_gdl._start([sys.executable, "--gallery-dl", "--probe"]), 60)
+        check(got == "99.1.0" == _gdl.version() and code == 0 and out.strip() == b"99.1.0", "a newer one is fetched, and every run uses it", (got, out, _err))
+        check(sorted(p.name for p in (_gdl.PROGRAM / "99.1.0").iterdir()) == ["gallery_dl", "works"], "nothing but the package comes out of the file")
+        got = fetch(release("99.2.0", "import a_package_the_app_does_not_hold"))
+        check("does not run in this app" in got and _gdl.version() == "99.1.0" and not (_gdl.PROGRAM / "99.2.0").exists(), "one that does not run here is not used", got)
+        bad = release("99.3.0")
+        bad["urls"][0]["digests"]["sha256"] = "0" * 64
+        check("checksum" in fetch(bad) and _gdl.version() == "99.1.0", "one that is not what PyPI names is not used")
+        fetch(release("99.4.0"))
+        fetch(release("99.5.0"))
+        check(sorted(p.name for p in _gdl.PROGRAM.iterdir()) == ["99.4.0", "99.5.0"], "the one before stays for a listing that still reads from it, older ones go", list(_gdl.PROGRAM.iterdir()))
+        config.FROZEN = False
+        check(_gdl.version() == own and _gdl._newer() is None, "Sourcerer.zip keeps to pip's")
+    finally:
+        config.FROZEN, sys.executable, net.get_json = real
+
+
 def disk_checks():
     """No room on the disk: the files wait for a later sync, they are never given up on for it."""
     import errno
@@ -6291,7 +6358,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

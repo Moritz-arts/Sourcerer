@@ -82,7 +82,7 @@ Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
    ├─ docs/                 CHANGELOG.md (the workflow writes it), brand/ (README banners, social preview, guide)
    ├─ venv/                 NOT shipped: launch.py builds one environment per system (windows/ linux/ macos/, pip-cache/)
    └─ Userdata/             NOT shipped, made at the first start: sourcerer.db, running.json (pid and port), Accounts/ (a file per
-                            login, readable by the user only), Logs/ (sourcerer, console, update, setup), gallery-dl/ (its cache),
+                            login, readable by the user only), Logs/ (sourcerer, console, update, setup), gallery-dl/ (its cache; program/: the apps' newer copies),
                             Artists/ (the kept profile pictures, one file per artist), _update/ (a swap's new/ and old/), rebuild-venv (left by Repair), Library/ (the default downloads)
 ```
 

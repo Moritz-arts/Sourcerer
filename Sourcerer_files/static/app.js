@@ -3681,10 +3681,9 @@ function loadInfo() {
       return "<tr><td>" + esc(r[0]) + '</td><td class="mono">' + esc(r[1]) + "</td></tr>";
     }).join("");
     $("gdl-version").textContent = d.gallery_dl ? "v" + d.gallery_dl : "(not installed)";
-    // The standalone exe has no Python environment to rebuild, no pip for gallery-dl and no helper
-    // to swap its files: those three rows are not offered there.
+    // The standalone exe has no Python environment to rebuild and no helper to swap its files: those two rows are not offered there.
     S.frozen = !!d.frozen; S.updatable = !!d.updatable;
-    $$('#btn-gdl, [data-repair="venv"], [data-repair="reinstall"]').forEach(function (b) {
+    $$('[data-repair="venv"], [data-repair="reinstall"]').forEach(function (b) {
       b.closest(".row").classList.toggle("hidden", S.frozen);
     });
     $$('[data-set="channel"]')[0].closest(".field").classList.toggle("hidden", !d.beta);   // the macOS and Linux apps: Stable only

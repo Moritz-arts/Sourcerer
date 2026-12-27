@@ -42,8 +42,7 @@ Without them Sourcerer opens in your browser instead, and Activity names the lib
 The same program as plain files, run by the Python on your computer. Take it when the apps above do not fit:
 
 - **any system with Python 3.11+** — also Linux on ARM (Raspberry Pi) or a Linux older than Ubuntu 22.04, where the AppImage does not start;
-- **a Beta of every change** (the newest state of the work) — the Windows app's Beta comes with each new version, the macOS and Linux apps follow the releases only;
-- **gallery-dl, which reads X, Instagram, DeviantArt, forums and more, is updated between releases** (*Settings › Updates*) — the apps get a new one with each release.
+- **a Beta of every change** (the newest state of the work) — the Windows app's Beta comes with each new version, the macOS and Linux apps follow the releases only.
 
 Install Python 3.11 or newer (the newest is best), unpack [Sourcerer.zip](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer.zip)
 (not GitHub's green *Code* button), then start `start-windows.bat`, `./start-linux.sh` or `start-macos.command`.
@@ -110,7 +109,7 @@ Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies 
 | With Python | `Sourcerer_files/Userdata` |
 
 What is inside the data folder: `sourcerer.db` (cards, sources, what was downloaded, the newest posts of each source as text, settings; `-wal` and `-shm` are its journal), `Accounts/` (logins: cookies and
-tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per artist), `Logs/`, `gallery-dl/` (its login cache) and `Library/` (your downloads, unless you chose another folder).
+tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per artist), `Logs/`, `gallery-dl/` (its login cache; in the apps also its newest version) and `Library/` (your downloads, unless you chose another folder).
 Thumbnails and previews of posts are never saved: they are fetched when you look and kept in memory only.
 
 *Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest version (the Windows app takes it from the one *Beta* release).
@@ -126,7 +125,7 @@ breaks), the limits of touchy sites, the pauses of gallery-dl, caps on a first s
 looks at a follow list, and *All artists* never asking a login site. **They are all off until you switch them on**, so
 you decide how far to push Sourcerer — and the risk to an account is yours. This does not make scraping something every
 site's terms allow. X, Instagram, DeviantArt, ArtStation, Newgrounds, FurAffinity, Itaku, SubscribeStar, Kemono, Inkbunny, forums, Fantia and PoiPiku are read with
-[gallery-dl](https://codeberg.org/mikf/gallery-dl), which Sourcerer updates weekly; pixivFanbox only when its own listing cannot read the site.
+[gallery-dl](https://codeberg.org/mikf/gallery-dl), which Sourcerer updates weekly by itself (*Settings › Updates*: or now); pixivFanbox only when its own listing cannot read the site.
 
 ## Planned
 

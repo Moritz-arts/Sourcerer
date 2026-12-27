@@ -18,6 +18,9 @@ request per picture), and so is the tile's small picture (`thumb`) -- the grid s
 Whenever a run carries a cookie login, SOURCERER_GDL_COOKIES names a file the cookies the site's answers set go to (`cookies()`), and the
 venv build runs gallery-dl through this file for it too: Sourcerer keeps them for the login, as a browser would.
 
+In the apps SOURCERER_GDL_PROGRAM names the folder of a gallery-dl newer than the one the app was built with (`_gdl._fetch_newest`): it is the
+one that runs then, and `--probe` tries it out.
+
 Standalone on purpose: it imports nothing of Sourcerer, so it runs as a script (`python gdl_run.py ...`) and, in the one-file
 build, from app.py's `--gallery-dl` before anything else is loaded.
 """
@@ -29,6 +32,7 @@ import sys
 
 TRACE = "SOURCERER_GDL_TRACE"
 COOKIES = "SOURCERER_GDL_COOKIES"
+PROGRAM = "SOURCERER_GDL_PROGRAM"
 SHOWN = ("type", "__typename", "entryId", "cursorType", "entryType", "itemType", "code")   # values worth seeing: kinds, not data
 PAGES = 40                       # pages of users the way round reads at most
 
@@ -295,7 +299,25 @@ def cookies(path):
     common.Extractor.request = request
 
 
+def probe():
+    """Whether this gallery-dl runs here: every module of it is imported -- one that needs a package or a part of Python the app was built
+    without fails now and not in the middle of a listing -- and its version printed."""
+    import importlib
+    import pkgutil
+    import gallery_dl
+    for module in pkgutil.walk_packages(gallery_dl.__path__, "gallery_dl."):
+        if not module.name.endswith("__main__"):
+            importlib.import_module(module.name)
+    print(gallery_dl.__version__)
+    return 0
+
+
 def main():
+    if os.environ.get(PROGRAM):
+        sys.path.insert(0, os.environ[PROGRAM])                  # before the app's own
+        sys.dont_write_bytecode = False                          # (off in a PyInstaller build: every listing compiled the 300 modules again)
+    if sys.argv[1:] == ["--probe"]:
+        return probe()
     if os.environ.get(COOKIES):
         try:
             cookies(os.environ[COOKIES])
