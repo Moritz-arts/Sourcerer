@@ -1024,7 +1024,7 @@ def _sync_artist(artist_id, auto=False, only=None, mode=None):
         src, site, media = job
         if _cancelled(cur):
             return
-        if cur.get("offline"):                     # the connection is down: nothing more is tried this time, the next sync carries on
+        if cur.get("offline"):                     # the connection is down or the disk is full: nothing more is tried this time, the next sync carries on
             failed_sources.add(src["id"])
             return
         key = (src["id"], media.remote_key)
@@ -1542,7 +1542,7 @@ def _scan(src, site, known, cur, skip=frozenset(), retry=False, shallow=False, e
 
 def _fetch(artist, src, site, media, cur, when=None, assigned=None):
     """Download one file: True when it is there (or a duplicate), False when it
-    failed, None when its site rests and it was not even asked for. when: the time the saved file gets (_timeline); none, its post's date.
+    failed, None when that is not the file's fault (its site rests, the connection dropped, the disk is full). when: the time the saved file gets (_timeline); none, its post's date.
     assigned: the number a numbered name gets (_numbers: the run gave them out oldest first); none, the artist's next."""
     folder = target_folder(artist, site.LABEL)
     if _adopt(artist, src, media, folder, cur):
@@ -1567,6 +1567,20 @@ def _fetch(artist, src, site, media, cur, when=None, assigned=None):
         return None
     except Exception as e:
         reason = net.reason(e)
+        if net.no_room(e):
+            # The disk, not the file: counted like a failure, every file of every card was given up on for good after GIVE_UP syncs with a full disk.
+            full = getattr(e, "full", True)
+            with _lock:
+                cur["failed"] += 1
+                said = cur.get("offline")
+                if full:
+                    cur["offline"] = True          # (as with a dead connection: the rest of this sync is not tried)
+            if not full:
+                event("warn", "Not downloaded: %s (%s): it is tried again at the next sync" % (media.post_url or media.url, reason), artist,
+                      post=media.post_url or "", key=media.remote_key)
+            elif not said:
+                event("error", "The disk is full (%s): what is left waits for the next sync" % reason, artist)
+            return None
         if isinstance(e, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)) and "CERTIFICATE" not in str(e):
             # The network, not the file: a connection that dropped says nothing against it, so it is not counted towards giving up on it; it
             # is tried again at the next sync. A few in a row mean the connection is down: the rest of this sync is not tried at all.

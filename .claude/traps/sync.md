@@ -130,6 +130,10 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   `_auto_due` (Settings > Auto-download not off and its time come, kept in `next_auto`, so also after Sourcerer was closed for days): it queues the cards with auto-download that are
   not only listed (`enqueue(auto=True)`), turning auto-download on takes a listed card in, and a sweep still leaves a source alone that was read within the hours (`_cooling`): "every 6 hours" is the sweep,
   not a promise to read every source that often. Checked by `.github/checks.py` (`resume_checks`: a made-up site whose connection drops, then comes back).
+- **A full disk is not the file's fault either** (v1.127, `net._room`, `DiskFull`, `no_room`, `DISK_RESERVE`; `sync._fetch`): with no room left every file was asked of its site, thrown away and
+  counted as failed, and after `GIVE_UP` syncs all of them were given up on -- skipped by every later sync, room or not. `net.download` looks at the free space before it asks (200 MB stay free) and again once the
+  length is known; a full disk ends the rest of the sync like a dead connection, a single file too big for what is left does not stop the others. Neither counts towards `GIVE_UP`. A drive that
+  reports a size of 0 (some network drives) is not judged. `checks.py` (`disk_checks`).
 - **A long walk goes on where it stopped, by the site's own cursor** (v0.106, `sources.Page`, `sync._Frontier`, `_resume_at`, column `sources.resume`; the README's plan): a source that is
   not complete has no early stop, so a first sync of thousands of posts that stopped half way (the window closed, Cancel, the connection, `MAX_PAGES`, a site's cap) read every page
   from the top again at the next sync -- and one past `MAX_PAGES` never got further. A site that pages by a cursor yields `Page`s (`after`: what `pages(url, after=...)` takes;
