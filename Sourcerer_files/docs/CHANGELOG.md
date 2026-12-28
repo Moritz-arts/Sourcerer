@@ -3,6 +3,11 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v1.129 — 2026-12-28
+
+- Actions > Delete old releases removes the releases before v1.0 except v0.109 (#138) [skip version]
+- Linux app: it starts on Mint, Zorin OS and CachyOS, where neither its window nor the browser opened
+
 ## v1.128 — 2026-12-27
 
 - A full disk no longer makes Sourcerer give up on files: they wait and are downloaded once there is room
