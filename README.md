@@ -26,9 +26,10 @@ library works as it is) — each picture once, even if it is posted on several s
 Nothing else to install, and your logins, cards and settings stay through every update. All files of a version: [Releases](https://github.com/Moritz-arts/Sourcerer/releases/latest).
 The files are not signed, so the first start shows a warning once:
 **Windows** – *More info › Run anyway*. **macOS** – Control-click the app › *Open* (macOS 15: *System Settings ›
-Privacy & Security › Open Anyway*). **Linux** – `chmod +x` the AppImage; it needs `libfuse2`.
+Privacy & Security › Open Anyway*). **Linux** – `chmod +x` the AppImage; it needs `fuse3`, which
+desktop systems have.
 
-**Linux window:** the app window is Qt's and needs a few system libraries. On Debian/Ubuntu:
+**Linux window:** the AppImage brings what its window needs. Started from Sourcerer.zip, the window needs a few system libraries. On Debian/Ubuntu:
 
 ```bash
 sudo apt install libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 libxcb-util1

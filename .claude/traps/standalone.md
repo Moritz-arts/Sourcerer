@@ -90,6 +90,17 @@ Traps:
   never before an unlock), and have no `DRAG_REGION_DIRECT_TARGET_ONLY`. The AppImage bundles Qt (`build.py`:
   ~600 MB unpacked, ~240 MB gzip) -- a one-file Linux build would unpack that on every start, which is
   why there is none. Checked: bundle under Xvfb reports `window: true`.
+- **What the build machine lacks, the AppImage lacks.** PyInstaller only warns about a library it cannot find and leaves it out: up to v1.128 the
+  AppImage had none of the xcb plugin's libraries. Mint and Zorin have no `libxcb-cursor0`; CachyOS has everything, but its new `libxkbcommon-x11`
+  met our old `libxkbcommon` and Qt aborted (`xkb_context_ref: Assertion`). `build-exe.yml` installs them on the runner, and `build.py` stops when one
+  of `XCB` is not in the bundle. The other way round, `libstdc++`, `libgcc_s` and `libgbm` are **dropped** (`DROP`): the system's graphics drivers load
+  into the program and are built against the system's newer ones.
+- **A program of the system's must not inherit `LD_LIBRARY_PATH`** (`config.system_env`). PyInstaller points it at our libraries; with our old
+  `libreadline`, `/bin/sh` itself died on CachyOS ("symbol lookup error"), so xdg-open opened no browser when the window failed -- Sourcerer ran and
+  nothing was to be seen -- and Restart and the in-app update never came back (AppRun is a `/bin/sh` script). `desktop._SystemBrowser` stands in front of
+  every `webbrowser.open`. **Do not take the variable out of the whole process**: `QtWebEngineProcess` finds `libnss3` and `libxkbfile` only through it.
+  A runner shows none of this, it has the libraries the build has. How it was found and checked: the released file in Docker
+  (`linuxmintd/mint22-amd64`, `cachyos/cachyos`; as a normal user, `/tmp/.X11-unix` of an Xvfb shared in; Wayland through `weston --backend=headless`).
 - **A smoke test that stops an AppImage must kill its process group**: the runtime waits for the program
   as a child, so stopping only the runtime leaves the program and its port behind.
 - **The installer never clears the install folder.** A user may point it at any folder, so a wipe of

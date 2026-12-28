@@ -434,9 +434,9 @@ def restart():
     if config.FROZEN:
         # The new one waits (--restart) until this one no longer answers; started at once it
         # would find this one running and leave. No shell, no helper script: the exe is enough.
-        # An AppImage's inner binary vanishes with its mount once this process is gone.
+        # An AppImage's inner binary vanishes with its mount once this process is gone; its AppRun is a /bin/sh script (system_env).
         _detached([config.APPIMAGE or sys.executable, "--restart"], DETACHED | NEW_GROUP,
-                  cwd=str(config.INSTALL), env=dict(os.environ, **INDEPENDENT))
+                  cwd=str(config.INSTALL), env=dict(config.system_env(), **INDEPENDENT))
         return
     _launch_helper(swap=False)
 

@@ -15,6 +15,19 @@ VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 STATIC = ROOT / "static"
 REPO = "Moritz-arts/Sourcerer"
 
+
+def system_env():
+    """The environment for a program of the system's (xdg-open, /bin/sh). PyInstaller points LD_LIBRARY_PATH at Sourcerer's own libraries,
+    older than the system's: with them /bin/sh itself died on CachyOS ("symbol lookup error") and no browser ever opened. Our own children
+    (gallery-dl, QtWebEngineProcess) need the variable, so it is taken out here and not for the whole process."""
+    env = dict(os.environ)
+    if FROZEN and sys.platform.startswith("linux"):
+        env.pop("LD_LIBRARY_PATH", None)
+        if env.get("LD_LIBRARY_PATH_ORIG"):          # what the user had set, kept by PyInstaller
+            env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+    return env
+
+
 # Machine state: never shipped, never replaced by an update.
 # Beside the program wherever that is ours and writable: the repository (Sourcerer_files/Userdata) and
 # the Windows build (Userdata/ next to the executable). Not inside a macOS .app (signed, and read-only

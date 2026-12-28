@@ -78,6 +78,16 @@ def _logging():
         pass
 
 
+class _SystemBrowser(webbrowser.BaseBrowser):
+    """The AppImage's way to the browser: xdg-open without Sourcerer's own libraries (config.system_env). False: webbrowser tries its next one."""
+    def open(self, url, new=0, autoraise=True):
+        try:
+            subprocess.Popen(["xdg-open", url], env=config.system_env(), stdin=subprocess.DEVNULL, start_new_session=True)
+            return True
+        except OSError:
+            return False
+
+
 def _after_update():
     """The update helper's last run, once, as a line in the activity log -- also
     when Sourcerer was started by hand afterwards, because the helper could not."""
@@ -346,6 +356,8 @@ def main(argv=None):
     parser.add_argument("--background", action="store_true", help="no window: serve and refresh in the background (what starting with Windows does)")
     args = parser.parse_args(argv)
 
+    if config.FROZEN and sys.platform.startswith("linux"):       # every webbrowser.open, pywebview's too, goes through it
+        webbrowser.register("sourcerer", None, _SystemBrowser(), preferred=True)
     if config.FROZEN:                       # launch.py does both for the launchers
         for _ in range(100 if args.restart else 0):
             if not _running():

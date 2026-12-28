@@ -35,7 +35,14 @@ APPIMAGETOOL = "https://github.com/AppImage/appimagetool/releases/download/conti
 # Files PyInstaller copies that the system already has. Windows 10 and newer ship the Universal C
 # Runtime; its ~40 forwarder DLLs (api-ms-win-*) and ucrtbase.dll are only for Windows 7 and 8, which
 # Python 3.12 and WebView2 have left behind. Not in the bundle = smaller, and a faster unpack.
-DROP = {"win32": ("api-ms-win-", "ucrtbase.dll")}
+# Linux: the system's graphics drivers load into Sourcerer and are built against the system's own C++ runtime and
+# libgbm; the older copies of the build machine keep them from loading. Every desktop has all three.
+DROP = {"win32": ("api-ms-win-", "ucrtbase.dll"), "linux": ("libstdc++.so", "libgcc_s.so", "libgbm.so")}
+
+# What Qt's xcb plugin loads. PyInstaller only warns about a library the build machine lacks and leaves it out: up to v1.128 Mint
+# and Zorin had no libxcb-cursor, and on CachyOS the system's new libxkbcommon-x11 met our old libxkbcommon and Qt aborted.
+XCB = ("libxkbcommon.so.0", "libxkbcommon-x11.so.0", "libxcb-cursor.so.0", "libxcb-icccm.so.4", "libxcb-image.so.0",
+       "libxcb-keysyms.so.1", "libxcb-render-util.so.0", "libxcb-util.so.1", "libxcb-xkb.so.1")
 
 
 def freeze(out, onefile):
@@ -131,6 +138,9 @@ def macos(out, assets, version):
 def linux(out, assets, version):
     # The AppImage: the unpacked program inside, so it starts at once from its mount.
     bundle = freeze(out, onefile=False) / "Sourcerer"
+    missing = [lib for lib in XCB if not (bundle / "Sourcerer_files" / lib).exists()]
+    if missing:
+        sys.exit("not in the bundle, install their packages (build-exe.yml): " + ", ".join(missing))
     with tempfile.TemporaryDirectory() as tmp:
         appdir = pathlib.Path(tmp) / "Sourcerer.AppDir"
         shutil.copytree(bundle, appdir / "usr" / "bin", symlinks=True)
