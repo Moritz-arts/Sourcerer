@@ -12,6 +12,10 @@ Three engines run nearly every booru, each with a JSON API of its own:
   gelbooru  Gelbooru 0.2: index.php?page=dapi, paged with the tag id:<N.
   moebooru  yande.re, konachan: post.json, paged with id:<N as well.
 
+rule34.us is none of them and has no API ("rule34us"): its search pages are read
+as HTML (id:<N too), and the page of a post names its file, asked for when the
+file is fetched (resolve).
+
 Every listing is newest first; the cursor is the lowest id seen, so posts
 added meanwhile cannot shift a page. Files are the originals (file_url),
 keyed by the post id -- "booru:<host>:<id>", forever.
@@ -25,6 +29,7 @@ request to the site, files included, as a forum's does -- never a Basic header.
 """
 import base64
 import datetime
+import functools
 import html
 import json
 import re
@@ -63,6 +68,7 @@ BOORUS = {
                      "https://gelbooru.com/index.php?page=account&s=options", None),
     "rule34.xxx": ("gelbooru", "Rule 34", "required",
                    "https://rule34.xxx/index.php?page=account&s=options", "api.rule34.xxx"),
+    "rule34.us": ("rule34us", "rule34.us", None, None, None),
     "safebooru.org": ("gelbooru", "Safebooru", None, None, None),
     "xbooru.com": ("gelbooru", "Xbooru", None, None, None),
     "tbib.org": ("gelbooru", "TBIB", None, None, None),
@@ -81,7 +87,7 @@ LOGIN_SITES = [{"host": h, "name": b[1], "kind": "window" if h in WINDOW_HOSTS e
                for h, b in BOORUS.items() if b[2]]
 _WHY = {"required": "%s answers its API only to an account's API key.",
         "recommended": "Logged out, %s leaves out the files of some posts."}
-PAGE = {"danbooru": 200, "e621": 320, "gelbooru": 100, "moebooru": 100}
+PAGE = {"danbooru": 200, "e621": 320, "gelbooru": 100, "moebooru": 100, "rule34us": 42}
 # e621's artist category also holds notes about the post, not people.
 _NOT_ARTISTS = {"conditional_dnp", "sound_warning", "unknown_artist", "anonymous_artist", "third-party_edit",
                 "avoid_posting", "epilepsy_warning", "unknown_artist_signature"}
@@ -120,6 +126,8 @@ def match(url):
     if engine == "gelbooru":
         return path.endswith("/index.php") and query.get("page") == "post" and \
             bool(query.get("tags") or (query.get("s") == "view" and query.get("id")))
+    if engine == "rule34us":
+        return bool(query.get("q") if query.get("r") == "posts/index" else query.get("r") == "posts/view" and query.get("id"))
     return path == "/post" and bool(query.get("tags"))
 
 
@@ -135,9 +143,12 @@ _OWN_ORDER = ("ordfav:", "ordpool:", "ordfavgroup:")
 
 
 def _tags(url):
-    tags = [t for t in (_query(url).get("tags") or "").split() if not t.lower().startswith(_SORTS)]
+    us = _host(url) == "rule34.us"
+    tags = [t for t in (_query(url).get("q" if us else "tags") or "").split() if not t.lower().startswith(_SORTS)]
     if any(t.lower().startswith(_OWN_ORDER) for t in tags):
         raise ValueError("Sourcerer walks a search newest first; ordfav: and ordpool: cannot be")
+    if us and "~" in tags:                  # {a ~ b} with id:<N finds nothing there: the walk would end after its first page
+        raise ValueError("Sourcerer cannot walk an \"or\" search on rule34.us: add each tag as a source of its own")
     return " ".join(tags)
 
 
@@ -157,6 +168,8 @@ def _search_url(host, engine, tags):
         return "https://%s/posts?tags=%s" % (host, q)
     if engine == "gelbooru":
         return "https://%s/index.php?page=post&s=list&tags=%s" % (host, q)
+    if engine == "rule34us":
+        return "https://%s/index.php?r=posts/index&q=%s" % (host, q)
     return "https://%s/post?tags=%s" % (host, q)
 
 
@@ -169,6 +182,11 @@ def normalize(url):
     m = re.fullmatch(r"/(posts|artists)/([^/]+)", path) if engine in ("danbooru", "e621") else None
     if m and not tags:
         tags = _artist_tag(host, engine, m.group(1), urllib.parse.unquote(m.group(2)))
+    if engine == "rule34us" and not tags and _query(url).get("id"):
+        found = re.search(r'<li class="artist-tag"[^>]*><a href="[^"]*;q=([^"]+)"', _us_page(r="posts/view", id=_query(url)["id"]))
+        if not found:
+            raise ValueError("That post names no artist; paste the artist's tag search instead")
+        tags = urllib.parse.unquote_plus(html.unescape(found.group(1)))
     if not tags:
         raise ValueError("Paste the artist's tag search from %s" % host)
     return _search_url(host, engine, tags)
@@ -363,6 +381,8 @@ def _posts(host, engine, tags, before, limit):
         tags = "%s id:<%d" % (tags, before)
     if engine == "gelbooru":
         return _gelbooru(host, tags, 0, limit)
+    if engine == "rule34us":
+        return _us_posts(tags)
     api = BOORUS.get(host, (None,) * 5)[4] or host
     return net.get_json("https://%s/post.json" % api, {"tags": tags, "limit": limit}) or []
 
@@ -389,6 +409,50 @@ def _gelbooru(host, tags, pid, limit, data=None):
     return [data] if isinstance(data, dict) else data
 
 
+# ---- rule34.us: pages, no API ------------------------------------------------------------
+
+_US_POST = re.compile(r'<a id="(\d+)"[^>]*><img\s[^>]*?src="([^"]+)"[^>]*?title="([^"]*)"')
+_US_FILE = re.compile(r'<source src="([^"]+)"|<img src="(https?://[^"]+/images/[^"]+)"')
+
+
+def _us_page(**params):
+    return net.get_text("https://rule34.us/index.php", params)[0]
+
+
+def _us_posts(tags):
+    """A page of the search, always 42 posts: their ids, small pictures and tags -- neither the file nor its type nor a date."""
+    text = _us_page(r="posts/index", q=tags)
+    posts = [{"id": i, "thumb": html.unescape(thumb), "tags": html.unescape(title).split(", ")} for i, thumb, title in _US_POST.findall(text)]
+    if not posts and "No results found" not in text:      # its "error loading this page" is a 200 as well, and not the list's end
+        raise RuntimeError("rule34.us: the search page could not be read")
+    return posts
+
+
+@functools.lru_cache(maxsize=256)                         # the viewer, then the download: one request
+def _us_file(post):
+    found = _US_FILE.search(_us_page(r="posts/view", id=post))
+    if not found:
+        raise RuntimeError("rule34.us: the page of post %s names no file" % post)
+    return html.unescape(found.group(1) or found.group(2))
+
+
+def resolve(media):
+    """(address, None) of a rule34.us file, which only its post's page names; None for every other booru: its listing gave the address."""
+    m = re.fullmatch(r"booru:rule34\.us:(\d+)", media.remote_key)
+    return (_us_file(m.group(1)), None) if m else None
+
+
+def _us_media(p):
+    from . import Media
+    md5 = re.search(r"thumbnail_(\w+)\.", p["thumb"])
+    # The tags tell a clip, mostly; one they do not name is found out by the viewer (galMarkVideo). A GIF is tagged "webm" now and then.
+    tags = set(p["tags"])
+    return Media(remote_key="booru:rule34.us:%s" % p["id"], url="", post_url="https://rule34.us/index.php?r=posts/view&id=%s" % p["id"],
+                 posted="", name=p["id"], filename=md5.group(1) if md5 else "", thumb=p["thumb"],
+                 video=bool(tags & {"video", "mp4", "webm"}) and not tags & {"gif", "animated gif"},
+                 preview_headers={})                      # the file's address is not known here: the viewer asks Sourcerer for it
+
+
 def _message(resp):
     try:
         return resp.json().get("message") or resp.reason
@@ -398,6 +462,8 @@ def _message(resp):
 
 def _media(host, engine, p):
     from . import Media
+    if engine == "rule34us":
+        return _us_media(p)
     if engine == "e621":
         f = p.get("file") or {}
         src, ext = f.get("url"), f.get("ext") or ""

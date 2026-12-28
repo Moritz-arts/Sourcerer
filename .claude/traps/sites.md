@@ -97,6 +97,11 @@ Read before working on a new site module, `remote_key`, Mastodon, Misskey, Insta
   can get the artist's tag years later, deep in the id order where the
   early stop never looks: booru sources are walked all the way once a week
   (`FULL_WALK_DAYS`, `sources.walked`).
+- **rule34.us has no API and is no Gelbooru** (`booru.py`, engine `rule34us`; not rule34.xxx: other ids, other files): its search pages are HTML,
+  42 posts each, paged with `id:<N`, without a login. A listing names the small picture (whose name holds the file's md5) and the tags, but no file, type,
+  size or date; the post's page names the file, so `booru.resolve` asks it when the file is fetched (kept per post: the viewer, then the
+  download). The tags tell a clip *mostly*. An "or" search (`{a ~ b}`) finds nothing once `id:<N` is added, so it is refused. A page that failed is
+  a 200 too ("There was an error loading this page"): only "No results found" ends a listing. `checks.py` (`rule34us_checks`).
 - **ATF Booru logs in in a window, not with a key** (`booru.WINDOW_HOSTS`, the user's wish: a real login window).
   `accounts.kind` says "window" for it, so Manage Accounts, the cookies.txt import and `account_for` treat it like a
   cookie site; `_secrets` is None, so no Basic header is ever made of its cookies. A guest gets `_danbooru2_session`
