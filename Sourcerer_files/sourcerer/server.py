@@ -134,8 +134,9 @@ def name_from_url(url):
     named = site.account_name(url) if getattr(site, "account_name", None) else ""
     if named:                                             # a forum's member: "index.php?media/users/name.12" is not "index.php"
         return named
-    tags = (urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("tags") or [""])[0].split()
-    if tags:                                              # a booru's tag search: the first tag
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    tags = (query.get("tags") or query.get("q") or [""])[0].split()
+    if tags:                                              # a booru's tag search: the first tag (rule34.us calls them q)
         return re.sub(r"_\((?:artist|cosplayer)\)$", "", tags[0]).replace("_", " ")
     parts = [p for p in urllib.parse.urlparse(url).path.split("/") if p]
     parts = [p for p in parts if p.lower() not in ("profile", "users", "user", "members", "media",

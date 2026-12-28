@@ -95,7 +95,7 @@ Full list: *Settings › Keyboard & mouse*.
 | **SubscribeStar** | for the posts of your subscriptions |
 | **Kemono** (an archive of Patreon, pixivFanbox, Fantia … posts) | no; with one your favourites join the list |
 | **XenForo** forums (media gallery, attachment browser, albums, threads) | usually yes; behind Cloudflare, *Pass the check only* is enough where the forum shows its pages to visitors |
-| **Boorus** – Danbooru, e621, Gelbooru, Rule 34, yande.re, Konachan … (an artist's tag search) | API key for some |
+| **Boorus** – Danbooru, e621, Gelbooru, Rule 34, rule34.us, yande.re, Konachan … (an artist's tag search) | API key for some |
 
 Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies or read-only tokens in
 `Userdata/`, never a password. It talks only to the sites you add and to GitHub for updates.

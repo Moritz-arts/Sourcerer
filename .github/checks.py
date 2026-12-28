@@ -2789,6 +2789,62 @@ def deviantart_checks():
         _gdl.items, _gdl.available = real
 
 
+def rule34us_checks():
+    """rule34.us, the booru without an API: its links, its search pages, and the file only the post's page names."""
+    from sourcerer import gallery, net, server, sources
+    from sourcerer.sources import booru
+    want = "https://rule34.us/index.php?r=posts/index&q=artist_a"
+    view = '<li class="artist-tag" style="x"><a href="https://rule34.us/index.php?r=posts/index&amp;q=artist_a_%%28artist%%29" >artist a</a></li>%s'
+    row = ('<a id="%d" href="https://rule34.us/index.php?r=posts/view&amp;id=%d"><img  src="https://img2.rule34.us/thumbnails/aa/bb/thumbnail_aabb%d.jpg" '
+           'title="%s" alt="x"/></a>')
+    files = {"9": '<img src="v1/siteL.png"/><img src="https://img2.rule34.us/images/aa/bb/aabb9.png" alt="x">',
+             "8": '<img src="v1/siteL.png"/><source src="https://video.rule34.us/images/a.mp4" type="video/mp4"><source src="https://video.rule34.us/images/a.webm">'}
+    asked, state, real = [], {"broken": False}, net.get_text
+
+    def get_text(url, params=None, headers=None):
+        asked.append(params)
+        if state["broken"]:
+            return "There was an error loading this page.", url
+        if params["r"] == "posts/view":
+            return view % files.get(params["id"], ""), url
+        return {"artist_a": row % (9, 9, 9, "artist a, &gt;:(") + row % (8, 8, 8, "animated, video") + row % (7, 7, 7, "gif, webm")}.get(
+            params["q"], "No results found for this search query!"), url
+    net.get_text = get_text
+    booru._us_file.cache_clear()
+    try:
+        for link in (want, "https://www.rule34.us/index.php?r=posts%2Findex&q=artist_a&page=3"):
+            check(sources.kind_of(link) == "booru" and sources.normalize(link) == want, "rule34.us: a tag search is a source", (sources.kind_of(link), link))
+        check(sources.normalize("https://rule34.us/index.php?r=posts/view&id=9") == want + "_(artist)", "... and a post becomes its artist's tag")
+        check(sources.kind_of("https://rule34.us/index.php?r=comments/list") != "booru" and sources.account_key(want) is None and sources.login_need(want)[0] is None,
+              "another page of the site is no source, and it needs no login")
+        try:
+            booru.profile("https://rule34.us/index.php?r=posts/index&q={artist_a+~+artist_b}")
+            check(False, "an or-search is refused")
+        except ValueError:
+            check(True, "an or-search is refused: it cannot be paged by id")
+        check(server.name_from_url(want) == "artist a" and sources.profile(want)["name"] == "artist a", "a card is named by the tag", server.name_from_url(want))
+        asked.clear()
+        got = [m for page in sources.site_for(want).pages(want) for m in page]
+        check([m.remote_key for m in got] == ["booru:rule34.us:%d" % i for i in (9, 8, 7)] and [a["q"] for a in asked] == ["artist_a", "artist_a id:<7"],
+              "the pages are walked by id, a listing asks for no post", (got, asked))
+        check([m.video for m in got] == [False, True, False] and got[0].filename == "aabb9" and got[0].thumb.endswith("thumbnail_aabb9.jpg"),
+              "the tags tell a clip, the small picture the file's name", got)
+        asked.clear()
+        check(gallery._file_of(booru, got[0], "") == ("https://img2.rule34.us/images/aa/bb/aabb9.png", None) and booru.resolve(got[0]) and len(asked) == 1,
+              "the post's page names the file, asked once", asked)
+        check(booru.resolve(got[1])[0].endswith("a.mp4"), "a clip is its first source")
+        check(booru.resolve(sources.Media("booru:gelbooru.com:9", "https://x/a.jpg", "", "", "9")) is None, "every other booru keeps the address of its listing")
+        for what, run in (("a post without a file", lambda: booru.resolve(got[2])), ("a search page that failed", lambda: (state.update(broken=True), list(booru.pages(want))))):
+            try:
+                run()
+                check(False, "%s is an error" % what)
+            except RuntimeError:
+                check(True, "%s is an error, not an empty answer" % what)
+    finally:
+        net.get_text = real
+        booru._us_file.cache_clear()
+
+
 def more_sites_checks():
     """v0.119: ArtStation, Tumblr, Newgrounds, FurAffinity, Itaku, SubscribeStar, Kemono, Inkbunny. Their links, the keys of their files
     (_listed.py's fields for the seven gallery-dl lists, Tumblr's own reader). (Run once against the real sites -- profile, a page, a download --
@@ -6380,7 +6436,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

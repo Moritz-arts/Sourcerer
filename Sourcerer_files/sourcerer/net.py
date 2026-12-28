@@ -74,7 +74,7 @@ HOSTS = {"www.pixiv.net": (1, 1.5), "i.pximg.net": (2, 0.4), "www.patreon.com": 
          # The boorus' APIs: e621 asks for at most one request a second, the others
          # are run by volunteers on donated servers.
          "danbooru.donmai.us": (1, 1.0), "safebooru.donmai.us": (1, 1.0), "e621.net": (1, 1.0),
-         "gelbooru.com": (1, 1.0), "api.rule34.xxx": (1, 1.0),
+         "gelbooru.com": (1, 1.0), "api.rule34.xxx": (1, 1.0), "rule34.us": (1, 1.0),
          "safebooru.org": (1, 1.0), "yande.re": (1, 1.0), "konachan.com": (1, 1.0),
          "konachan.net": (1, 1.0), "www.sakugabooru.com": (1, 1.0), "aibooru.online": (1, 1.0),
          "xbooru.com": (1, 1.0), "tbib.org": (1, 1.0), "hypnohub.net": (1, 1.0), "booru.allthefallen.moe": (1, 1.0),
