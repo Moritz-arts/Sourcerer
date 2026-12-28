@@ -231,7 +231,7 @@ def _open(path):
     if sys.platform == "win32":
         os.startfile(path)
     else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], env=config.system_env())
 
 
 def _shutdown():

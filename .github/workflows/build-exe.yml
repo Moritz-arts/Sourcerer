@@ -85,6 +85,12 @@ jobs:
       - name: Install the packages Sourcerer needs, and PyInstaller
         run: python -m pip install -r Sourcerer_files/requirements.txt "pyinstaller>=6.22.3"
 
+      - name: Install the libraries of Qt's window that the AppImage carries (build.py, XCB)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 libxcb-xkb1
+
       - name: Install Inno Setup (the Windows installer)
         if: runner.os == 'Windows'
         run: |

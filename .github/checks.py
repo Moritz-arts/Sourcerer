@@ -4894,6 +4894,28 @@ def installed_checks():
         check(updater.installed() is False, "a copy run from source is never an installed copy")
 
 
+def system_env_checks():
+    """What the AppImage starts of the system's -- the browser, the file manager, its own AppRun -- must not get Sourcerer's own libraries."""
+    import subprocess
+    from unittest import mock
+    from sourcerer import config, desktop
+    ours = {"LD_LIBRARY_PATH": "/tmp/.mount_S/usr/bin/Sourcerer_files"}
+    with mock.patch.object(config, "FROZEN", True), mock.patch.object(sys, "platform", "linux"):
+        with mock.patch.dict("os.environ", ours):
+            check("LD_LIBRARY_PATH" not in config.system_env(), "a system program does not get the AppImage's own libraries")
+            seen = []
+            with mock.patch.object(subprocess, "Popen", lambda args, **k: seen.append((args, k["env"]))):
+                opened = desktop._SystemBrowser().open("http://127.0.0.1:1/")
+            check(opened and seen[0][0] == ["xdg-open", "http://127.0.0.1:1/"] and "LD_LIBRARY_PATH" not in seen[0][1],
+                  "... nor does the browser it opens", seen and seen[0][0])
+            with mock.patch.object(subprocess, "Popen", side_effect=FileNotFoundError):
+                check(desktop._SystemBrowser().open("http://127.0.0.1:1/") is False, "without xdg-open the next browser is tried")
+        with mock.patch.dict("os.environ", dict(ours, LD_LIBRARY_PATH_ORIG="/opt/mine")):
+            check(config.system_env()["LD_LIBRARY_PATH"] == "/opt/mine", "a library path the user had set is given back")
+    with mock.patch.object(config, "FROZEN", False), mock.patch.dict("os.environ", {"LD_LIBRARY_PATH": "/opt/mine"}):
+        check(config.system_env()["LD_LIBRARY_PATH"] == "/opt/mine", "a start from source leaves the environment alone")
+
+
 def bundle_update_checks():
     """An AppImage and a macOS app update themselves: the release's file of this system, checked against GitHub's SHA-256, put in place of the old one
     (the AppImage renamed over itself, the app swapped by a shell script once Sourcerer has closed, which starts the old app again when the swap fails),
@@ -6358,7 +6380,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
