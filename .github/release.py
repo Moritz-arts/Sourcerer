@@ -221,6 +221,7 @@ DOWNLOADS = [
     ("Windows", [("installer", "Sourcerer-Windows.exe", "Sourcerer-Setup.exe")]),
     ("macOS", [("Apple silicon", "Sourcerer-macOS-arm64.dmg", ""), ("Intel", "Sourcerer-macOS-x86_64.dmg", "")]),
     ("Linux", [("AppImage", "Sourcerer-Linux.AppImage", "Sourcerer-x86_64.AppImage")]),
+    ("Android 7+", [("phones and tablets, 64-bit", "Sourcerer-Android.apk", "")]),
     ("With Python 3.11+", [("any system, updates itself", "Sourcerer.zip", "")]),
 ]
 

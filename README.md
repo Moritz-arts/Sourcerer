@@ -13,7 +13,7 @@
 
 **One card per artist, every place they post.** Sourcerer follows an artist across sites, shows all their
 posts in one timeline, and downloads the originals into your library folder (a [TrackImage](https://github.com/Moritz-arts/TrackImage)
-library works as it is) — each picture once, even if it is posted on several sites. Windows, macOS, Linux. Early development.
+library works as it is) — each picture once, even if it is posted on several sites. Windows, macOS, Linux, Android. Early development.
 
 ## Download
 
@@ -22,12 +22,16 @@ library works as it is) — each picture once, even if it is posted on several s
 | **Windows** | [Sourcerer-Windows.exe](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Windows.exe) (installer) | by itself |
 | **macOS** | [Sourcerer-macOS-arm64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-arm64.dmg) (Apple silicon) · [Sourcerer-macOS-x86_64.dmg](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-macOS-x86_64.dmg) (Intel) | by itself (keep the app in Applications) |
 | **Linux** | [Sourcerer-Linux.AppImage](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Linux.AppImage) | by itself |
+| **Android** 7+ (64-bit) | [Sourcerer-Android.apk](https://github.com/Moritz-arts/Sourcerer/releases/latest/download/Sourcerer-Android.apk) | *Settings › Updates* opens the download |
 
 Nothing else to install, and your logins, cards and settings stay through every update. All files of a version: [Releases](https://github.com/Moritz-arts/Sourcerer/releases/latest).
 The files are not signed, so the first start shows a warning once:
 **Windows** – *More info › Run anyway*. **macOS** – Control-click the app › *Open* (macOS 15: *System Settings ›
 Privacy & Security › Open Anyway*). **Linux** – `chmod +x` the AppImage; it needs `fuse3`, which
-desktop systems have.
+desktop systems have. **Android** – allow your browser to install apps when it asks.
+
+**On a phone** pictures go to `Download/Sourcerer`; for another folder (*Settings › Library › Browse*) Android asks once to let Sourcerer use all files.
+Downloads go on while you use other apps; swiped away, Sourcerer finishes what it is downloading and ends. *Automatic refresh* works while it is open or behind other apps.
 
 **Linux window:** the AppImage brings what its window needs. Started from Sourcerer.zip, the window needs a few system libraries. On Debian/Ubuntu:
 
@@ -107,6 +111,7 @@ Logins open the site's own login page inside Sourcerer. Sourcerer keeps cookies 
 | Windows | the `Userdata` folder next to the program |
 | macOS | `~/Library/Application Support/Sourcerer` (downloads: `~/Pictures/Sourcerer`) |
 | Linux AppImage | `~/.local/share/Sourcerer` |
+| Android | inside the app, closed to other apps; uninstalling deletes it (downloads stay in `Download/Sourcerer`) |
 | With Python | `Sourcerer_files/Userdata` |
 
 What is inside the data folder: `sourcerer.db` (cards, sources, what was downloaded, the newest posts of each source as text, settings; `-wal` and `-shm` are its journal), `Accounts/` (logins: cookies and
@@ -114,7 +119,7 @@ tokens, never passwords), `Artists/` (profile pictures, 128 px, one file per art
 Thumbnails and previews of posts are never saved: they are fetched when you look and kept in memory only.
 
 *Settings › Updates* tells you when a release is out. **Stable** is the latest release, **Beta** is the newest version (the Windows app takes it from the one *Beta* release).
-**Install** does everything, on every system: the new version takes the old one's place and your data stays. An app macOS runs from the disk image, or from a folder you cannot write to, says so — then replace it by hand.
+**Install** does everything on a computer (on Android it downloads the new version, which you open to install): the new version takes the old one's place and your data stays. An app macOS runs from the disk image, or from a folder you cannot write to, says so — then replace it by hand.
 Copy the data folder to back everything up.
 
 ## Gentle with sites

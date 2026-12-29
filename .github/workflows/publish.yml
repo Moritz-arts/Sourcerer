@@ -138,6 +138,7 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/build-exe.yml
+    secrets: inherit                 # (the key the Android app is signed with)
     with:
       ref: ${{ needs.release.outputs.tag }}
       release: ${{ needs.release.outputs.tag }}

@@ -3,6 +3,7 @@
 #   Windows   Sourcerer-Windows.exe (installer)
 #   macOS     Sourcerer-macOS-arm64.dmg and Sourcerer-macOS-x86_64.dmg
 #   Linux     Sourcerer-Linux.AppImage
+#   Android   Sourcerer-Android.apk (.github/android: no PyInstaller there, a job of its own below)
 #   (no portable copies: the user, 2026-11-30)
 #
 # Built with PyInstaller, one runner per system (.github/exe/build.py), then each file is
@@ -27,6 +28,7 @@ on:
   pull_request:
     paths:
       - ".github/exe/**"
+      - ".github/android/**"
       - ".github/workflows/build-exe.yml"
       - "Sourcerer_files/**"
   release:
@@ -120,6 +122,80 @@ jobs:
         if: ${{ env.RELEASE != '' && env.RELEASE != 'beta' }}
         run: |
           gh release upload "$RELEASE" build-exe/assets/* --clobber
+
+  # The Android app. Not for Beta, like macOS and Linux. An update installs over the old app only when both carry the same signature: the key is
+  # in the repository's secrets (ANDROID_KEYSTORE, the file as base64, and ANDROID_KEYSTORE_PASSWORD), and a release without it gets no APK.
+  android:
+    name: Android
+    if: ${{ inputs.release != 'beta' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE: ${{ inputs.release || inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || inputs.tag || github.event.release.tag_name || github.sha }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+
+      - name: Install the parts of the Android SDK that are used
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdk" --licenses > /dev/null
+          "$sdk" "platforms;android-35" "build-tools;36.1.0" "ndk;27.3.13750724" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64" > /dev/null
+
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/key"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/key"
+          elif [ -n "$RELEASE" ]; then
+            echo "::error::The repository has no secret ANDROID_KEYSTORE: an APK signed with another key could never be updated."
+            exit 1
+          fi
+          python .github/android/build.py build-android
+
+      - name: Use it on an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          # Named, or avdmanager puts the phone under $XDG_CONFIG_HOME and the emulator looks under $HOME.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "system-images;android-34;google_apis;x86_64" -d pixel_6
+          emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 2; done' || { tail -50 emulator.log; exit 1; }
+          python .github/android/smoke.py build-android/assets/Sourcerer-Android.apk build-android/screenshots
+          adb uninstall io.github.moritzarts.sourcerer
+          python .github/android/smoke.py build-android/assets/Sourcerer-Android.apk build-android/screenshots/arm64 arm64-v8a
+
+      - name: Keep the file as a workflow artifact (pull requests), and the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Sourcerer-android
+          path: |
+            build-android/assets
+            build-android/screenshots
+
+      - name: Attach it to the release
+        if: ${{ env.RELEASE != '' }}
+        run: gh release upload "$RELEASE" build-android/assets/* --clobber
 
   # Files first, the version last: the notes name ONE version, and an installer still the older one would be
   # installed, read the newer number and offer the same update again. A failed build keeps Beta where it was.

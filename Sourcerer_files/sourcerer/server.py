@@ -5,6 +5,7 @@ another machine.
 """
 import collections
 import datetime
+import hmac
 import io
 import json
 import math
@@ -231,6 +232,9 @@ def _open(path):
     os.makedirs(path, exist_ok=True)
     if sys.platform == "win32":
         os.startfile(path)
+    elif sys.platform == "android":
+        import webview
+        webview.show_folder(path)
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], env=config.system_env())
 
@@ -326,6 +330,15 @@ def _seen():
 
 
 _LOCAL = ("127.0.0.1", "localhost")
+_APP_KEY = os.environ.pop("SOURCERER_KEY", "")
+
+
+@app.before_request
+def _app_only():
+    """Android: every app on the phone can reach 127.0.0.1, and they are strangers to each other. The app that started this Sourcerer gave it a
+    key and its own page a cookie with it (Server.java, unlock); a request without it is another app's."""
+    if _APP_KEY and not hmac.compare_digest(request.cookies.get("sourcerer_app", "").encode(), _APP_KEY.encode()):
+        abort(403)
 
 
 @app.before_request
@@ -537,7 +550,7 @@ def state():
                    fields=[{"label": label, "example": example, "logged_in": on.get(label, False)}
                            for label, example in sources.FIELDS],
                    logins=accounts.problems(rows), pauses=net.pauses(),
-                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, autostart=autostart.supported(), autostart_when=autostart.when(), **window_state())
+                   artists=_artists(), apart=_apart(), sync=sync.status(), window=WINDOW is not None, android=sys.platform == "android", autostart=autostart.supported(), autostart_when=autostart.when(), **window_state())
 
 
 # ---- artist cards --------------------------------------------------------------

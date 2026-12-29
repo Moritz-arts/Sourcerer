@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7: no adaptive icons. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item><shape android:shape="oval"><solid android:color="@color/midnight"/><size android:width="96dp" android:height="96dp"/></shape></item>
+  <item android:drawable="@drawable/glyph"/>
+</layer-list>

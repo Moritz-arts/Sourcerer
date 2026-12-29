@@ -815,3 +815,49 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .find-item .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .find-item .who b, .find-item .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .find-item .who small { color: var(--text-secondary); }
+
+/* ---- fingers and phones --------------------------------------------------------------------------------------------------------------
+   The mockups are a desktop window's; a phone (the Android app, a narrow window) keeps their parts and shows fewer at once. */
+#br-artists { display: none; }
+.gal-stage img { touch-action: none; }                                    /* (app.js moves and zooms it) */
+@media (hover: none) { .gal-dl { opacity: 1; } .gal-fname { display: none; } }       /* no pointer to bring them out: the arrow stays, the name is in the picture's menu */
+/* Android: the program's own folders are closed to file managers, and there is no keyboard. */
+html.android [data-open=accounts], html.android [data-open=logs], html.android .rail [data-pane=keys] { display: none; }
+@media (max-width: 640px) {
+  .toolbar { gap: 6px; padding: 7px 10px; }
+  .toolbar .brand, .toolbar > .grow { display: none; }
+  .views { flex: 1; margin-left: 2px; }
+  .views button { flex: 1 1 auto; justify-content: center; padding: 6px 2px; font-size: 12px; }
+  #btn-accounts, #br-select, #br-auto { font-size: 0; }                  /* icon only; the name stays for a screen reader */
+  #btn-accounts, #br-select { gap: 0; padding: 6px 8px; }
+  #btn-accounts .count { position: absolute; top: -5px; right: -5px; }
+  /* The artists or the pictures, not both. */
+  #br-artists { display: inline-flex; }
+  .browse.side .br-main, .browse:not(.side) .br-side { display: none; }
+  .br-side { width: 100%; border: none; }
+  .br-order { flex-direction: row; }
+  .br-order #br-sort { flex: 1; }
+  .br-head { padding: 8px 10px; }
+  .br-title { font-size: 18px; max-width: 52vw; }
+  .br-avatar .avatar { width: 36px; height: 36px; font-size: 13px; }
+  .br-head > .grow { display: none; }
+  .gal-sources { flex: 1 1 100%; margin-left: 0; }
+  .gal-body { padding: 8px; }
+  .menu.gal-when-pop { right: auto; left: 0; }
+  .sel-bar { left: 8px; right: 8px; transform: none; flex-wrap: wrap; }
+  .gal-grid:not(.justified) { grid-template-columns: repeat(auto-fill, minmax(calc(var(--gal, 200px) * .75), 1fr)); }       /* two beside each other at the usual size */
+  .gal-bar { flex-wrap: wrap; padding: 8px 10px; }
+  .gal-bar .gal-who { flex: 1; min-width: 0; }
+  .gal-bar > .grow, .gal-bar > :is(#gal-info, #gal-react, [data-gal=post], [data-gal=download]) { order: 1; }       /* the X stays in the first row */
+  .gal-stage { padding: 96px 0 8px; }
+  .gal-nav { position: absolute; top: 96px; bottom: 60px; width: 44px; z-index: 1; }
+  .gal-nav.next { right: 0; }
+  .gal-about { left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
+  .av-who .avatar { width: 64px; height: 64px; font-size: 22px; }
+  .av-name { font-size: 20px; }
+  .av-site .ic.logo { width: 24px; height: 24px; }
+  .av-card { padding: 12px; }
+  .panes { padding: 4px 14px 22px; }
+  .dlg, .dlg.wide, .dlg.accounts { width: calc(100vw - 16px); max-width: none; }
+  .toasts { left: 12px; right: 12px; }
+}

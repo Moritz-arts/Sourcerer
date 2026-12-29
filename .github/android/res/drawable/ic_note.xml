@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark in one colour, for the notification and themed icons: static/logo.svg's strokes, the brim as an ellipse. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="256" android:viewportHeight="256">
+  <path android:strokeColor="#fff" android:strokeWidth="17" android:pathData="M 24 184 a 104 24 0 1 0 208 0 a 104 24 0 1 0 -208 0"/>
+  <path android:strokeColor="#fff" android:strokeWidth="17" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 60 180 L 112 66 C 120 46 144 36 168 48 C 150 52 148 70 156 90 L 196 180"/>
+  <path android:strokeColor="#fff" android:strokeWidth="15" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M 104 118 L 124 136 L 104 154"/>
+</vector>

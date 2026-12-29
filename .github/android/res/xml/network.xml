@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sourcerer's own page comes from this phone (http://127.0.0.1); everything else stays https. -->
+<network-security-config>
+  <domain-config cleartextTrafficPermitted="true"><domain>127.0.0.1</domain></domain-config>
+</network-security-config>

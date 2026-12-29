@@ -3,7 +3,7 @@ import os
 import pathlib
 import sys
 
-# True in the standalone builds (PyInstaller: Sourcerer.exe, the macOS app, the AppImage): Python
+# True in the standalone builds (PyInstaller: Sourcerer.exe, the macOS app, the AppImage; the Android app, .github/android): Python
 # is inside, there is no venv, no launch.py and no pip. Windows is ONE executable that unpacks itself
 # to a temp folder (ROOT is that folder: static files and VERSION, read only); the AppImage and the
 # macOS app hold the unpacked program (ROOT is inside them).
@@ -39,6 +39,8 @@ if FROZEN and sys.platform == "darwin":
     _HOME_DATA = pathlib.Path.home() / "Library" / "Application Support" / "Sourcerer"
 elif FROZEN and APPIMAGE:
     _HOME_DATA = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local" / "share") / "Sourcerer"
+elif sys.platform == "android":
+    _HOME_DATA = pathlib.Path.home()        # the app's own folder: no other app can read the logins in it
 if _HOME_DATA:
     USERDATA = _HOME_DATA / "Userdata"
 elif FROZEN:
@@ -75,6 +77,8 @@ UPDATE_DIR = USERDATA / "_update"
 # installation, so nothing is written elsewhere without being asked. Where Userdata is out
 # of sight (macOS' Library, a hidden .local) the pictures go to a folder the user can find.
 DEFAULT_LIBRARY = (pathlib.Path.home() / "Pictures" / "Sourcerer") if _HOME_DATA else USERDATA / "Library"
+if sys.platform == "android":
+    DEFAULT_LIBRARY = pathlib.Path(os.environ["SOURCERER_DOWNLOADS"]) / "Sourcerer"      # (the one place an app may fill without asking)
 
 # The crawler convention (as Googlebot's): "Mozilla/5.0 (compatible; ...)" names
 # Sourcerer and where it comes from, and passes the CDNs that challenge any

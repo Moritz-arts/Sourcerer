@@ -1,6 +1,6 @@
 # Working on Sourcerer
 
-An app for Windows, Linux and macOS that keeps per-artist media
+An app for Windows, Linux, macOS and Android that keeps per-artist media
 collections in sync across sites and drops every new file, de-duplicated across
 sources, into a [TrackImage](https://github.com/Moritz-arts/TrackImage) library. Sibling
 project of TrackImage, built the same way: the repository *is* the program —
@@ -63,10 +63,11 @@ into the trap it belongs to (there is no roadmap file any more -- the user, 2026
 its *Done* was the changelog and its *Decisions* are the traps), a plan into the README's
 *Planned* list. If it is only in a chat, it is lost.
 
-## The standalone downloads — Sourcerer-Windows.exe, .dmg, .AppImage
+## The standalone downloads — Sourcerer-Windows.exe, .dmg, .AppImage, .apk
 
 Beside Sourcerer.zip, for people without Python: an installer or app per system, built by PyInstaller (`.github/workflows/build-exe.yml`,
 `.github/exe/`). **No portable copies** (the user, 2026-11-30). How they differ from the repository and every trap: `traps/standalone.md`.
+The Android app is built without PyInstaller (`.github/android/`, the same workflow's job `android`): `traps/android.md`.
 
 ## Layout
 
@@ -88,7 +89,7 @@ Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
 
 Only in the repository, never in the archive (`export-ignore`): `.claude/` (these notes, `traps/`: the traps by area, `design/`: the mockups the window follows),
 `.github/` (the workflows; `checks.py`, `release.py`, `window_test.py`, `measure_speed.py`; `exe/`: `build.py`, `smoke.py`, `Sourcerer.iss`
-and the icons the builds use), `.gitattributes`, `.gitignore`. The launchers stay thin -- finding Python differs per system, everything after
+and the icons the builds use; `android/`: `build.py`, `smoke.py`, the app's `java/`, `res/`, `main.c` and `python/`), `.gitattributes`, `.gitignore`. The launchers stay thin -- finding Python differs per system, everything after
 that lives in `launch.py`, once. A file added, moved or dropped changes this section in the same commit.
 
 The root stays short on purpose, so that starting Sourcerer means picking one
@@ -225,6 +226,7 @@ new trap to it (a new area gets a new file and a row here). A trap that applies 
 | File | Read before working on |
 |---|---|
 | `traps/standalone.md` | the installer, the disk images and the AppImage: PyInstaller, `.github/exe/`, `config.FROZEN`, their self-update |
+| `traps/android.md` | the Android app: `.github/android/`, its stand-in for pywebview, the phone layout |
 | `traps/launchers.md` | the three start scripts and `launch.py`: finding Python, the venv, the console |
 | `traps/updater.md` | `updater.py`, the swap helper, the update archive (the traps inherited from TrackImage and Sourcerer's own) |
 | `traps/page.md` | `static/app.js` / `app.css` in general: preferences, views, the list, keys, logs, the activity bar, CSS traps |
@@ -277,7 +279,7 @@ plain DOM code in `static/app.js`, no framework and no build step.
 There is no test suite yet. Run at least:
 
 ```bash
-python3 -m py_compile .github/*.py .github/exe/*.py Sourcerer_files/*.py Sourcerer_files/sourcerer/*.py Sourcerer_files/sourcerer/sources/*.py
+python3 -m py_compile .github/*.py .github/exe/*.py .github/android/*.py .github/android/python/*.py Sourcerer_files/*.py Sourcerer_files/sourcerer/*.py Sourcerer_files/sourcerer/sources/*.py
 node --check Sourcerer_files/static/app.js
 python3 -c "import yaml; [yaml.safe_load(open(f)) for f in ('.github/workflows/version-bump.yml', '.github/workflows/release-zip.yml', '.github/workflows/build-exe.yml')]"
 sh -n start-linux.sh && sh -n start-macos.command
