@@ -3,6 +3,10 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
+## v1.130 — 2026-12-29
+
+- Boorus: rule34.us is supported, without a login
+
 ## v1.129 — 2026-12-28
 
 - Actions > Delete old releases removes the releases before v1.0 except v0.109 (#138) [skip version]
