@@ -51,6 +51,8 @@ elif sys.platform == "win32":
     ASSET = "Sourcerer-Windows.exe"
 elif sys.platform == "darwin":
     ASSET = "Sourcerer-macOS-%s.dmg" % ("arm64" if platform.machine() == "arm64" else "x86_64")
+elif sys.platform == "android":
+    ASSET = "Sourcerer-Android.apk"         # (by hand: the browser downloads it, Android installs it over the old one)
 else:
     ASSET = "Sourcerer-Linux.AppImage"
 
@@ -431,6 +433,10 @@ def reinstall():
 
 def restart():
     """Start Sourcerer again once this one has closed."""
+    if sys.platform == "android":
+        import webview                      # (the app holds this process: it starts the next one)
+        webview.restart()
+        return
     if config.FROZEN:
         # The new one waits (--restart) until this one no longer answers; started at once it
         # would find this one running and leave. No shell, no helper script: the exe is enough.

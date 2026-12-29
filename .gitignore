@@ -24,5 +24,6 @@ Sourcerer_files.bak/
 Thumbs.db
 desktop.ini
 
-# Output of .github/exe/build.py
+# Output of .github/exe/build.py and .github/android/build.py
 /build-exe/
+/build-android/

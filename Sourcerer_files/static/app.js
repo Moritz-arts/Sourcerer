@@ -153,6 +153,19 @@ function applySettings() {
   $("btn-quit").classList.toggle("hidden", !!S.window);
 }
 
+// Android's Back button (MainActivity.java): closes what lies on top, as Escape does, then goes from an artist's pictures to the list.
+// false: there is nothing to go back from, and the app goes behind the others.
+window.phoneBack = function () {
+  var dialog = document.querySelector("dialog[open]"), narrow = getComputedStyle($("br-artists")).display !== "none";
+  if (!$("menu").classList.contains("hidden") || !$("picmenu").classList.contains("hidden")) closeMenu();
+  else if (dialog) dialog.close();
+  else if (!$("gal-view").classList.contains("hidden")) closeView();
+  else if (G && G.sel && (G.sel.size || S.brSelect)) { S.brSelect = false; G.sel.clear(); selPaint(); }
+  else if (narrow && S.view === "gallery" && !$("browse").classList.contains("side")) $("browse").classList.add("side");
+  else return false;
+  return true;
+};
+
 // ---- artists ---------------------------------------------------------------
 
 // By id from a map that is built again only when the list is a new one (it is asked for per log entry and per queued card).
@@ -327,7 +340,7 @@ function load() {
   lastLoad = Date.now();
   return api("GET", "/api/state" + (S.speed && S.speed.knobs ? "" : "?speed=full")).then(function (d) {
     S.artists = d.artists; S.apart = apartSet(d.apart); S.sync = d.sync; S.library = d.library; S.window = d.window; S.autostart = !!d.autostart; S.autostartWhen = d.autostart_when;
-    S.frame = d.frame; applyFrame();
+    S.frame = d.frame; applyFrame(); document.documentElement.classList.toggle("android", !!d.android);
     S.sep = d.sep; S.sites = d.sites; S.fields = d.fields; S.settings = d.settings; S.speed = Object.assign({}, S.speed && S.speed.knobs ? S.speed : {}, d.speed || {}); S.logins = d.logins || []; S.pauses = d.pauses || [];
     $("version").textContent = "v" + d.version;
     applySettings();
@@ -2077,6 +2090,38 @@ document.addEventListener("mouseup", function () {
   setTimeout(function () { Z.moved = false; }, 0);              // after the click that ends a drag
 });
 
+// Fingers: across changes the picture, or moves it while it is zoomed; two zoom it. (A clip keeps them for its own controls.)
+var T = { at: {}, from: null, pinch: null };
+function fingers() { return Object.keys(T.at).map(function (k) { return T.at[k]; }); }
+function spread(f) { return Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) || 1; }
+$("gal-stage").addEventListener("pointerdown", function (e) {
+  if (e.pointerType !== "touch" || !stageImage()) return;
+  T.at[e.pointerId] = { x: e.clientX, y: e.clientY };
+  var f = fingers();
+  T.from = f.length === 1 ? { x: e.clientX, y: e.clientY, tx: Z.x, ty: Z.y } : null;
+  T.pinch = f.length === 2 ? { gap: spread(f), s: Z.s } : null;
+});
+document.addEventListener("pointermove", function (e) {
+  if (!T.at[e.pointerId]) return;
+  T.at[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (T.pinch) {
+    var f = fingers();
+    zoomAt(T.pinch.s * spread(f) / T.pinch.gap, (f[0].x + f[1].x) / 2, (f[0].y + f[1].y) / 2);
+  } else if (T.from && Z.s > 1) {
+    Z.x = T.from.tx + e.clientX - T.from.x; Z.y = T.from.ty + e.clientY - T.from.y;
+    zoomClamp(zoomBox()); zoomApply();
+  }
+});
+["pointerup", "pointercancel"].forEach(function (kind) {
+  document.addEventListener(kind, function (e) {
+    if (!T.at[e.pointerId]) return;
+    delete T.at[e.pointerId];
+    var dx = T.from ? e.clientX - T.from.x : 0, dy = T.from ? e.clientY - T.from.y : 0;
+    T.from = T.pinch = null;                                     // (the finger left over from a pinch neither moves nor changes the picture)
+    if (kind === "pointerup" && Z.s <= 1 && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
+  });
+});
+
 // The one place a picture is saved from the gallery: the viewer's button and key, the arrow on a tile, the menu and
 // the selection all come here. Resolves to the answer ({item, kept}), rejects with the failure.
 function galFetch(i) {
@@ -2613,6 +2658,7 @@ $("br-list").addEventListener("click", function (e) {
   if (grp) return brFold(grp.dataset.grp);           // a group head folds or opens its artists
   var b = e.target.closest("[data-id]");
   if (!b) return;
+  $("browse").classList.remove("side");
   S.brAt = b.dataset.site || "";
   if (+b.dataset.id !== S.brArtist) browseOpen(+b.dataset.id); else renderBrowseList();      // (the same artist in another group: the mark moves)
 });
@@ -2631,6 +2677,8 @@ function downloadSelected(a) {
     lastKey = ""; return api("GET", "/api/sync");
   }).then(function (s) { S.sync = s; renderBrowseHead(); }).catch(fail).then(function () { b.disabled = false; renderBrowseHead(); });
 }
+// A phone shows the artists or the pictures (app.css, 640 px): this button goes to the list, a tap on an artist and Back's next step leave it.
+$("br-artists").addEventListener("click", function () { $("browse").classList.add("side"); });
 $("br-download").addEventListener("click", function () { artistAct("download", G && G.artist); });
 $("br-auto").addEventListener("click", function () { var a = G && G.artist; if (a) setAuto(a, !a.auto_download); });
 

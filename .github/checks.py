@@ -4258,10 +4258,10 @@ def release_checks():
         rel.ROOT, rel.CHANGELOG = saved[0], saved[3]
 
         # the table of a release
-        names = ["Sourcerer-Windows.exe", "Sourcerer-macOS-arm64.dmg", "Sourcerer-macOS-x86_64.dmg", "Sourcerer-Linux.AppImage", "Sourcerer.zip"]
+        names = ["Sourcerer-Windows.exe", "Sourcerer-macOS-arm64.dmg", "Sourcerer-macOS-x86_64.dmg", "Sourcerer-Linux.AppImage", "Sourcerer-Android.apk", "Sourcerer.zip"]
         table = "\n".join(rel.table("v0.90", None))
-        check(all("/v0.90/%s)" % name in table for name in names) and table.count("](") == 5 + 1 and "Windows.zip" not in table and "tar.gz" not in table and "portable" not in table.lower(),
-              "a release's download table names its five files and no portable copy", table)
+        check(all("/v0.90/%s)" % name in table for name in names) and table.count("](") == 6 + 1 and "Windows.zip" not in table and "tar.gz" not in table and "portable" not in table.lower(),
+              "a release's download table names its six files and no portable copy", table)
         old = "\n".join(rel.table("v0.50", ["Sourcerer-Setup.exe", "Sourcerer-x86_64.AppImage", "Sourcerer.zip"]))
         check("Sourcerer-Setup.exe" in old and "Sourcerer-x86_64.AppImage" in old and "dmg" not in old and "Sourcerer-Windows.exe" not in old,
               "an old release links the names it has and leaves out what it never had", old)
@@ -4970,6 +4970,57 @@ def system_env_checks():
             check(config.system_env()["LD_LIBRARY_PATH"] == "/opt/mine", "a library path the user had set is given back")
     with mock.patch.object(config, "FROZEN", False), mock.patch.dict("os.environ", {"LD_LIBRARY_PATH": "/opt/mine"}):
         check(config.system_env()["LD_LIBRARY_PATH"] == "/opt/mine", "a start from source leaves the environment alone")
+
+
+def android_checks():
+    """The Android app (.github/android): its stand-in for pywebview against a made-up app at the other end of the pipe, a cookie's domain told from
+    what Android names, the key only the app's own page has, and what the program does differently there."""
+    import os
+    import subprocess
+    from unittest import mock
+    from sourcerer import server
+    here = pathlib.Path(__file__).resolve().parent / "android/python"
+    talk = """
+import sys, threading, webbrowser
+import webview
+main = webview.create_window("Sourcerer", "http://127.0.0.1:1/", width=1)
+login = webview.create_window("Log in", "https://www.example.com/login")
+print("a stray print")
+closed = threading.Event()
+login.events.closed += closed.set
+jars = {name: (m.value, m["domain"]) for jar in login.get_cookies() for name, m in jar.items()}
+webbrowser.open("https://example.org/")
+print(login.evaluate_js("1 + 1"), jars, closed.wait(5), main.create_file_dialog("folder"), file=sys.stderr)
+"""
+    jars = {"https://www.example.com/login": "sid=a=b; own=1; both=2", "https://sourcerer-look.example.com/": "sid=a=b", "https://sourcerer-look.www.example.com/": "sid=a=b; both=2"}
+    app = subprocess.Popen([sys.executable, "-c", talk], env=dict(os.environ, PYTHONPATH=str(here), PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1"), text=True,
+                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    heard = []
+    for line in app.stdout:
+        said = json.loads(line)
+        heard.append(said["do"])
+        value = {"url": "https://www.example.com/login", "js": 2, "folder": "/storage/emulated/0/Pictures", "cookies": jars.get(said.get("url"))}.get(said["do"])
+        if "id" in said:
+            app.stdin.write(json.dumps({"id": said["id"], "value": value}) + "\n")
+        if said["do"] == "js":
+            app.stdin.write('{"event": "closed", "win": 1}\n')
+        app.stdin.flush()
+    err = app.stderr.read()
+    app.wait(20)
+    check(heard[:2] == ["open", "open"] and "browse" in heard and "a stray print" in err, "Android: windows and links go to the app, a stray print() does not", heard)
+    check("2 {'sid': ('a=b', '.example.com'), 'own': ('1', 'www.example.com'), 'both': ('2', '.www.example.com')} True ['/storage/emulated/0/Pictures']" in err,
+          "Android: a page's answer, its cookies with the domain they belong to, a closed window and a picked folder come back", err[-400:])
+    with mock.patch.object(server, "_APP_KEY", "k3y"):
+        page = server.app.test_client()
+        codes = [page.get(p, base_url="http://127.0.0.1").status_code for p in ("/", "/api/ping", "/static/app.js")]
+        page.set_cookie("sourcerer_app", "k3y", domain="127.0.0.1")
+        check(codes == [403, 403, 403] and page.get("/api/ping", base_url="http://127.0.0.1").status_code == 200, "Android: only the app's own page reaches Sourcerer, no other app", codes)
+    check(server.app.test_client().get("/api/ping", base_url="http://127.0.0.1").status_code == 200, "... and a computer's Sourcerer asks for no key")
+    script = "import sys; sys.platform = 'android'; sys.frozen = True; from sourcerer import config, updater, autostart; " \
+             "print(config.USERDATA, config.DEFAULT_LIBRARY, updater.ASSET, updater.HAS_BETA, updater.updates_itself(), autostart.supported())"
+    out = subprocess.run([sys.executable, "-c", script], cwd=str(WORK / "Sourcerer_files"), capture_output=True, text=True, env=dict(os.environ, HOME="/data/app", SOURCERER_DOWNLOADS="/shared/Download"))
+    check(out.stdout.split() == ["/data/app/Userdata", "/shared/Download/Sourcerer", "Sourcerer-Android.apk", "False", "False", "False"],
+          "Android: data in the app's own folder, pictures in Download, updates by hand", out.stdout + out.stderr[-300:])
 
 
 def bundle_update_checks():
@@ -6436,7 +6487,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

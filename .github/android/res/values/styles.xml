@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page's own surfaces and accent (static/app.css). -->
+<resources>
+  <color name="bar">#fcfcfb</color>
+  <color name="text">#1a1a19</color>
+  <color name="midnight">#15122E</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/bar</item>
+    <item name="android:statusBarColor">@color/bar</item>
+    <item name="android:navigationBarColor">@android:color/black</item>
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:colorAccent">#6038F0</item>
+  </style>
+</resources>
