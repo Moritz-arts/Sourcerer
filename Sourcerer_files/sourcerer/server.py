@@ -24,6 +24,7 @@ import requests
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 from . import accounts, autostart, avatars, config, db, follows, gallery, imaging, net, recommend, security, social, sources, sync, tray, updater
+from .sources import booru
 
 log = logging.getLogger(__name__)
 app = Flask(__name__, static_folder=None)
@@ -1069,6 +1070,23 @@ def recommended_picture(generation, n):
 def search_artists():
     """Accounts by name on Mastodon, Misskey and Bluesky, through the user's logins: for "Find an artist"."""
     return _social(lambda: {"found": social.search(str(_body().get("q") or ""))})
+
+
+@app.get("/api/search/tags")
+def search_tags():
+    """Tags of one booru by name ("Find an artist", ?on=<host>&q=); without a host, the boorus that can be asked."""
+    host, query = request.args.get("on") or "", request.args.get("q") or ""
+    if not host:
+        return jsonify(boorus=[{"host": h, "name": b[1]} for h, b in booru.BOORUS.items()])
+    if host not in booru.BOORUS:
+        return jsonify(error="Sourcerer does not know this booru."), 400
+    # (what stands in the way of a card of it: rule34.xxx and Gelbooru list posts only with an API key)
+    need, why = booru.login_need("https://%s/" % host)
+
+    def ask():
+        with net.interactive():                # (somebody waits: ahead of a sync that lists the same booru)
+            return {"found": booru.find(host, query), "note": why if need == "required" and not accounts.logged_in("booru:" + host) else ""}
+    return _social(ask)
 
 
 @app.post("/api/artists/<int:artist_id>/merge")

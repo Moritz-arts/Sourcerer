@@ -2959,6 +2959,40 @@ def pawchive_checks():
           and net.HOSTS[".pawchive.pw"] == (5, 1.0), "its file servers share one lane, the gallery's large views too; the small pictures do not", [(l.host, l.preview) for l in lanes])
 
 
+def booru_find_checks():
+    """v1.132: Find an artist or a tag asks one booru for its tags, each engine in its own way, and hands back searches a card can take as they are."""
+    from sourcerer import sources
+    from sourcerer.sources import booru
+    client, real, asked = server.app.test_client(), net.get_json, []
+    dan = [{"name": "foo_series", "category": 3, "post_count": 900}, {"name": "foo_(artist)", "category": 1, "post_count": 12}, {"name": "foo_empty", "category": 1, "post_count": 0}]
+    gel = [{"value": "foo", "label": "foo", "category": "artist", "post_count": "7"}, {"value": "foo_&_bar", "label": "x", "category": "metadata", "post_count": "9"}]
+    answers = {"danbooru.donmai.us": dan, "e621.net": {"tags": []}, "gelbooru.com": gel, "rule34.us": [{"name": "foo", "category": "character", "post_count": "3"}],
+               "yande.re": [{"name": "foo", "type": 1, "count": 5}], "safebooru.org": [{"value": "foo", "label": "foo (1778)"}, {"value": "foo_(x)", "label": "foo_(x) (4)"}],
+               "api.rule34.xxx": [{"value": "d&#039;foo", "label": "d&#039;foo (2)"}]}
+    net.get_json = lambda url, params=None, **k: (asked.append((url, params)), answers[url.split("/")[2]])[1]
+    try:
+        got = {h: booru.find(h, " Foo  Bar ") for h in ("danbooru.donmai.us", "e621.net", "e926.net", "gelbooru.com", "rule34.us", "yande.re", "safebooru.org", "rule34.xxx")}
+        check([(t["name"], t["handle"], t["kind"], t["count"]) for t in got["danbooru.donmai.us"]] == [("foo", "foo_(artist)", "Artist", 12), ("foo series", "foo_series", "Series", 900)],
+              "a booru's artists come first, a tag without posts not at all", got["danbooru.donmai.us"])
+        check(got["e621.net"] == got["e926.net"] == [] and got["rule34.us"][0]["kind"] == "Character" and got["yande.re"][0]["kind"] == "Artist"
+              and [(t["kind"], t["count"]) for t in got["safebooru.org"]] == [("", 1778), ("", 4)] and got["rule34.xxx"][0]["handle"] == "d'foo"
+              and [t["kind"] for t in got["gelbooru.com"]] == ["Artist", "Tag"], "each engine's own list is read", got)
+        check(all("foo_bar" in str(p) for _u, p in asked) and not booru.find("yande.re", "a"), "the words are one tag, a single letter is not asked", asked)
+        check(all(sources.kind_of(t["url"]) == "booru" and sources.normalize(t["url"]) == t["url"] and booru._tags(t["url"]) == t["handle"] for found in got.values() for t in found),
+              "a result is a search a card stores unchanged, whatever signs the tag holds", [t["url"] for found in got.values() for t in found])
+        d = client.get("/api/search/tags").get_json()
+        check({b["host"] for b in d["boorus"]} == set(booru.BOORUS), "the page is told which boorus there are")
+        d = client.get("/api/search/tags?on=gelbooru.com&q=foo").get_json()
+        check(d["found"][0]["handle"] == "foo" and "API key" in d["note"] and not client.get("/api/search/tags?on=yande.re&q=foo").get_json()["note"],
+              "a booru that lists posts only with a key says so", d.get("note"))
+        check(client.get("/api/search/tags?on=evil.example&q=foo").status_code == 400, "an address of no known booru is never asked")
+        net.get_json = lambda *a, **k: json.loads("<html>")
+        r = client.get("/api/search/tags?on=booru.allthefallen.moe&q=foo")
+        check(r.status_code == 502 and "log in" in r.get_json()["error"], "a check page instead of tags is said plainly", r.get_json())
+    finally:
+        net.get_json = real
+
+
 def name_login_checks():
     """v0.119: a login of ArtStation, FurAffinity, Newgrounds, Itaku or Inkbunny is the account's name alone (accounts.NAMED): kept once the site
     shows that account, and its public follow list (gallery-dl's -j, one Queue message per account) becomes listed cards. Kemono's favourites and
@@ -6578,7 +6612,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, booru_find_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

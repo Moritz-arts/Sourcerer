@@ -209,6 +209,44 @@ def _artist_tag(host, engine, what, ref):
     return artists[0]
 
 
+# ---- finding a tag ---------------------------------------------------------------------
+
+_TAG_KINDS = {"1": "Artist", "artist": "Artist", "3": "Series", "copyright": "Series", "4": "Character", "character": "Character"}
+
+
+def find(host, query):
+    """Tags of a booru named like `query`, artists first, then the most used: [{url, name, handle, kind, count}]. The site's own tag list or
+    suggestions, which answer without a login; the sites on Gelbooru's old software do not say what kind a tag is (kind "")."""
+    engine, api = BOORUS[host][0], BOORUS[host][4] or host
+    tag = "_".join(query.lower().split())
+    if len(tag) < 2:
+        return []
+    try:
+        found = _tag_list(host, engine, api, tag)
+    except ValueError as e:                    # no JSON: a page that checks the visitor (ATF Booru shows it to every guest)
+        raise RuntimeError("%s showed a page of its own instead of its tags%s" % (
+            BOORUS[host][1], ": log in to it under Manage Accounts" if host in WINDOW_HOSTS else "")) from e
+    out = [{"url": _search_url(host, engine, name), "name": _QUALIFIER.sub("", name).replace("_", " "), "handle": name, "count": int(count),
+            "kind": "" if kind is None else _TAG_KINDS.get(str(kind), "Tag")} for name, kind, count in ((html.unescape(n), k, c) for n, k, c in found) if int(count) > 0]
+    return sorted(out, key=lambda t: (t["kind"] != "Artist", -t["count"]))
+
+
+def _tag_list(host, engine, api, tag):
+    """[(name, kind as the site says it, posts)]"""
+    if engine in ("danbooru", "e621"):
+        found = net.get_json("https://%s/tags.json" % api, {"search[name_matches]": "*%s*" % tag, "search[order]": "count", "limit": 30}, headers=_auth_headers(api))
+        return [] if isinstance(found, dict) else [(t["name"], t["category"], t["post_count"]) for t in found]       # (e621's empty list is {"tags": []})
+    if engine == "moebooru":
+        return [(t["name"], t["type"], t["count"]) for t in net.get_json("https://%s/tag.json" % api, {"name": tag, "order": "count", "limit": 30})]
+    if engine == "rule34us":
+        return [(t["name"], t["category"], t["post_count"]) for t in net.get_json("https://rule34.us/index.php", {"r": "autocomplete/index", "term": tag})]
+    if host == "gelbooru.com":
+        return [(t["value"], t["category"], t["post_count"]) for t in
+                net.get_json("https://gelbooru.com/index.php", {"page": "autocomplete2", "term": tag, "type": "tag_query", "limit": 30})]
+    # Gelbooru's old software: "kantoku (1778)", the count is in the label
+    return [(t["value"], None, (re.findall(r"\((\d+)\)$", t["label"]) or [0])[0]) for t in net.get_json("https://%s/autocomplete.php" % api, {"q": tag})]
+
+
 # ---- logins ----------------------------------------------------------------------------
 
 def account_key(url):

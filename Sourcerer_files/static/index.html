@@ -386,13 +386,16 @@
 <!-- Merge sources: the cards that look like one artist, found over all of them; each is merged on its own button into the card that stays. -->
 <dialog id="dlg-find" class="dlg">
   <div class="dlg-head">
-    <span>Find an artist</span><span class="grow"></span>
+    <span>Find an artist or a tag</span><span class="grow"></span>
     <button type="button" class="icon flat" data-close aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
   </div>
   <div class="dlg-body">
-    <form id="form-find" class="find-row"><input type="search" id="find-q" placeholder="A name or @handle" autocomplete="off">
+    <form id="form-find" class="find-row"><select id="find-on" aria-label="Where to look"><option value="">Mastodon, Misskey, Bluesky</option></select>
+      <input type="text" id="find-q" aria-label="What to look for" autocomplete="off">
       <button type="submit" class="primary"><svg class="ic"><use href="#i-search"/></svg> Search</button></form>
-    <p class="hint">Asks Mastodon, Misskey and Bluesky through your logins (Manage Accounts). <b>Follow</b> follows the account as you on its
+    <p class="hint hidden" data-find-hint="tags">Asks the booru you picked for its tags, artists first; the search itself needs no login. <b>Add card</b> makes a card that follows
+      the tag's posts, like any artist's.</p>
+    <p class="hint" data-find-hint="names">Asks Mastodon, Misskey and Bluesky through your logins (Manage Accounts). <b>Follow</b> follows the account as you on its
       site, <b>Add card</b> makes an artist card for it. Other sites are not asked: a search or a follow through a browser login can cost the account.</p>
     <div id="find-list" class="find-list"></div>
   </div>

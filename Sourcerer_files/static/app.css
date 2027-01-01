@@ -799,8 +799,9 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .gal-react button.on { background: rgba(255, 154, 46, .25) !important; color: #ffdc7a !important; }
 .gal-react button.on .ic { fill: currentColor; }
 .gal-react small { font-size: 12px; opacity: .85; }
-#form-find.find-row { display: flex; flex-direction: row; align-items: center; gap: 8px; margin-bottom: 8px; }
-#form-find.find-row input { flex: 1; width: auto; }
+#form-find.find-row { display: flex; flex-flow: row wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+#form-find.find-row input { flex: 1 1 160px; min-width: 0; width: auto; }
+#form-find.find-row select { flex: 0 1 200px; min-width: 0; width: auto; }
 #form-find.find-row button { width: auto; flex: none; }
 .find-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
 .find-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }

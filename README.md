@@ -61,6 +61,7 @@ On macOS the script is blocked once: Control-click › *Open*.
 1. **Add an artist.** Paste the links of every place they post — any page of a profile works. A dot per link
    shows whether it answers. Per card you choose a folder, one folder or one per site, and what happens to the
    same picture from several sites (keep all, keep the best, or prefer one *master source*).
+   No link at hand? **Find artist** searches Mastodon, Misskey, Bluesky, or the tags of a booru.
 2. **Log in where a site needs it** (**Manage Accounts**). With *Automatically add artists I follow* on, the accounts a login follows
    appear as cards by themselves — nothing is read or downloaded for them until you open one.
 3. **Browse.** The artist list is on the left, their posts on the right, newest first, straight from the sites;
