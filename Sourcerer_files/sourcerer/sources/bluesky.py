@@ -447,8 +447,10 @@ def react(post_url, what, on):
 
 
 def _entry(a):
+    from . import bio_links
     return {"url": "https://bsky.app/profile/%s" % a["handle"], "name": a.get("displayName") or a["handle"],
-            "handle": "@" + a["handle"], "avatar": a.get("avatar") or "", "note": a.get("description") or ""}
+            "handle": "@" + a["handle"], "avatar": a.get("avatar") or "", "note": a.get("description") or "",
+            "mentions": bio_links(a.get("description")), "following": bool((a.get("viewer") or {}).get("following"))}
 
 
 def search(query):
@@ -463,4 +465,4 @@ def suggestions():
     if not _me():
         return None
     found = _get("app.bsky.actor.getSuggestions", {"limit": 30}).get("actors") or []
-    return [_entry(a) for a in found if a.get("handle") and not (a.get("viewer") or {}).get("following")]
+    return [e for e in (_entry(a) for a in found if a.get("handle")) if not e["following"]]

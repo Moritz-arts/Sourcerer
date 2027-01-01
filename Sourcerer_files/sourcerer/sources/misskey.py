@@ -385,7 +385,8 @@ def search(query):
 def _entry(u, host):
     return {"url": "https://%s/@%s" % (u.get("host") or host, u["username"]),
             "name": re.sub(r":[\w+-]+:", "", u.get("name") or "").strip() or u["username"],
-            "handle": "@%s@%s" % (u["username"], u.get("host") or host), "avatar": u.get("avatarUrl") or "", "note": u.get("description") or ""}
+            "handle": "@%s@%s" % (u["username"], u.get("host") or host), "avatar": u.get("avatarUrl") or "", "note": u.get("description") or "",
+            "links": _links(u), "mentions": _mentions(u), "following": bool(u.get("isFollowing") or u.get("hasPendingFollowRequestFromYou"))}
 
 
 def suggestions(host):

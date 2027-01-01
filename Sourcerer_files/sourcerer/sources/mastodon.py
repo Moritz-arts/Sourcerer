@@ -485,14 +485,23 @@ def search(query):
     server = _mine()
     if not server:
         return []
-    found = _call(server, "GET", "search", {"q": query, "type": "accounts", "resolve": "true", "limit": 10}, version="v2").get("accounts") or []
-    return [_entry(a, server) for a in found if a.get("url")]
+    found = [a for a in _call(server, "GET", "search", {"q": query, "type": "accounts", "resolve": "true", "limit": 10}, version="v2").get("accounts") or []
+             if a.get("url")]
+    mine = set()                                  # an account says nothing of the login: whom it follows is a question of its own, one for all of them
+    if found:
+        try:
+            mine = {r.get("id") for r in _call(server, "GET", "accounts/relationships", {"id[]": [a.get("id") for a in found]}) or []
+                    if r.get("following") or r.get("requested")}
+        except Exception as e:                    # (the results are worth showing without it)
+            log.info("whom the login follows on %s: %s", server, net.reason(e))
+    return [dict(_entry(a, server), following=a.get("id") in mine) for a in found]
 
 
 def _entry(a, server):
     return {"url": a["url"], "name": re.sub(r":[\w+-]+:", "", a.get("display_name") or "").strip() or a.get("username", ""),
             "handle": "@" + a.get("acct", "") + ("" if "@" in a.get("acct", "") else "@" + server),
-            "avatar": "" if (a.get("avatar_static") or "").endswith("/missing.png") else a.get("avatar_static") or "", "note": a.get("note") or ""}
+            "avatar": "" if (a.get("avatar_static") or "").endswith("/missing.png") else a.get("avatar_static") or "", "note": a.get("note") or "",
+            "links": _links(a), "mentions": _mentions(a)}
 
 
 def suggestions(server):
