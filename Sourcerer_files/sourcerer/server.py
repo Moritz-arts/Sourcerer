@@ -944,7 +944,7 @@ def set_favorite(artist_id):
     return jsonify(ok=True, favorite=on)
 
 
-# ---- acting as the user's login: follow, react, search (social.py; Mastodon, Misskey, Bluesky) ----
+# ---- acting as the user's login: follow, react, search (social.py) ----
 
 def _social(fn):
     """A social call's answer, or what kept it from happening, said so the page can show it."""
@@ -965,8 +965,8 @@ def _social(fn):
 
 @app.post("/api/artists/<int:artist_id>/follows")
 def artist_follows(artist_id):
-    """Whether the login follows each of the card's accounts on a site that can be followed from here. One request per such account,
-    asked when the artist is opened. With "source" and "on": follow or unfollow that one account."""
+    """Whether the login follows each of the card's accounts on a site that can be followed from here. One request per account of Mastodon,
+    Misskey and Bluesky, asked when the artist is opened (the others: what their follow list said). With "source" and "on": follow or unfollow that one."""
     body = _body()
     with db.connect() as con:
         rows = [dict(r) for r in con.execute("SELECT id, url FROM sources WHERE artist_id = ?", (artist_id,))]
@@ -1040,12 +1040,38 @@ def recommended_work():
 
 @app.post("/api/recommended/dismiss")
 def recommended_dismiss():
-    """Keep a suggestion out for good; on: false with no url brings every dismissed one back."""
+    """Keep a suggestion's accounts ("urls") out for good; on: false with none brings every dismissed one back."""
     body = _body()
-    url, on = str(body.get("url") or ""), body.get("on", True) is not False
-    if on and not url.startswith("https://"):
+    urls, on = [u for u in body.get("urls") or [] if isinstance(u, str)], body.get("on", True) is not False
+    if on and not (urls and all(u.startswith("https://") for u in urls)):
         abort(400)
-    return jsonify(dismissed=recommend.dismiss(url, on))
+    return jsonify(dismissed=[recommend.dismiss(u, on) for u in urls or [""]][-1])
+
+
+@app.get("/api/recommended/more")
+def recommended_more():
+    """Further accounts of the artists who have a card, from what their profiles said when they were read: no site is asked."""
+    return jsonify(recommend.more())
+
+
+@app.post("/api/artists/<int:artist_id>/accounts")
+def add_account(artist_id):
+    """An account Recommended offered for this card ("url") joins it, as one from a follow list does: the card keeps everything else."""
+    try:
+        url = recommend.listed(str(_body().get("url") or ""), artist_id)
+    except KeyError:
+        abort(404)
+    with db.connect() as con:
+        if not con.execute("SELECT 1 FROM artists WHERE id = ?", (artist_id,)).fetchone():
+            abort(404)
+        other = con.execute("SELECT artist_id FROM sources WHERE lower(url) = ?", (url.lower(),)).fetchone()
+        if other and other[0] != artist_id:
+            return jsonify(error="Another card has this account: Merge sources puts the two together."), 409
+        if not other:
+            con.execute("INSERT INTO sources (artist_id, url, kind) VALUES (?, ?, ?)", (artist_id, url, sources.kind_of(url)))
+            con.execute("UPDATE followed SET own = 1 WHERE url = ?", (url.lower(),))      # added by hand: a logout of the list's login leaves it
+    _background(sync.check_card, artist_id)
+    return jsonify(ok=True)
 
 
 @app.get("/api/recommended/picture/<int:generation>/<int:n>")

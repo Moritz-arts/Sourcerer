@@ -763,7 +763,7 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .av-empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; color: var(--text-muted); }
 @media (max-width: 1180px) { .av-pics { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .av-card { grid-template-columns: 1fr; } }
-/* Recommended: Artists' rows in a group per login, what can be done with the artist under its name (v1.132) */
+/* Recommended: Artists' rows in one list, what can be done with the artist under its name */
 .rec-head #rec-sites { flex: 1 1 260px; margin: 0; }
 .rec-say { margin: 0 2px 6px; color: var(--text-muted); font-size: 13px; }
 .rec-say.bad { color: var(--dot-bad); }
@@ -774,6 +774,13 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .rec-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .rec-acts button { font-size: 12.5px; padding: 4px 10px; }
 .rec-acts .done, .br-follows .done { color: var(--dot-ok); }
+.rec-on { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--text-muted); }
+.rec-acts .ic.logo, .br-more .ic.logo { width: 16px; height: 16px; }
+.rec-note.also { color: var(--text-primary); }
+.rec-all { align-self: center; }
+.br-more { align-items: center; }
+#views button { position: relative; }
+#rec-dot { top: 3px; right: 3px; width: 8px; height: 8px; box-shadow: none; }
 .rec-empty { padding: 40px 10px; text-align: center; color: var(--text-muted); }
 /* A suggestion open in the gallery has no card: nothing to download into. */
 .browse.preview :is(.gal-dl, .gal-pick, #gal-download) { display: none; }

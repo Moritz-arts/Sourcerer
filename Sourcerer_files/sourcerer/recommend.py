@@ -1,5 +1,5 @@
-"""The Recommended view (v0.106): the artists the sites the user is logged in to suggest -- each to look at, to follow (Mastodon, Misskey and
-Bluesky only, through their APIs: social.py), to make a card of, or to dismiss.
+"""The Recommended view (v0.106): the artists the sites the user is logged in to suggest, and further accounts of the artists the user has -- each to
+look at, to follow (social.py; the artist's own page where Sourcerer cannot), to make a card of or add to one, or to dismiss.
 
 Read only when the view is opened or its Refresh is pressed -- one click each, nothing runs by itself or in a sweep -- one thread per login,
 and kept KEPT seconds. What each login is asked (its site module's suggestions()):
@@ -11,19 +11,25 @@ and kept KEPT seconds. What each login is asked (its site module's suggestions()
     pixivFanbox  creator.listRecommended              } inside net.guess, read tolerantly, a shape that does not fit is logged
 
 X and Patreon have no list of suggestions Sourcerer can read (X's comes from the web app's signed requests; Patreon's API has none): the
-view says so. A dismissed suggestion is kept out for good (setting rec_dismissed, the newest MAX_DISMISSED), one already on a card says
-so and opens it, and the pictures go through PICTURES by number -- the page never hands the server an address to fetch.
+view says so. A dismissed suggestion is kept out for good (setting rec_dismissed, the newest MAX_DISMISSED) and the pictures go through
+PICTURES by number -- the page never hands the server an address to fetch.
 
 Since v1.132 a suggestion is an ARTIST, not an account (_joined): the accounts its profile declares come with it, those its bio names only
-where the names agree, and two sites' suggestions that are one artist by the rules cards are joined by (follows._Twins) are one. Its row shows
-the newest pictures (works: the first page of the account, asked when the row comes into sight -- pixiv's answer brings them) and a click opens all
-its accounts in the gallery without a card (preview), starting from that page. Everything of it lives in _artists, in memory: nothing is written.
+where the names agree, and two sites' suggestions that are one artist by the rules cards are joined by (follows._Twins) are one. A click opens all
+its accounts in the gallery without a card (preview). Everything of it lives in _artists, in memory: nothing is written.
+
+Since v1.133 (the user: "not filtered by source") it is ONE list, the logins' suggestions in turns, and a row's pictures are not one account's:
+a card's are its snapshots, at no request; else the accounts are asked one after another until there are ENOUGH pictures, the site that refuses
+most last (_looked). An account that is suggested, or named by a card's profile, and belongs to an artist who has a card WITHOUT it is no new
+artist but a further account of that one (_more): "you have them on X, they are on Pixiv too". That takes no request either: what the profiles
+and bios name was kept when they were read (sources.links, sources.mentions).
 """
 import collections
 import concurrent.futures
 import contextlib
 import html
 import io
+import itertools
 import json
 import logging
 import re
@@ -38,16 +44,18 @@ log = logging.getLogger(__name__)
 KEPT = 1800                     # seconds a login's suggestions are shown again without asking its site
 MAX_DISMISSED = 3000
 NOTE_CHARS = 220
-NONE = {"x": "X gives no list of suggestions Sourcerer can read", "patreon": "Patreon gives no list of suggestions Sourcerer can read"}
+NONE = {"x": "X", "patreon": "Patreon"}        # logins whose site gives no list of suggestions Sourcerer can read
 SETTING = "rec_dismissed"
 
 _lock = threading.Lock()
 _kept = {}                      # login key -> (when, {"items": [...]} or {"error": "..."})
 _pictures = [0, []]             # generation, [(address, headers)]: what /api/recommended/picture/<generation>/<n> may fetch
 _made = collections.OrderedDict()   # address -> the 128 px JPEG made of it (memory only, as every picture but a card's own)
-_artists = {}                   # address of a suggestion -> {"name", "urls", "snap": its account's first page or None}: what works and preview may open
-MAX_ARTISTS = 1000              # ... of them kept: a few listings' worth
+_artists = {}                   # address of a suggestion -> {"name", "urls", "card", "looks": [(address, its newest posts)]}: what works and preview may open
+MAX_ARTISTS = 3000              # ... of them kept: a few listings' worth
 WORKS = 8                       # pictures in a row (AV_PICS in app.js)
+ENOUGH = 4                      # ... after which no further account of the artist is asked for more
+ASKED = ("bluesky", "mastodon", "misskey", "pixiv", "x")     # whose account is asked first for them; the rest after these (pixivFanbox: bot checks)
 
 
 def _ask(key):
@@ -138,59 +146,127 @@ def _alike(names, url):
     return bool(theirs) and any(theirs == k or follows.near(theirs, k) for k in names)
 
 
+def _sites(urls, can, why=None):
+    return [dict({"url": u, "site": sources.site_name(u), "kind": sources.kind_of(u), "host": sources._host(u), "follow": sources.kind_of(u) in can},
+                 **({"why": why[u]} if why else {})) for u in urls]
+
+
+def _keep(name, urls, card=None, media=None, fresh=False):
+    """The artist under its first address, for works and preview -- with the looks it had, unless fresh."""
+    with _lock:
+        was = _artists.pop(urls[0], None)             # (put back at the end: the oldest go first)
+        seen = time.time()
+        _artists[urls[0]] = {"name": name, "urls": urls, "card": card, "asking": was["asking"] if was else threading.Lock(),
+                             "looks": was["looks"] if was and was["looks"] and not fresh else [(urls[0], snapshots.Snap(seen, media, seen))] if media else []}
+        for old in list(_artists)[:-MAX_ARTISTS]:
+            del _artists[old]
+
+
+def _lane(urls, card=None):
+    """What a row's look waits behind in the page: one at a time per site it asks first."""
+    return "card" if card else sources.kind_of(min(urls, key=_turn))
+
+
+def _turn(url):
+    kind = sources.kind_of(url)
+    return ASKED.index(kind) if kind in ASKED else len(ASKED)
+
+
+def _known():
+    """What is in memory and in the cards, no site asked: (logins, {login: its answer}, the cards (follows._Twins), dismissed, [(artist, its card or None)])."""
+    logins, twins, gone = _logins(), follows._Twins(), set(dismissed())
+    with _lock:
+        read = {a["key"]: _kept.get(a["key"], (0, {"items": []}))[1] for a in logins}
+    artists = []
+    for artist in _joined([(key, it) for key, got in read.items() for it in got.get("items") or []]):
+        urls, it = artist["urls"], artist["entry"]
+        card = next((twins.owner[u.lower()] for u in urls if u.lower() in twins.owner), None)
+        if card is None:                              # (by the rules an account of a follow list joins a card by: what the profiles name, a sure account name)
+            card = twins.find(it.get("name") or "", {sources.kind_of(u) for u in urls}, urls[0], [u.lower() for u in urls[1:]])
+        artists.append((artist, card))
+    return logins, read, twins, gone, artists
+
+
+def _more(twins, gone, artists, can):
+    """Further accounts of the artists who have a card: [{"card", "name", "url", "sites": [{..., "why"}], "lane"}], the user's own cards first. What the card's
+    profiles name themselves, what a bio names under the same name, and what a login's site suggested -- less what a card has, a login follows or the user
+    dismissed, and never a second account of one site (that is usually another person: follows.py)."""
+    with db.connect() as con:
+        followed = {r[0] for r in con.execute("SELECT url FROM followed")}
+        names = dict(con.execute("SELECT id, name FROM artists").fetchall())
+    found = {}
+    offers = itertools.chain(
+        ((card, u, "named in their profile") for card, links in twins.declared.items() for u in sorted(links)),
+        ((card, u, "recommended by " + sources.site_name(artist["urls"][0])) for artist, card in artists if card for u in artist["urls"]),
+        ((card, u, "named in their bio") for card, said in twins.mentions.items() for u in sorted(said)
+         if _alike(twins.keys.get(card, set()) | twins.hkeys.get(card, set()), u)))
+    for card, url, why in offers:
+        key, kind = url.lower(), sources.kind_of(url)
+        have = found.setdefault(card, {})
+        if card in names and kind != "unsupported" and key not in twins.owner and key not in followed and key not in gone \
+                and kind not in twins.kinds[card] and kind not in {sources.kind_of(u) for u in have}:
+            have[url] = why
+    out = []
+    for card in sorted((c for c in found if found[c]), key=lambda c: (twins.listed[c], -c)):
+        urls = list(found[card])
+        _keep(names[card], urls, card)
+        out.append({"card": card, "name": names[card], "url": urls[0], "sites": _sites(urls, can, found[card]), "lane": _lane(urls, card)})
+    return out
+
+
+def more():
+    """The further accounts alone, for the open artist's head and the dot on the view's tab: no site is asked."""
+    _logins_, _read_, twins, gone, artists = _known()
+    return _more(twins, gone, artists, social.followable())
+
+
 def get(fresh=False):
-    """{"logins": [{key, label, kind, items | error | none}], "dismissed": N}: a login's suggestions from memory unless they are older than KEPT or
-    fresh is asked; the logins side by side, an artist two of them suggest under the first. Items say whether a card has one of the accounts already
-    (`card`) and, per account (`sites`), whether Sourcerer can follow it (`follow`)."""
-    logins = _logins()
+    """{"logins": [label], "notes": [{text, bad}], "more": [...] (_more), "items": [...], "dismissed": N, "generation"}: a login's suggestions from memory unless they are
+    older than KEPT or fresh is asked; the logins side by side, their artists in turns. Items say whether a card has one of the accounts already (`card`) and,
+    per account (`sites`), whether Sourcerer can follow it (`follow`)."""
     now = time.monotonic()
     with _lock:
-        ask = [a["key"] for a in logins if a["key"].split(":", 1)[0] not in NONE and (fresh or now - _kept.get(a["key"], (-1e9,))[0] > KEPT)]
+        ask = [a["key"] for a in _logins() if a["key"].split(":", 1)[0] not in NONE and (fresh or now - _kept.get(a["key"], (-1e9,))[0] > KEPT)]
     if ask:
         with concurrent.futures.ThreadPoolExecutor(min(6, len(ask))) as pool:
             list(pool.map(_read, ask))
-    with db.connect() as con:
-        cards = {}
-        for row in con.execute("SELECT artist_id, url FROM sources"):
-            cards.setdefault(sources.normalize(row["url"]).lower(), row["artist_id"])
-    gone = set(dismissed())
-    with _lock:
-        read = {a["key"]: _kept.get(a["key"], (0, {"items": []}))[1] for a in logins}
-    artists = _joined([(key, it) for key, got in read.items() for it in got.get("items") or []])
-    can = {a["key"].split(":", 1)[0] for a in logins} & set(social.SITES)
-    pictures, out = [], []
+    logins, read, twins, gone, artists = _known()
+    can = social.followable()
+    others = _more(twins, gone, artists, can)
+    offered = {(o["card"], s["url"].lower()) for o in others for s in o["sites"]}
+    moved = {id(artist) for artist, card in artists if any((card, u.lower()) in offered for u in artist["urls"])}
+    labels, notes, turns, pictures = [], [], [], []
     for a in logins:
         kind = a["key"].split(":", 1)[0]
-        entry = {"key": a["key"], "label": a["label"] if a["group"] not in ("Mastodon", "Misskey") else "%s (%s)" % (a["group"], a["label"]), "kind": kind}
         if kind in NONE:
-            out.append(dict(entry, none=NONE[kind]))
             continue
+        label = a["label"] if a["group"] not in ("Mastodon", "Misskey") else "%s (%s)" % (a["group"], a["label"])
+        labels.append(label)
+        if read[a["key"]].get("error"):
+            notes.append({"text": "%s could not be read: %s" % (label, read[a["key"]]["error"]), "bad": True})
         items = []
-        for artist in artists:
+        for artist, card in artists:
             it, urls = artist["entry"], artist["urls"]
-            if artist["login"] != a["key"] or any(u.lower() in gone for u in urls):
+            if artist["login"] != a["key"] or id(artist) in moved or any(u.lower() in gone for u in urls):
                 continue
-            url, n = urls[0], None
+            n = None
             if it.get("avatar") and net.public_https(it["avatar"]):
                 n = len(pictures)
                 pictures.append((it["avatar"], it.get("avatar_headers")))
-            items.append({"url": url, "name": it.get("name") or url, "handle": it.get("handle") or "", "note": _plain(it.get("note")),
-                          "picture": n, "card": next((cards[u.lower()] for u in urls if u.lower() in cards), None),
-                          "sites": [{"url": u, "site": sources.site_name(u), "kind": sources.kind_of(u), "host": sources._host(u),
-                                     "follow": sources.kind_of(u) in can} for u in urls]})
-            with _lock:
-                was = _artists.pop(url, None)         # (put back at the end: the oldest go first)
-                seen, media = time.time(), it.get("works")
-                _artists[url] = {"name": it.get("name") or url, "urls": urls, "asking": was["asking"] if was else threading.Lock(),
-                                 "snap": was["snap"] if was and was["snap"] and not fresh else snapshots.Snap(seen, media, seen) if media else None}
-        out.append(dict(entry, items=items, **{k: v for k, v in read[a["key"]].items() if k != "items"}))
+            name = it.get("name") or urls[0]
+            items.append({"url": urls[0], "name": name, "handle": it.get("handle") or "", "note": _plain(it.get("note")), "picture": n, "card": card,
+                          "sites": _sites(urls, can), "lane": _lane(urls, card)})
+            _keep(name, urls, card, it.get("works"), fresh)
+        turns.append(items)
+    none = [NONE[k] for k in NONE if any(a["key"] == k for a in logins)]
+    if none:
+        notes.append({"text": "%s %s no list of suggestions Sourcerer can read." % (" and ".join(none), "give" if len(none) > 1 else "gives"), "bad": False})
     with _lock:
-        for old in list(_artists)[:-MAX_ARTISTS]:
-            del _artists[old]
         _pictures[0] += 1
         _pictures[1] = pictures
         generation = _pictures[0]
-    return {"logins": out, "dismissed": len(gone), "generation": generation}
+    return {"logins": labels, "notes": notes, "more": others, "items": [it for turn in itertools.zip_longest(*turns) for it in turn if it],
+            "dismissed": len(gone), "generation": generation}
 
 
 def _artist(url):
@@ -199,41 +275,71 @@ def _artist(url):
         return _artists[url]
 
 
+def listed(url, card):
+    """The account as a card keeps it, when it was offered for this card (_more). KeyError: it was not."""
+    with _lock:
+        artist = next((a for a in _artists.values() if a["card"] == card and url in a["urls"]), None)
+    if artist is None:
+        raise KeyError(url)
+    return sources.normalize(url)
+
+
+def _shown(looks):
+    """The pictures of these looks that have a still, newest first."""
+    return sorted((m for _u, snap in looks for m in snap.items if (m.thumb or m.large or m.url) and not gallery._no_still(m)),
+                  key=lambda m: m.posted or "", reverse=True)
+
+
 def _looked(artist):
-    """The suggestion's newest posts: what its listing brought, else the first page of its account -- one look, kept as long as the suggestion."""
+    """The suggestion's newest posts, [(address, Snap)]: what its listing brought; a card's own snapshots; else the first page of its accounts, one after
+    another until there are ENOUGH pictures -- kept as long as the suggestion. An account that cannot be read is passed over (the user's rows showed
+    nothing but pixivFanbox's bot check although the artist's other accounts could be read); only when none can does the row say why."""
     with artist["asking"]:                        # (the row and a click on it: one request, not two)
-        if not artist["snap"]:
-            url = artist["urls"][0]
-            # Nobody is stood waiting by a login that is read like a person (pixiv, pixivFanbox): its lane keeps its pace and its breaks.
-            with contextlib.nullcontext() if accounts.careful(sources.account_key(url)) else net.interactive():
-                with contextlib.closing(sources.site_for(url).pages(url)) as pages:
-                    page, now = list(next(pages, [])), time.time()
-            artist["snap"] = snapshots.Snap(now, page, now)
-        return artist["snap"]
+        looks, failed = artist["looks"], []
+        if not looks and artist["card"]:
+            with db.connect() as con:
+                rows = con.execute("SELECT id, url FROM sources WHERE artist_id = ?", (artist["card"],)).fetchall()
+            looks += [(r["url"], snap) for r, snap in ((r, snapshots.load(r["id"])) for r in rows) if snap and snap.items]
+        if not looks:
+            for url in sorted(artist["urls"], key=_turn):
+                try:
+                    # Nobody is stood waiting by a login that is read like a person (pixiv, pixivFanbox): its lane keeps its pace and its breaks.
+                    with contextlib.nullcontext() if accounts.careful(sources.account_key(url)) else net.interactive():
+                        with contextlib.closing(sources.site_for(url).pages(url)) as pages:
+                            page, now = list(next(pages, [])), time.time()
+                except Exception as e:
+                    failed.append("%s: %s" % (sources.site_name(url), e.args[0] if isinstance(e, sources.LoginRequired) and e.args else net.reason(e)))
+                    continue
+                looks.append((url, snapshots.Snap(now, page, now)))
+                if len(_shown(looks)) >= ENOUGH:
+                    break
+        if not looks and failed:
+            raise RuntimeError("; ".join(failed))
+        return looks
 
 
 def works(url):
     """[{thumb, date}] of the newest pictures of a suggestion, for its row; clips without a still are passed over."""
-    shown = [m for m in _looked(_artist(url)).items if (m.thumb or m.large or m.url) and not gallery._no_still(m)][:WORKS]
-    return [{"thumb": "/api/recommended/work?" + urllib.parse.urlencode({"u": url, "k": m.remote_key}), "date": m.posted or ""} for m in shown]
+    return [{"thumb": "/api/recommended/work?" + urllib.parse.urlencode({"u": url, "k": m.remote_key}), "date": m.posted or ""}
+            for m in _shown(_looked(_artist(url)))[:WORKS]]
 
 
 def work(url, key):
     """(content type, bytes) of one of them, small, as the Artists view's are. KeyError: not one of this suggestion's."""
     def find():
-        snap = _artist(url)["snap"]
-        m = next((x for x in snap.items if x.remote_key == key), None) if snap else None
-        if m is None:
-            raise KeyError(key)
-        return m, sources.site_for(url)
+        for at, snap in _artist(url)["looks"]:
+            for m in snap.items:
+                if m.remote_key == key:
+                    return m, sources.site_for(at)
+        raise KeyError(key)
     return gallery.small_picture(("recommended", key), find)
 
 
 def preview(url):
-    """The suggestion for gallery.open_gallery: (name, its accounts as source rows), the first one shown at once from the page its row read."""
+    """The suggestion for gallery.open_gallery: (name, its accounts as source rows), one its row read shown at once from that."""
     artist = _artist(url)
-    return artist["name"], [{"id": -n, "artist_id": None, "url": u, "snap": artist["snap"] if n == 1 else None}
-                            for n, u in enumerate(artist["urls"], 1)]
+    looks = dict(artist["looks"])
+    return artist["name"], [{"id": -n, "artist_id": None, "url": u, "snap": looks.get(u)} for n, u in enumerate(artist["urls"], 1)]
 
 
 def picture(generation, n):
