@@ -5737,13 +5737,106 @@ def social_checks():
         check({f["site"] for f in found} >= {"Mastodon", "Bluesky"}, "the search asks every site with a login", found)
         check(all(isinstance(f.get("following"), bool) for f in found) and any(f["following"] for f in found if f["site"] == "Mastodon"),
               "... and says whom the login follows already (the page offered Follow for everyone)", found)
-        try:
-            social.follow("https://www.pixiv.net/users/1", True)
-            check(False, "a cookie site is never followed from here")
-        except social.Unsupported:
-            check(True, "a cookie site is never followed from here")
+        for what, call in (("a cookie site without its login", lambda: social.follow("https://www.pixiv.net/users/1", True)), ("Patreon", lambda: social.follow("https://www.patreon.com/artist", True)),
+                           ("a reaction on pixiv", lambda: social.react("https://www.pixiv.net/artworks/1", "like", True, "pixiv"))):
+            try:
+                call()
+                check(False, "%s: nothing is sent" % what)
+            except social.Unsupported as e:
+                check(not any("pixiv" in u or "patreon" in u for _m, u, _p in sent), "%s: nothing is sent, and it says so" % what, (str(e), sent[-1]))
     finally:
         net.get_json, net.post_json, accounts.secrets, accounts.load, accounts.accounts, accounts.logged_in = real
+
+
+def cookie_follow_checks():
+    """v1.133, the user: every artist can be followed from here. pixiv, pixivFanbox and X through the browser's login: one click, one write, the request the site's own page sends, with
+    the token that page carries; what the site says against it is passed on, and the follow list answers "do I follow them" without a request."""
+    from types import SimpleNamespace
+    from unittest import mock
+    import requests
+    from sourcerer import accounts, gdl_run, social
+    from sourcerer.sources import _gdl, pixiv, pixivfanbox, x
+    sent, answer = [], {"pixiv": [], "fanbox": None}
+
+    def post(url, data=None, json=None, headers=None):
+        sent.append((url, data or json, {k.lower(): v for k, v in headers.items()}))
+        if answer["fanbox"] and "fanbox" in url:
+            resp = requests.Response()
+            resp.status_code, resp._content, resp.url = 400, answer["fanbox"], url
+            raise requests.HTTPError(response=resp)
+        return {"user_id": "12"} if "rpc_group" in url else answer["pixiv"]
+
+    def text(url, params=None, headers=None):
+        return (r'<script>{\"api\":{\"token\":\"%s\"}}</script>' % ("ab" * 16) if "pixiv.net" in url else "<meta content='{&quot;csrfToken&quot;:&quot;%s&quot;}'>" % ("cd" * 16)), url
+    with mock.patch.object(accounts, "logged_in", lambda key: key in ("pixiv", "pixivfanbox", "x")), mock.patch.object(net, "post_json", post), mock.patch.object(net, "get_text", text), \
+            mock.patch.object(net, "get_json", lambda url, params=None, headers=None: {"body": {"user": {"userId": "34"}}}):
+        url = "https://www.pixiv.net/users/12"
+        with db.connect() as con:
+            con.execute("INSERT INTO followed (url, login) VALUES (?, 'pixiv')", (url,))
+        check(social.relation(url)["following"] and not social.relation("https://www.pixiv.net/users/13")["following"] and not sent, "whether a login follows an account comes from its follow list: no request")
+        check(not social.follow(url, False)["following"] and sent[-1][0].endswith("/rpc_group_setting.php") and sent[-1][1] == {"mode": "del", "type": "bookuser", "id": "12"}, "pixiv: unfollowed", sent[-1])
+        with db.connect() as con:
+            check(not social.relation(url)["following"] and not con.execute("SELECT 1 FROM followed WHERE url = ?", (url,)).fetchone(), "... and it stays so at the next start")
+        check(social.follow(url, True)["following"] and sent[-1][1]["user_id"] == "12" and sent[-1][1]["mode"] == "add" and sent[-1][2]["x-csrf-token"] == "ab" * 16 and social.relation(url)["following"],
+              "pixiv: followed, with the token its page carries", sent[-1])
+        answer["pixiv"] = {"error": True}
+        try:
+            social.follow("https://www.pixiv.net/users/14", True)
+            check(False, "pixiv: an answer that is no yes is an error")
+        except RuntimeError:
+            check(not social.relation("https://www.pixiv.net/users/14")["following"], "pixiv: an answer that is no yes is an error, and nothing is followed")
+        check(social.follow("https://artist.fanbox.cc", True)["following"] and sent[-1][0].endswith("/follow.create") and sent[-1][1] == {"creatorUserId": "34"} and sent[-1][2]["x-csrf-token"] == "cd" * 16,
+              "pixivFanbox: followed by the creator's user id, with the token its page carries", sent[-1])
+        answer["fanbox"] = b'{"error": "follow_failure", "body": {"type": "already_followed"}}'
+        check(social.follow("https://artist.fanbox.cc", True)["following"], "... followed already is no error")
+        try:
+            social.follow("https://artist.fanbox.cc", False)
+            check(False, "... any other refusal is")
+        except requests.HTTPError:
+            check(True, "... any other refusal is")
+        runs = []
+
+        def info(url, section, options, **kw):
+            runs.append((url, options.get("retries"), kw))
+            return [[2, {"id": 99}]]
+        with mock.patch.object(_gdl, "available", lambda: True), mock.patch.object(_gdl, "info", info), mock.patch.object(accounts, "jar", lambda *a, **k: {}):
+            check(social.follow("https://x.com/some_artist", True)["following"] and runs[-1] == ("https://x.com/some_artist/info", 0, {"verbose": "follow", "site": "https://x.com"}),
+                  "X: gallery-dl's client follows after it read the profile, once", runs)
+        net.pause("https://x.com", 600, "test")
+        try:
+            social.follow("https://x.com/some_artist", False)
+            check(False, "a site that rests is not written to")
+        except net.SlowDown:
+            check(len(runs) == 1, "a site that rests is not written to")
+        finally:
+            net._state["paused"].clear()
+    # the request itself, on gallery-dl's own classes: a gallery-dl that moved them fails here, not at a user's click
+    from gallery_dl.extractor import twitter
+    plain, asks = twitter.TwitterInfoExtractor.items, []
+
+    class Stop(Exception):
+        pass
+    me = SimpleNamespace(api=SimpleNamespace(headers={"x-csrf-token": "t", "content-type": "application/json"}, _transaction_id=lambda url, method: asks.append(method)), exc=SimpleNamespace(AbortExtraction=Stop),
+                         request=lambda url, **kw: asks.append((url, kw)) or SimpleNamespace(status_code=me.code, reason="Forbidden", json=lambda: me.said), code=200, said={"id": 99})
+    try:
+        twitter.TwitterInfoExtractor.items = lambda self: iter(((2, "", {"id": 99}),))
+        gdl_run.follow(True)
+        check([m[-1]["id"] for m in twitter.TwitterInfoExtractor.items(me)] == [99] and asks[0] == "POST" and asks[1][0].endswith("/1.1/friendships/create.json") and asks[1][1]["data"]["user_id"] == "99"
+              and asks[1][1]["headers"]["content-type"] == "application/x-www-form-urlencoded" and asks[1][1]["headers"]["x-csrf-token"] == "t", "X: the follow goes out with the client's own headers", asks)
+        me.code, me.said = 403, {"errors": [{"code": 161, "message": "You are unable to follow more people at this time."}]}
+        try:
+            twitter.TwitterInfoExtractor.items(me)
+            check(False, "X: a refusal ends the run with X's words")
+        except Stop as e:
+            check("unable to follow more people" in str(e), "X: a refusal ends the run with X's words", e)
+        me.said = {"errors": [{"code": 160, "message": "You've already requested to follow."}]}
+        check(list(twitter.TwitterInfoExtractor.items(me)), "X: asked to follow already is no error")
+        check(callable(twitter.TwitterAPI._transaction_id), "gallery-dl's X client still has what the follow uses")
+    finally:
+        twitter.TwitterInfoExtractor.items = plain
+        social._clicked.clear()
+        with db.connect() as con:
+            con.execute("DELETE FROM followed WHERE url LIKE 'https://www.pixiv.net/users/1%'")
 
 
 def instagram_checks():
@@ -6612,7 +6705,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, booru_find_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, cookie_follow_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, booru_find_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

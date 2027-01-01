@@ -153,6 +153,30 @@ def suggestions():
             for u in users if isinstance(u, dict) and str(u.get("userId") or "").isdigit() and not (u.get("isFollowed") or u.get("following"))]
 
 
+_TOKEN = re.compile(r'"token\\*"\s*:\s*\\*"([0-9a-f]{32})')
+
+
+def follow(url, on):
+    """Follow or unfollow as the login, with the request pixiv's own page sends (read from its script, 2027-01-01; never run with a login here)
+    and the token that page carries. pixiv's page may add a score of its bot check to a follow: it is not made up here, so pixiv may refuse."""
+    from . import LoginRequired
+    uid, root = _uid(url), "https://www.pixiv.net/"
+    text, _final = net.get_text(root + "en/", headers=REFERER)
+    token = _TOKEN.search(text)
+    if not token:
+        raise RuntimeError("pixiv's page holds no token to follow with")
+    path, data = ("bookmark_add.php", {"mode": "add", "type": "user", "user_id": uid, "tag": "", "restrict": "0", "format": "json"}) if on else \
+                 ("rpc_group_setting.php", {"mode": "del", "type": "bookuser", "id": uid})
+    try:
+        got = net.post_json(root + path, data=data, headers=dict(AJAX_HEADERS, **{"x-csrf-token": token.group(1)}))
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 401:
+            raise LoginRequired("pixiv: log in again") from e
+        raise
+    if got != [] if on else not (isinstance(got, dict) and str(got.get("user_id")) == uid):      # (what the page itself takes for a yes)
+        raise RuntimeError("pixiv did not take it")
+
+
 def profile(url):
     uid = _uid(url)
     user = _ajax("user/%s" % uid, {"full": 1})
