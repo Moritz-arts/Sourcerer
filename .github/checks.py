@@ -4092,7 +4092,8 @@ def recommend_checks():
         if key == "pixiv":
             raise RuntimeError("pixiv's suggestions could not be read")
         if key == "bluesky":
-            return [{"url": "https://bsky.app/profile/rec-a.bsky.social", "name": "Rec A", "avatar": "https://cdn.example/a.jpg"},
+            return [{"url": "https://bsky.app/profile/rec-a.bsky.social", "name": "Rec A", "avatar": "https://cdn.example/a.jpg",
+                     "links": ["https://www.pixiv.net/users/77"], "mentions": ["https://x.com/rec_a", "https://x.com/friend"]},
                     {"url": "https://bsky.app/profile/rec-b.bsky.social", "name": "Rec B", "avatar": "http://127.0.0.1/x.jpg"}]
         return [{"url": "https://art.example/@rec_c", "name": "Rec C", "note": "<p>Paints <b>cats</b><br>and dogs &amp; more</p>"}]
     png = io.BytesIO()
@@ -4112,9 +4113,11 @@ def recommend_checks():
                   "each login with suggestions is asked; X says it gives none, a site without any is not listed", (asked, list(by)))
             check("could not be read" in by["pixiv"].get("error", ""), "a site that fails says so in its group", by["pixiv"])
             a, b = by["bluesky"]["items"]
-            check(a["card"] == aid and a["follow"] and a["picture"] == 0 and b["picture"] is None and by["mastodon:masto.example"]["label"] == "Mastodon (masto.example)",
+            check(a["card"] == aid and a["sites"][0]["follow"] and a["picture"] == 0 and b["picture"] is None and by["mastodon:masto.example"]["label"] == "Mastodon (masto.example)",
                   "an account on a card says so; Follow on a token site; only a public https picture gets a number", by["bluesky"])
             check(by["mastodon:masto.example"]["items"][0]["note"] == "Paints cats and dogs & more", "a bio is plain text", by["mastodon:masto.example"]["items"][0])
+            check([s["url"] for s in a["sites"]] == ["https://bsky.app/profile/rec-a.bsky.social", "https://www.pixiv.net/users/77", "https://x.com/rec_a"]
+                  and not a["sites"][1]["follow"], "a suggestion comes with the accounts its profile declares and the one of its name its bio names, not with a friend's", a["sites"])
             recommend.get()
             check(len(asked) == 3, "opened again within the half hour: no site is asked", asked)
             recommend.get(fresh=True)
@@ -4135,12 +4138,47 @@ def recommend_checks():
             d = client.get("/api/recommended").get_json()
             check(d["dismissed"] == 0 and [l for l in d["logins"] if l["key"].startswith("mastodon:")][0]["items"], "Bring back: every dismissed one is offered again")
             check(client.get("/api/recommended/picture/0/99").status_code == 404, "the picture route answers only for the listing's own numbers")
+
+            # two sites suggest one artist: one row, under the first
+            got = recommend._joined([
+                ("bluesky", {"url": "https://bsky.app/profile/paintfox.bsky.social", "name": "Fox", "mentions": ["https://x.com/paintfox", "https://x.com/friend"]}),
+                ("bluesky", {"url": "https://bsky.app/profile/mochi.bsky.social", "name": "Mochi"}),
+                ("mastodon:masto.example", {"url": "https://mastodon.social/@paintfox", "name": "P. Fox"}),
+                ("pixiv", {"url": "https://www.pixiv.net/users/5", "name": "Mochi"})])
+            check([g["urls"] for g in got] == [["https://bsky.app/profile/paintfox.bsky.social", "https://x.com/paintfox", "https://mastodon.social/@paintfox"],
+                                               ["https://bsky.app/profile/mochi.bsky.social"], ["https://www.pixiv.net/users/5"]],
+                  "suggestions of two sites with one account name are one artist, with the account of that name its bio names; a display name in common joins nobody", got)
+
+            # a row's pictures and the gallery of an artist without a card
+            fox, looks = "https://art.example/@rec_c", []
+
+            def listing(url):
+                looks.append(url)
+                yield [Media(remote_key="rec:%d" % n, url="https://cdn.example/%d.jpg" % n, thumb="https://cdn.example/%d.jpg" % n, post_url="", posted="2026-12-%02dT10:00:00Z" % n, name=str(n))
+                       for n in range(20, 0, -1)]
+            with mock.patch.object(mastodon, "pages", listing), db.connect() as con:
+                before = [con.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in ("artists", "sources", "snapshots", "files")]
+                row = client.get("/api/recommended/works", query_string={"u": fox}).get_json()
+                check(len(row) == recommend.WORKS and looks == [fox], "a row shows the newest pictures, from one look at the account", (len(row), looks))
+                r = client.get(row[0]["thumb"])
+                check(r.status_code == 200 and r.data, "... each picture through Sourcerer, named by its post", r.status_code)
+                check(client.get("/api/recommended/works", query_string={"u": "https://art.example/@other"}).status_code == 404 and
+                      client.get("/api/recommended/work", query_string={"u": fox, "k": "rec:99"}).status_code == 404 and
+                      client.post("/api/gallery/open", json={"recommended": "https://art.example/@other"}).status_code == 404,
+                      "only an account the listing gave is looked at, only its own posts are fetched")
+                opened = client.post("/api/gallery/open", json={"recommended": fox}).get_json()
+                page = client.post("/api/gallery/more", json={"gallery": opened["gallery"], "n": 24}).get_json()
+                check(opened["name"] == "Rec C" and [i["key"] for i in page["items"]] == ["rec:%d" % n for n in range(20, 0, -1)], "a suggestion opens in the gallery without a card", page["items"][:2])
+                check(client.post("/api/gallery/download", json={"gallery": opened["gallery"], "item": 1}).status_code == 502, "... and downloads nothing: there is no card to save into")
+                client.post("/api/gallery/close", json={"gallery": opened["gallery"]})
+                check([con.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in ("artists", "sources", "snapshots", "files")] == before, "... and nothing of it is written")
     finally:
         db.set_setting(recommend.SETTING, was or "[]")
         recommend._kept.clear()
         with db.connect() as con:
             con.execute("DELETE FROM artists WHERE id = ?", (aid,))
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
+    check("recommended: pre.url" in js and "brGroupHead(fold" in js, "a row opens the artist in the gallery, a login's group folds")
     check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")
 
 

@@ -1020,6 +1020,23 @@ def recommended():
     return jsonify(recommend.get(fresh=request.args.get("fresh") == "1"))
 
 
+@app.get("/api/recommended/works")
+def recommended_works():
+    """A suggestion's newest pictures, for its row: one look at its account the first time. ?u= is a suggestion's address, one the listing gave."""
+    _own_page()
+    try:
+        return jsonify(recommend.works(request.args.get("u", "")))
+    except KeyError:
+        abort(404)
+    except Exception as e:
+        return jsonify(error=net.reason(e)), 502
+
+
+@app.get("/api/recommended/work")
+def recommended_work():
+    return _small_picture(lambda: recommend.work(request.args.get("u", ""), request.args.get("k", "")))
+
+
 @app.post("/api/recommended/dismiss")
 def recommended_dismiss():
     """Keep a suggestion out for good; on: false with no url brings every dismissed one back."""
@@ -1154,8 +1171,10 @@ def _body():
 @app.post("/api/gallery/open")
 def gallery_open():
     try:
-        # No artist: every card (All artists).
+        # No artist: every card (All artists). recommended: a suggestion, by its address (recommend.preview).
         artist_id = int(_body().get("artist_id") or 0) or None
+        if _body().get("recommended"):
+            return jsonify(gallery.open_gallery(preview=recommend.preview(str(_body()["recommended"]))))
         opened = gallery.open_gallery(artist_id)
         if artist_id:                      # the address of its profile picture, when no look has found it yet
             with db.connect() as con:
@@ -1272,9 +1291,13 @@ def overview():
 @app.get("/api/snap/<int:source_id>/thumb")
 def snap_thumb(source_id):
     """One post of a snapshot, small: the Artists view's pictures. The page names it by its remote key, never by an address."""
+    return _small_picture(lambda: gallery.snapshot_picture(source_id, request.args.get("k", "")))
+
+
+def _small_picture(get):
     _own_page()
     try:
-        ctype, data = gallery.snapshot_picture(source_id, request.args.get("k", ""))
+        ctype, data = get()
     except (KeyError, net.NoPicture):
         abort(404)
     except net.SlowDown:

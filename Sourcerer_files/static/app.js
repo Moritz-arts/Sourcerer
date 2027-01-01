@@ -345,7 +345,7 @@ function load() {
     $("version").textContent = "v" + d.version;
     applySettings();
     Object.keys(GS).forEach(function (k) { if (+k && !artistById(+k)) galDrop(k); });      // a deleted card's gallery
-    if (S.brArtist && !artistById(S.brArtist)) {          // deleted: All artists instead
+    if (S.brArtist > 0 && !artistById(S.brArtist)) {          // deleted: All artists instead
       S.brArtist = 0;
       if (G && !G.all) browseClose();
     }
@@ -1189,7 +1189,7 @@ function galDrop(key) {
 // Leaves the open gallery without closing it -- unless it is out of date or never opened: then it is closed.
 function galStash() {
   if (!G) return;
-  if (G.stale || (!G.id && !G.loading)) { var old = G; G = null; if (old.id) api("POST", "/api/gallery/close", { gallery: old.id }).catch(function () {}); return; }
+  if (G.stale || G.preview || (!G.id && !G.loading)) { var old = G; G = null; if (old.id) api("POST", "/api/gallery/close", { gallery: old.id }).catch(function () {}); return; }
   G.scroll = $("gal-body").scrollTop; G.at = Date.now(); G.polling = false;
   GS[G.key] = G;
   Object.keys(GS).sort(function (x, y) { return GS[x].at - GS[y].at; }).slice(0, -GS_KEEP).forEach(galDrop);
@@ -1326,7 +1326,7 @@ function brGroupHead(g, inner, open, extra) {
 function brFold(key) {
   if (S.brFolded[key]) delete S.brFolded[key]; else S.brFolded[key] = 1;
   try { localStorage.setItem(BR_FOLDED, JSON.stringify(S.brFolded)); } catch (e) {}
-  renderBrowseList(); renderArtists();
+  renderBrowseList(); renderArtists(); drawRecommended();
 }
 var BR_NO_FAVORITES = "No favorites set yet";
 function renderBrowseList() {
@@ -1365,10 +1365,10 @@ function renderBrowseHead() {
   $("br-progress").textContent = cur ? (cur.mode === "refresh" ? "Looking for new posts…" : cur.mode === "order" ? "Putting files in upload order…" : cur.phase === "scan" ? "Checking sources…"
     : "Downloading " + cur.done + " / " + cur.total + (cur.scanning ? "+" : "")) : queued ? "Queued" : a && a.pending ? a.pending + (a.pending >= 120 ? "+" : "") + " to download" : "";
   // The artist's picture beside the name (not for "All artists"); replaced only when it changed, or it would blink on every poll.
-  var av = a ? avatarHtml(a) : "";
+  var av = a ? avatarHtml(a) : G && G.preview ? recAvatar(G.preview) : "";
   if (av !== brAvatar) { brAvatar = av; $("gal-avatar").innerHTML = av; }
   ["br-download", "br-edit", "br-refresh", "br-folder", "br-auto"].forEach(function (id) { $(id).classList.toggle("hidden", !a); });
-  $("br-select").classList.toggle("hidden", !G);
+  $("br-select").classList.toggle("hidden", !G || !!G.preview);
   renderSelBar();
   $("br-auto").classList.toggle("on", !!(a && a.auto_download));
   $("br-auto").setAttribute("aria-checked", a && a.auto_download ? "true" : "false");
@@ -1383,7 +1383,7 @@ function galLoading(g) {
 }
 
 function galHead() {
-  var loading = galLoading(G), n = G && G.newPosts || 0;
+  var loading = galLoading(G), n = G && G.above || 0;
   $("gal-spin").classList.toggle("hidden", !loading);
   $("gal-new").classList.toggle("hidden", !n);
   $("gal-new").textContent = n ? "↑ " + plural(n, "new post") : "";
@@ -1436,13 +1436,17 @@ function galPoll(g) {
 }
 
 // Opens an artist's gallery -- or shows the one kept aside, as it was. fresh: open it again whatever is kept.
+// id PREVIEW: the suggestion S.preview (Recommended), an artist without a card.
+var PREVIEW = -1;
+S.preview = null;
 function browseOpen(id, fresh) {
   closeMenu();
-  brFollows(id);
-  var a = id ? artistById(id) : null;
-  if (id && !a) id = 0;                         // the artist is gone: All artists
+  var pre = id === PREVIEW ? S.preview : null, a = id && !pre ? artistById(id) : null;
+  if (id && !a && !pre) id = 0;                 // the artist is gone: All artists
+  if (pre) previewDraw(); else brFollows(id);
+  $("browse").classList.toggle("preview", !!pre);
   S.brArtist = id || 0;
-  try { localStorage.setItem(BR_LAST, String(S.brArtist)); } catch (e) {}
+  if (!pre) try { localStorage.setItem(BR_LAST, String(S.brArtist)); } catch (e) {}
   if (G && G.key === S.brArtist) {              // the open one again: only to show it fresh
     if (!fresh) return;
     browseClose();
@@ -1451,9 +1455,9 @@ function browseOpen(id, fresh) {
   var kept = GS[S.brArtist];
   if (kept && (fresh || kept.stale || Date.now() - kept.at > GS_AGE)) { galDrop(S.brArtist); kept = null; }
   if (kept) { delete GS[S.brArtist]; return galResume(kept, a); }
-  G = { key: S.brArtist, artist: a, all: !id, id: null, items: [], busy: false, done: false, hidden: S.brHidden, view: -1, sources: null,
+  G = { key: S.brArtist, artist: a, preview: pre, all: !id, id: null, items: [], busy: false, done: false, hidden: S.brHidden, view: -1, sources: null,
         downloading: {}, loading: true, newPosts: 0, polling: false, sel: new Set(), last: -1, box: {} };
-  $("gal-title").textContent = a ? a.name : "All artists";
+  $("gal-title").textContent = (a || pre || { name: "All artists" }).name;
   $("gal-grid").innerHTML = ""; $("gal-sources").innerHTML = "";
   $("gal-body").scrollTop = 0;
   $("gal-end").textContent = "Asking the sites…";
@@ -1461,8 +1465,8 @@ function browseOpen(id, fresh) {
   renderBrowseList(); renderBrowseHead();
   if (!id && !S.artists.length) { G.loading = false; galHead(); $("gal-end").textContent = "No cards yet: create a card first."; return; }
   var g = G;
-  if (id && S.sync && (S.sync.running || (S.sync.queue || []).length)) api("POST", "/api/sync/focus", { artist_id: id }).catch(function () {});
-  api("POST", "/api/gallery/open", { artist_id: id || 0 }).then(function (d) {
+  if (a && S.sync && (S.sync.running || (S.sync.queue || []).length)) api("POST", "/api/sync/focus", { artist_id: id }).catch(function () {});
+  api("POST", "/api/gallery/open", pre ? { recommended: pre.url } : { artist_id: id || 0 }).then(function (d) {
     if (g !== G && GS[g.key] !== g) return api("POST", "/api/gallery/close", { gallery: d.gallery });
     g.id = d.gallery; g.sources = d.sources;
     g.loading = d.sources.some(function (s) { return s.loading; });
@@ -2211,6 +2215,7 @@ function galRing(g, id, p) {
 function galDownload(i) {
   if (i === undefined) i = G && G.view;               // the viewer's button and key: the picture open
   if (!G || !G.items[i] || G.items[i].saved) return;
+  if (G.preview) return toast("Make a card of this artist first.");
   galFetch(i).then(function (d) {
     toast(d.kept ? "Saved in " + d.item.artist + "'s folder" : "Not saved: the same picture is already in the folder");
     load();
@@ -2243,7 +2248,7 @@ function galDownloadMany(ids) {
 // ---- selecting pictures: Select button, Ctrl / Shift click, the tick on a tile ----------------
 function selToggle(i, range) {
   var g = G, it = g && g.items[i];
-  if (!it || g.hidden[it.source]) return;
+  if (!it || g.preview || g.hidden[it.source]) return;
   if (range && g.last !== undefined && g.last >= 0) {
     // The tiles between the two as the grid shows them (sorted by date: the item numbers are the server's order), shown ones only.
     var on = !g.sel.has(i), tiles = Array.prototype.slice.call(document.querySelectorAll("#gal-grid .gal-tile")), ends = [];
@@ -2599,7 +2604,7 @@ $("gal-react").addEventListener("click", function (e) {
   }).catch(function (err) { b.disabled = false; fail(err); });
 });
 
-// Find an artist: the user's logins search their sites; a result is followed, or made a card, from here.
+// Find an artist: the user's logins search their sites; a result is followed, or made a card, from here. One the login follows already says so.
 var FIND = [];
 function findFollow(f) {
   return f.following ? ' class="on" title="You follow this account -- click to unfollow">' + icon("user-check") + " Following" : ">" + icon("user-plus") + " Follow";
@@ -4101,85 +4106,159 @@ $("views").addEventListener("click", function (e) {
 
 // What the sites the user is logged in to suggest (recommend.py): asked when the view opens (the server keeps a login's list for half an hour) and
 // by Refresh; each suggestion can be followed (Mastodon, Misskey, Bluesky: their APIs are made for it), made a card of, or dismissed for good.
-var REC = { data: null, asking: false, done: {} };      // done: url -> "following" | "card" (what a click did, until the next listing)
+// It looks like Artists (the user, 2027-01-01): a row per artist with the newest pictures, in a group per login that folds, and a click opens the artist in the
+// gallery without a card (S.preview). A row's pictures are one look at its account, so only a row in sight asks, one at a time per login (recPump).
+var REC = { data: null, asking: false, following: {}, works: {}, queue: [], flight: {} };      // following: account url -> true (a click, until the next listing); works: artist url -> pictures
+var recNear = new IntersectionObserver(function (entries) {
+  entries.forEach(function (e) {
+    if (!e.isIntersecting) return;
+    recNear.unobserve(e.target);
+    REC.queue.push(e.target);
+  });
+  recPump();
+}, { root: $("rec-list"), rootMargin: "200px" });
+function recPump() {
+  REC.queue = REC.queue.filter(function (c) { return c.isConnected; });
+  REC.queue.slice().forEach(function (card) {
+    var login = card.dataset.login, url = card.dataset.url;
+    if (REC.flight[login]) return;
+    REC.flight[login] = true;
+    REC.queue.splice(REC.queue.indexOf(card), 1);
+    api("GET", "/api/recommended/works?u=" + encodeURIComponent(url)).then(function (items) { REC.works[url] = items; recFill(url, "No pictures in the newest posts"); })
+      .catch(function (e) { recFill(url, "Could not be read: " + e.message); })
+      .then(function () { delete REC.flight[login]; recPump(); });
+  });
+}
+function recFill(url, none) {
+  $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === url) avFill(c, REC.works[url] || [], none); });
+}
 function renderRecommended(fresh) {
   if (REC.asking) return;
   if (!REC.data || fresh) {
     REC.asking = true;
     if (!REC.data || fresh) $("rec-list").innerHTML = '<div class="rec-empty"><span class="spin"></span> Asking the sites…</div>';
-    api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) { REC.data = d; REC.done = {}; })
+    api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) { REC.data = d; REC.following = {}; REC.works = {}; })
       .catch(function (e) { REC.data = REC.data || { logins: [], dismissed: 0 }; fail(e); })
       .then(function () { REC.asking = false; drawRecommended(); });
     return;
   }
   drawRecommended();
 }
-function recItem(it, g) {
-  var did = REC.done[it.url], pic = it.picture == null ? initialsHtml(it.name, "avatar") :
-    '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + g + "/" + it.picture + '">';
-  var acts = "";
-  if (it.follow) acts += did === "following" ? '<button type="button" class="done" disabled>' + icon("check") + " Following</button>"
-    : '<button type="button" class="primary" data-rec="follow">' + icon("user-plus") + " Follow</button>";
-  acts += it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
-    : '<button type="button" data-rec="card" title="Make a card of this account">' + icon("plus") + " Make a card</button>";
-  acts += '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest it again">Dismiss</button>';
-  return '<div class="rec-card" data-url="' + esc(it.url) + '"><div class="rec-who">' + pic + '<div class="rec-text"><span class="rec-name">' + esc(it.name) + "</span>" +
-    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + "</div></div>" +
-    (it.note ? '<p class="rec-note">' + esc(it.note) + "</p>" : "") + '<div class="rec-acts">' + acts + "</div></div>";
+function recAvatar(it) {
+  return it.picture == null ? initialsHtml(it.name, "avatar") :
+    '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + REC.data.generation + "/" + it.picture + '">';
+}
+// What can be done with a suggestion, in its row and above its open gallery alike: follow it (each of its accounts a login can), make a card of all its accounts, dismiss it.
+function recActs(it) {
+  var can = it.sites.filter(function (s) { return s.follow; });
+  return can.map(function (s) {
+    var on = can.length > 1 ? " · " + esc(s.site) : "";
+    return REC.following[s.url] ? '<button type="button" class="done" disabled>' + icon("check") + " Following" + on + "</button>"
+      : '<button type="button" data-rec="follow" data-follow-url="' + esc(s.url) + '">' + icon("user-plus") + " Follow" + on + "</button>";
+  }).join("") + (it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
+    : '<button type="button" class="primary" data-rec="card" title="Make a card of ' + (it.sites.length > 1 ? "these accounts" : "this account") + '">' + icon("plus") + " Make a card</button>") +
+    '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest this artist again">Dismiss</button>';
+}
+function recItem(it, login) {
+  return '<article class="av-card rec-row" tabindex="0" data-url="' + esc(it.url) + '" data-login="' + esc(login) + '" aria-label="' + esc(it.name) + '"><div class="rec-who">' +
+    '<div class="av-who">' + recAvatar(it) + '<div class="av-text"><div class="av-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
+    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + '<div class="av-sites">' + avSites({ sources: it.sites }) + "</div></div></div>" +
+    (it.note ? '<p class="rec-note" title="' + esc(it.note) + '">' + esc(it.note) + "</p>" : "") + '<div class="rec-acts">' + recActs(it) + "</div></div>" +
+    '<div class="av-pics">' + AV_BLANK + "</div></article>";
+}
+function recFind(url) {
+  var found = null;
+  ((REC.data || {}).logins || []).forEach(function (l) { (l.items || []).forEach(function (it) { if (it.url === url) found = it; }); });
+  return found;
+}
+// The artist in the gallery, without a card: what the row offers stands above it (the list on the left marks nobody).
+function previewOpen(it) {
+  S.preview = it;
+  showView("gallery");                           // (not setView: the next start shows Recommended or the last artist, never a preview)
+  $("browse").classList.remove("side");
+  browseOpen(PREVIEW, true);
+}
+function previewDraw() {
+  $("br-follows").innerHTML = '<button type="button" data-rec="back">' + icon("chevron-left") + " Recommended</button>" + recActs(S.preview);
+}
+// A row's buttons and the preview's are redrawn in place: the list built anew would ask for its pictures again and lose its place.
+function recRedraw(it) {
+  $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === it.url) c.querySelector(".rec-acts").innerHTML = recActs(it); });
+  if (G && G.preview === it) previewDraw();
 }
 function drawRecommended() {
-  var d = REC.data || { logins: [], dismissed: 0 }, html = "";
+  if (!REC.data) return;
+  var d = REC.data, html = "";
   $("rec-back").classList.toggle("hidden", !d.dismissed);
   $("rec-back").textContent = "Bring back " + d.dismissed + " dismissed";
   d.logins.forEach(function (l) {
-    var items = l.items || [];
-    html += '<h3 class="rec-group">' + (siteLogo(l.kind === "x" ? "X" : l.label.replace(/ \(.*\)$/, ""), l.kind) || "") + esc(l.label) +
-      (items.length ? ' <span class="muted">' + items.length + "</span>" : "") + "</h3>";
+    var items = l.items || [], fold = "rec:" + l.key, open = !S.brFolded[fold];
+    html += brGroupHead(fold, (siteLogo(l.kind === "x" ? "X" : l.label.replace(/ \(.*\)$/, ""), l.kind) || "") + "<span>" + esc(l.label) + "</span>" +
+      (items.length ? "<small>" + items.length + "</small>" : ""), open, " av-group");
+    if (!open) return;
     if (l.none) html += '<p class="rec-say">' + esc(l.none) + ".</p>";
     else if (l.error) html += '<p class="rec-say bad">Could not be read: ' + esc(l.error) + "</p>";
     else if (!items.length) html += '<p class="rec-say">Nothing to suggest right now.</p>';
-    else html += '<div class="rec-grid">' + items.map(function (it) { return recItem(it, d.generation); }).join("") + "</div>";
+    else html += items.map(function (it) { return recItem(it, l.key); }).join("");
   });
   if (!d.logins.length) html = '<div class="rec-empty">Log in to Bluesky, Mastodon, Misskey, pixiv or pixivFanbox to see what they suggest.<br><br>' +
     '<button type="button" class="primary" data-rec="accounts">Manage Accounts</button></div>';
+  recNear.disconnect(); REC.queue = [];
   $("rec-list").innerHTML = html;
+  $$("#rec-list .rec-row").forEach(function (c) { if (REC.works[c.dataset.url]) avFill(c, REC.works[c.dataset.url]); else recNear.observe(c); });
 }
 $("rec-refresh").addEventListener("click", function () { renderRecommended(true); });
 $("rec-back").addEventListener("click", function () {
   api("POST", "/api/recommended/dismiss", { on: false }).then(function () { return renderRecommended(true); }).catch(fail);
 });
-$("rec-list").addEventListener("click", function (e) {
-  var b = e.target.closest("[data-rec]");
-  if (!b) return;
-  var act = b.dataset.rec, card = b.closest(".rec-card"), url = card ? card.dataset.url : "";
+function recAct(b, it) {
+  var act = b.dataset.rec;
+  function failed(err) { b.disabled = false; fail(err); }
   if (act === "accounts") return openAccounts();
+  if (act === "back") return setView("recommended");
   if (act === "open") return avOpen(+b.dataset.id);
   b.disabled = true;
   if (act === "follow") {
-    api("POST", "/api/follow", { url: url }).then(function (r) {
-      if (r && r.following) REC.done[url] = "following";
-      drawRecommended();
-    }).catch(function (err) { b.disabled = false; fail(err); });
+    api("POST", "/api/follow", { url: b.dataset.followUrl }).then(function (r) {
+      if (r && r.following) REC.following[b.dataset.followUrl] = true;
+      recRedraw(it);
+    }).catch(failed);
   } else if (act === "card") {
-    api("POST", "/api/artists", { sources: [url] }).then(function (r) {
-      (REC.data.logins || []).forEach(function (l) { (l.items || []).forEach(function (it) { if (it.url === url) it.card = r.id; }); });
+    api("POST", "/api/artists", { sources: it.sites.map(function (s) { return s.url; }) }).then(function (r) {
+      it.card = r.id;
       toast("Card made");
-      drawRecommended();
-      return load();
-    }).catch(function (err) { b.disabled = false; fail(err); });
+      recRedraw(it);
+      // Looked at already: the gallery goes on as the card's own, with its downloads.
+      return load().then(function () { if (G && G.preview === it && S.view === "gallery") browseOpen(r.id); });
+    }).catch(failed);
   } else if (act === "dismiss") {
-    api("POST", "/api/recommended/dismiss", { url: url }).then(function (r) {
-      (REC.data.logins || []).forEach(function (l) { if (l.items) l.items = l.items.filter(function (it) { return it.url !== url; }); });
+    api("POST", "/api/recommended/dismiss", { url: it.url }).then(function (r) {
+      REC.data.logins.forEach(function (l) { if (l.items) l.items = l.items.filter(function (x) { return x !== it; }); });
       REC.data.dismissed = r.dismissed;
       drawRecommended();
-    }).catch(function (err) { b.disabled = false; fail(err); });
+      if (G && G.preview === it) setView("recommended");
+    }).catch(failed);
   }
+}
+$("br-follows").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-rec]");
+  if (b) recAct(b, S.preview);
+});
+$("rec-list").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-rec]"), grp = e.target.closest("[data-grp]"), row = e.target.closest(".rec-row"), it = row && recFind(row.dataset.url);
+  if (b) recAct(b, it);
+  else if (grp) brFold(grp.dataset.grp);
+  else if (it) previewOpen(it);
+});
+$("rec-list").addEventListener("keydown", function (e) {
+  var it = e.target.classList.contains("rec-row") && recFind(e.target.dataset.url);
+  if (it && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); previewOpen(it); }
 });
 
 // One card per artist, wide, with the artist's eight newest pictures. The list is built again only when what it shows changed
 // (its order, the names, the marks); the numbers beside a name are written in place, and a picture once asked for stays.
 var avKey = "", avPics = {}, avWant = new Set(), avTimer = 0, AV_AT_ONCE = 4, AV_BATCH = 24, AV_PICS = 8;      // (AV_PICS: gallery.OVERVIEW)
-var avQueue = [], avFlight = new Set();
+var avQueue = [], avFlight = new Set(), AV_BLANK = new Array(AV_PICS + 1).join('<span class="av-pic"></span>');
 var avNear = new IntersectionObserver(function (entries) {
   entries.forEach(function (e) {
     if (!e.isIntersecting) return;
@@ -4212,16 +4291,18 @@ function avCard(a) {
   return '<article class="av-card" tabindex="0" role="button" data-id="' + a.id + '" aria-label="' + esc(a.name) + '">' +
     '<div class="av-who">' + avatarHtml(a, "lg") + '<div class="av-text"><div class="av-name" title="' + esc(a.name) + '">' + esc(a.name) +
     '</div><div class="av-sites">' + avSites(a) + '</div><div class="av-meta">' + avMeta(a) + "</div></div></div>" +
-    '<div class="av-pics">' + new Array(AV_PICS + 1).join('<span class="av-pic"></span>') + "</div></article>";
+    '<div class="av-pics">' + AV_BLANK + "</div></article>";
 }
 // The height of the entries (their own slider, apart from the gallery's): the width is always the list's. The slider (30-100) is the pictures' share of their height
 // (--av-s: CSS gives each picture the aspect-ratio 1 / s, so 100 is the square it always was and smaller ones are wider than high) and the avatar, name and marks follow it
 // down to about half (--av-t, a zoom of the left part), so a smaller entry is a shorter one and more artists are in sight.
 var AV_SIZE = "sourcerer.artists.size", AV_DEFAULT = 100;
 function avFit() {
-  var s = +$("av-size").value / 100, list = $("av-list");
-  list.style.setProperty("--av-s", s);
-  list.style.setProperty("--av-t", (0.55 + 0.45 * Math.max(0, (s - 0.3) / 0.7)).toFixed(3));
+  var s = +$("av-size").value / 100;
+  [$("av-list"), $("rec-list")].forEach(function (list) {                         // (Recommended's rows are the same)
+    list.style.setProperty("--av-s", s);
+    list.style.setProperty("--av-t", (0.55 + 0.45 * Math.max(0, (s - 0.3) / 0.7)).toFixed(3));
+  });
 }
 function avSize(pct) {
   var r = $("av-size");
@@ -4286,12 +4367,12 @@ function avAsk() {
   }).catch(function () { ids.forEach(function (id) { delete avPics[id]; }); });
   if (avWant.size) avTimer = setTimeout(avAsk, 60);
 }
-function avFill(card, items) {
+function avFill(card, items, none) {
   var box = card.querySelector(".av-pics"), tiles = "";
   for (var i = 0; i < AV_PICS; i++) {
     var it = items[i];
     tiles += it ? '<span class="av-pic" title="' + esc(it.date ? it.date.slice(0, 10) : "") + '"><img alt="" referrerpolicy="no-referrer" data-lazy="' + esc(it.thumb) + '"></span>'
-      : '<span class="av-pic none">' + (!i ? "Nothing looked at yet: open the artist" : "") + "</span>";
+      : '<span class="av-pic none">' + (!i ? esc(none || "Nothing looked at yet: open the artist") : "") + "</span>";
   }
   box.innerHTML = tiles;
   box.querySelectorAll("img[data-lazy]").forEach(function (img) { avQueue.push(img); });
