@@ -1179,6 +1179,16 @@ def gallery_more():
         return jsonify(error="This gallery was closed; open it again."), 410
 
 
+@app.post("/api/gallery/new")
+def gallery_new():
+    """The new posts the look at the sites found above what the gallery opened with."""
+    gallery_id = _body().get("gallery")
+    try:
+        return jsonify(gallery.take_new(gallery_id if isinstance(gallery_id, str) else ""))
+    except KeyError:
+        return jsonify(error="This gallery was closed; open it again."), 410
+
+
 @app.post("/api/gallery/older")
 def gallery_older():
     gallery_id = _body().get("gallery")

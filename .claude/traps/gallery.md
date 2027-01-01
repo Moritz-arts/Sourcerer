@@ -121,10 +121,11 @@ Read before working on `gallery.py` and the gallery in `app.js`: All artists, sn
   asked) while any source loads. What the live page has that the snapshot did not
   is counted (`new`: the posts before the first one the snapshot has -- by that post, not by
   position, so a deleted post or 70 new ones count right; a snapshot more than a page behind
-  counts `SEED_PAGES` pages and then gives up) and **never slipped into the open
-  gallery while somebody looks at it** -- the pictures would jump; the page offers "N new posts - show", which
-  opens the gallery again from the refreshed snapshot, **and does it itself when nobody has started to look** (v0.91, the user: "why are the new pictures not shown at once?":
-  `galAutoShow`, called by `galHead`: the grid is at its top (scroll under 120 px), no picture is open (`G.view`), nothing is ticked, once a minute per artist at most -- `GAL_AUTO` -- so a site that keeps finding new posts cannot open the gallery again and again). The live page is saved as the
+  counts `SEED_PAGES` pages and then gives up) and put aside (`_Source.late`); **the page takes them at once into the open gallery** (v1.132, the user: "I clicked
+  the artist for the newest, why must I press a button?" -- until then a pill offered to open the gallery again): `new_posts` of the state says how many wait,
+  `galTakeNew` asks `/api/gallery/new` (`take_new`: numbers them like any item, asks no site), appends them to `G.items` -- **an index is a tile's and the viewer's
+  name, never insert into the middle** -- and puts the tiles in front; `galOrder` places them by date. At the top they are simply there; further down the first
+  picture in sight keeps its place (`scrollTop` is corrected) and the pill "↑ N new posts" only scrolls up. The live page is saved as the
   source's snapshot as soon as it arrives. **A fresh snapshot stands in for the live check** (v0.50, `gallery.FRESH` 5 minutes in All artists, `FRESH_LOGIN` an
   hour on a cookie login's site there; **an artist opened on its own: `gallery.fresh_artist()`, Automatic refresh's hours (eight by default) on every site -- but only while the guard `reuse` is on; off (the default since v0.91, the user: "when I click an artist it scans live anyway: show the newest state, no time limit") it is 0 and every opening reads the site, All artists' FRESH / FRESH_LOGIN included, even with Automatic refresh off** since v0.70 -- the click reads it, then it is left
   alone, the twin of `sync._cooling`; `_Source.seed` sets `fresh` and `checked`, a look of any kind -- a sync, Refresh, an earlier opening -- stamps

@@ -5162,6 +5162,7 @@ def login_ua_checks():
 def gallery_order_checks():
     """The gallery is newest first, always (the user, 2026-12-03: "two users saw it mixed"): v0.97 left galOrder's call at the end of a comment line, and nothing sorted.
     The page sorts the tiles by date (galOrder, called by galDays); the server reads every ISO form a site writes, and a seeded source loses no post of its first live page."""
+    from unittest import mock
     from sourcerer import gallery, snapshots
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
     body = js[js.index("function galDays()"):]
@@ -5178,7 +5179,7 @@ def gallery_order_checks():
     s = gallery._Source.__new__(gallery._Source)
     s.__dict__.update(row={"id": -1, "url": "https://order.test/@a"}, offline=False, fresh=False, seeded=True, known={"t:20", "t:18", "t:15"}, met=False, live={}, pages=0,
                       new=0, listing=iter([[media(n) for n in (21, 20, 19, 18, 17, 15, 14)]]), skip=0, buffer=gallery.collections.deque(), done=False, error="", last=None,
-                      closed=False, spaced=False, kind="", since=None, checked=False)
+                      closed=False, spaced=False, kind="", since=None, checked=False, preview=False, late=[])
     real = snapshots.save
     snapshots.save = lambda *a, **k: None
     try:
@@ -5187,6 +5188,17 @@ def gallery_order_checks():
         snapshots.save = real
     got = [m.remote_key for _, m in s.buffer]
     check(s.new == 1 and got == ["t:19", "t:17", "t:14"], "a seeded source counts the post before the first it has as new and shows the ones between those it has", (s.new, got))
+    check([m.remote_key for m in s.late] == ["t:21"], "... and puts the new one aside for the page to place above", s.late)
+    g = gallery._Gallery.__new__(gallery._Gallery)
+    s.artist = {"id": -1, "name": "A"}
+    g.__dict__.update(items={1: (s, media(20))}, keys={(-1, "t:20")}, sources=[s], id="0" * 32, saved={}, asked=set(), told={}, lock=threading.Lock(), seen=0)
+    s.label, s.site, s.host, s.asked_at = "order.test", None, "order.test", 0.0
+    with mock.patch.dict(gallery._galleries, {g.id: g}):
+        check(gallery.status(g.id)["new_posts"] == 1, "the page is told of a new post")
+        first, again = gallery.take_new(g.id), gallery.take_new(g.id)
+    check([(i["id"], i["key"]) for i in first["items"]] == [(2, "t:21")] and first["new_posts"] == 0 and not again["items"], "the new post is handed out once, with a number of its own", first)
+    take = js[js.index("function galTakeNew"):js.index('$("gal-body").addEventListener("scroll"')]
+    check("galTakeNew(G)" in js and "browseOpen" not in take and "body.scrollTop +=" in take, "new posts join the open gallery without opening it again, and who scrolled on keeps their place")
 
     # Two sources, one slow: its second page comes after the grace, and the fast source's older posts wait for it (they once filled the grid's end alone).
     def slow():
@@ -5197,7 +5209,7 @@ def gallery_order_checks():
     def source(n, listing):
         o = gallery._Source.__new__(gallery._Source)
         o.__dict__.update(row={"id": -n, "url": "https://order%d.test/@a" % n}, artist={"id": n}, offline=False, fresh=False, seeded=False, known=set(), met=False,
-                          live={}, pages=0, new=0, listing=listing, skip=0, buffer=gallery.collections.deque(), done=False, error="", last=None, closed=False,
+                          live={}, pages=0, new=0, late=[], preview=False, listing=listing, skip=0, buffer=gallery.collections.deque(), done=False, error="", last=None, closed=False,
                           spaced=False, alone=False, serial=False, kind="", since=None, checked=False, turn=0, asked_at=0.0, future=None, lock=threading.Lock())
         return o
     g = gallery._Gallery.__new__(gallery._Gallery)

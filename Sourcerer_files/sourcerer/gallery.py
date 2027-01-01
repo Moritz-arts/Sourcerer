@@ -15,8 +15,8 @@ sources that are not ready: their pictures come with the next page. A source
 whose waiting pictures run low gets its next page in the background, one page
 ahead, so scrolling does not stop at every page. A source whose newest posts are kept
 (snapshots.py) shows them at once; the site is checked meanwhile -- the page shows a
-spinner on that source's chip until it has been, and a count of new posts it found, which
-join when the gallery is opened again. The page's filter by site only hides: every
+spinner on that source's chip until it has been, and the new posts it found join the open
+gallery at once (take_new). The page's filter by site only hides: every
 source is asked whatever the filter says, so switching a site on or off never costs a
 request. A gallery the page has left stays open for IDLE seconds (MAX_GALLERIES of them): the
 page shows it again as it was, and its pictures are still in memory. The listings of many
@@ -206,6 +206,7 @@ class _Source:
         self.fresh = False                    # shown from a snapshot young enough (FRESH) that the site is not asked until the snapshot's end
         self.pages = 0
         self.new = 0                          # posts the check found that the snapshot did not have
+        self.late = []                        # ... those the page has not been handed yet (_Gallery.take_new)
         self.listing = None
         self.skip = 0                         # pages a reopened listing passes over (see fill)
         self.buffer = collections.deque()
@@ -217,6 +218,7 @@ class _Source:
         self.closed = False
         self.since = None                     # All artists with a time window: nothing older is handed out (see _Gallery.since)
         self.offline = False                  # All artists on a login site: shown from the snapshot, never asked (see seed)
+        self.preview = artist["id"] is None   # an account no card has (Recommended): nothing of it is kept in the database
         self.alone = False                    # the gallery's only source: its posts are never ordered against another's (net.sole)
 
     def beyond(self):
@@ -245,7 +247,7 @@ class _Source:
         if self.spaced and self.login and self.site and net.guard("offline_all"):
             self.offline = self.checked = True
             self.done = True                      # nothing but snapshots
-        snap = snapshots.load(self.row["id"]) if self.site else None
+        snap = (self.row["snap"] if self.preview else snapshots.load(self.row["id"])) if self.site else None
         if not snap or time.time() - snap.tail > (OFFLINE_AGE if self.offline and self.kind != "patreon" else SEED_AGE):
             return
         for m in snap.items:
@@ -258,7 +260,8 @@ class _Source:
         # from its first page then, and what the artist posted meanwhile is counted as new); Refresh on the artist reads it at once.
         # (A forum's snapshot made before its pictures had dates is not: the live page brings them, and sorting needs them -- unless the forum is
         # the gallery's only source: nothing is sorted against it, and every opening would otherwise ask the forum again.)
-        if not self.offline and time.time() - snap.fetched < fresh_for(self.spaced, self.login) \
+        # (A suggestion's snapshot is the page its row read a moment ago.)
+        if not self.offline and time.time() - snap.fetched < (FRESH if self.preview else fresh_for(self.spaced, self.login)) \
                 and not (self.kind == "xenforo" and not self.alone and any(not m.posted for m in snap.items)):
             self.fresh = self.checked = True
 
@@ -330,26 +333,29 @@ class _Source:
                 self._end()
         self.pages += 1
         if self.pages == 1:
-            snapshots.save(self.row["id"], page)          # the next opening starts from this
             self.checked = True
-            _download_new(getattr(self, "artist", None), page)      # (getattr: a made-up source of the checks has none)
+            if not self.preview:
+                snapshots.save(self.row["id"], page)          # the next opening starts from this
+                _download_new(getattr(self, "artist", None), page)      # (getattr: a made-up source of the checks has none)
         if self.seeded:
             # The snapshot's posts are shown already; their links are renewed as they are handed out.
             self.live.update({m.remote_key: m for m in page if m.remote_key in self.known})
             self._redate()
             if not self.met:
                 # The live pages have not reached a post the snapshot has: the posts before the first
-                # one it has are new -- counted, and kept out of the open gallery (they would push
-                # the pictures about); offered when the gallery is opened again. Those after the last
-                # one it has are older than all it showed, and go on where it ended.
+                # one it has are new -- put aside (late) for the page to place above what it shows, which
+                # it does at once (_Gallery.take_new). Those after the last one it has are older than all it
+                # showed, and go on where it ended.
                 at = [i for i, m in enumerate(page) if m.remote_key in self.known]
                 if at:
                     self.met = True
                     self.new += at[0]
+                    self.late += page[:at[0]]
                     # After the first post it has, everything it lacks is shown (one between two it has too: the snapshot missed it).
                     page = [m for m in page[at[0] + 1:] if m.remote_key not in self.known]
                 elif self.pages <= SEED_PAGES:
                     self.new += len(page)        # nothing shared yet: the snapshot is behind by more than a page
+                    self.late += page
                     page = []
                 else:
                     self.met = True              # never met: the snapshot is no use, show what comes
@@ -396,10 +402,11 @@ class _Source:
 
 
 class _Gallery:
-    def __init__(self, artist_id):
-        """artist_id: one card, or None for every card (All artists)."""
+    def __init__(self, artist_id, preview=None):
+        """artist_id: one card, or None for every card (All artists). preview: an artist no card has yet, (name, [source rows with their `snap`]) -- see
+        recommend.preview: looked at as any other, but nothing of it is kept or downloaded."""
         self.id = uuid.uuid4().hex
-        self.all = not artist_id
+        self.all = not artist_id and not preview
         self.lock = threading.Lock()
         self.seen = time.monotonic()
         self.items = {}                        # item number -> (_Source, Media)
@@ -412,16 +419,19 @@ class _Gallery:
         # All artists reads every card, so it only reaches back so far (Settings): a source stops being paged once its posts are older
         # than the window, and "Load older" moves the window back by its own length. One artist is read as far as the page scrolls.
         days = db.get_setting("browse_window")
-        self.step = int(days if days in WINDOWS else "7") * 86400 if artist_id is None else 0
+        self.step = int(days if days in WINDOWS else "7") * 86400 if self.all else 0
         self.since = time.time() - self.step if self.step else None
-        with db.connect() as con:
-            artists = {r["id"]: dict(r) for r in con.execute(
-                "SELECT * FROM artists" + ("" if self.all else " WHERE id = ?"), () if self.all else (artist_id,))}
-            if not artists and not self.all:
-                raise KeyError(artist_id)
-            rows = con.execute("SELECT * FROM sources ORDER BY artist_id, id").fetchall() if self.all else \
-                con.execute("SELECT * FROM sources WHERE artist_id = ? ORDER BY id", (artist_id,)).fetchall()
-        self.artist = None if self.all else artists[artist_id]
+        if preview:
+            artists, rows = {None: {"id": None, "name": preview[0]}}, preview[1]
+        else:
+            with db.connect() as con:
+                artists = {r["id"]: dict(r) for r in con.execute(
+                    "SELECT * FROM artists" + ("" if self.all else " WHERE id = ?"), () if self.all else (artist_id,))}
+                if not artists and not self.all:
+                    raise KeyError(artist_id)
+                rows = con.execute("SELECT * FROM sources ORDER BY artist_id, id").fetchall() if self.all else \
+                    con.execute("SELECT * FROM sources WHERE artist_id = ? ORDER BY id", (artist_id,)).fetchall()
+        self.artist = None if self.all else artists[None if preview else artist_id]
         self.name = "All artists" if self.all else self.artist["name"]
         self.sources = [_Source(r, artists[r["artist_id"]]) for r in rows
                         if r["artist_id"] in artists and sources.site_for(r["url"])]
@@ -523,20 +533,32 @@ class _Gallery:
             self.spoken += 1
             s.turn = self.spoken
             _when_, m = s.buffer.popleft()
-            m = s.live.get(m.remote_key, m)
-            key = (s.artist["id"], m.remote_key)
-            if key in self.keys:                    # a post two sources share by id (mirrors)
-                continue
-            self.keys.add(key)
-            number = len(self.items) + 1
-            self.items[number] = (s, m)
-            out.append(number)
+            self._number(s, s.live.get(m.remote_key, m), out)
         self._library([(self.items[n][0].artist["id"], self.items[n][1].remote_key) for n in out])
         self._kick()
         for s in sorted(self.sources, key=lambda s: s.asked_at):     # the next page before it is needed
             if not s.done and len(s.buffer) < AHEAD and not s.enough() and not (s.fresh and s.buffer):     # (a fresh snapshot is shown to its end first)
                 s.start_fill()
         self.start_checks()                          # a seeded source whose turn had not come yet
+        return [self.item(n) for n in out]
+
+    def _number(self, s, m, out):
+        """The post gets its number in this gallery, added to out -- unless it has one: a post two sources share by id (mirrors)."""
+        key = (s.artist["id"], m.remote_key)
+        if key not in self.keys:
+            self.keys.add(key)
+            self.items[len(self.items) + 1] = (s, m)
+            out.append(len(self.items))
+
+    def take_new(self):
+        """The posts the live look found above the snapshot's, as items the page has not had: it puts them in at their place by date, above what
+        it shows. Until v1.131 they were only counted, and a button opened the whole gallery again."""
+        out = []
+        for s in self.sources:
+            late, s.late = s.late, []
+            for m in late:
+                self._number(s, m, out)
+        self._library([(self.items[n][0].artist["id"], self.items[n][1].remote_key) for n in out])
         return [self.item(n) for n in out]
 
     def _settle(self, deadline, grace):
@@ -659,10 +681,10 @@ def _reap():
         _forget(g.id)
 
 
-def open_gallery(artist_id=None):
-    """A gallery of one card, or -- without an id -- of every card."""
+def open_gallery(artist_id=None, preview=None):
+    """A gallery of one card, or -- without an id -- of every card; preview: of an artist without a card (see _Gallery)."""
     _reap()
-    g = _Gallery(artist_id)
+    g = _Gallery(artist_id, preview)
     with _lock:
         _galleries[g.id] = g
         extra = sorted(_galleries.values(), key=lambda x: x.seen)[:-MAX_GALLERIES]
@@ -679,8 +701,17 @@ def status(gallery_id):
     """Where the sources of a gallery are: loading, checked, new posts found. Asks nobody."""
     g = _get(gallery_id)
     g.start_checks()                  # a source that could not be asked at the opening (its site was busy) goes on now
-    return {"sources": g.state(), "new_posts": sum(s.new for s in g.sources),
+    return {"sources": g.state(), "new_posts": sum(len(s.late) for s in g.sources),
             "loading": any(s.loading() for s in g.sources)}
+
+
+def take_new(gallery_id):
+    """The new posts the look found (_Gallery.take_new). Asks nobody."""
+    g = _get(gallery_id)
+    with g.lock:
+        items = g.take_new()
+    _fetch_ahead(gallery_id, items)
+    return {"items": items, "new_posts": sum(len(s.late) for s in g.sources)}
 
 
 # What an address may end in without being a file's name: a script or a page ("index.php", "image.php", a forum's route) -- every XenForo
@@ -749,14 +780,18 @@ def more(gallery_id, n=PAGE):
         items = g.more(max(1, min(int(n), 200)))
         state = g.state()
     _shown[0] = gallery_id
-    for it in items:                                 # (only what Sourcerer fetches: a CDN's pictures the page loads itself)
-        if it["thumb"] == "/api/gallery/%s/%d/thumb" % (gallery_id, it["id"]):
-            _ahead.put((gallery_id, it["id"]))
+    _fetch_ahead(gallery_id, items)
     return {"items": items, "sources": state,
-            "new_posts": sum(s.new for s in g.sources),
+            "new_posts": sum(len(s.late) for s in g.sources),
             "loading": any(s.loading() for s in g.sources),
             "done": all(s.done and not s.buffer for s in g.sources),
             "older": g.window_over(), "since": g.since}
+
+
+def _fetch_ahead(gallery_id, items):
+    for it in items:                                 # (only what Sourcerer fetches: a CDN's pictures the page loads itself)
+        if it["thumb"] == "/api/gallery/%s/%d/thumb" % (gallery_id, it["id"]):
+            _ahead.put((gallery_id, it["id"]))
 
 
 def older(gallery_id):
@@ -966,6 +1001,8 @@ def download(gallery_id, number):
     g = _get(gallery_id)
     s, m = g.items[number]
     artist = s.artist
+    if s.preview:
+        raise RuntimeError("make a card of this artist first")
     cur = {"artist_id": artist["id"], "new": 0, "duplicates": 0, "failed": 0, "existing": 0,
            "file": "", "size": 0}
     with db.connect() as con:
@@ -1088,7 +1125,19 @@ def snapshot_picture(source_id, key):
     """(content type, bytes) of one post of a snapshot, small, for the Artists view -- fetched the way the gallery does (the headers
     its site wants, no login to a picture host) and kept in memory only. The page names the post by its remote_key, never by an
     address: any page could otherwise make Sourcerer fetch what it likes."""
-    ck = (source_id, key)
+    def find():
+        snap = snapshots.load(source_id)
+        m = next((x for x in snap.items if x.remote_key == key), None) if snap else None
+        if m is None:
+            raise KeyError(key)
+        with db.connect() as con:
+            row = con.execute("SELECT url FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return m, sources.site_for(row["url"]) if row else None
+    return small_picture((source_id, key), find)
+
+
+def small_picture(ck, find):
+    """(content type, bytes) of the post find() gives as (Media, its site), small; kept in memory under ck."""
     while True:
         with _lock:
             hit = _snap.get(ck)
@@ -1101,17 +1150,12 @@ def snapshot_picture(source_id, key):
                 break
         flight.wait(60)
     try:
-        snap = snapshots.load(source_id)
-        m = next((x for x in snap.items if x.remote_key == key), None) if snap else None
-        if m is None:
-            raise KeyError(key)
+        m, site = find()
         if _no_still(m):
             raise NoPicture("no picture for this post")      # (a clip: the Artists view never downloads one to look for a still)
         url, check = m.thumb or m.large or m.url, None
         if not m.thumb:
-            with db.connect() as con:
-                row = con.execute("SELECT url FROM sources WHERE id = ?", (source_id,)).fetchone()
-            url, check = _file_of(sources.site_for(row["url"]) if row else None, m, url)
+            url, check = _file_of(site, m, url)
         try:
             ctype, data = net.fetch_picture(url, headers=m.preview_headers or None, allow_video=False)
         except (requests.ConnectionError, requests.Timeout):
