@@ -2609,28 +2609,50 @@ var FIND = [];
 function findFollow(f) {
   return f.following ? ' class="on" title="You follow this account -- click to unfollow">' + icon("user-check") + " Following" : ">" + icon("user-plus") + " Follow";
 }
-$("br-find").addEventListener("click", function () {
+// Where to look: the accounts of the logins' sites, or one booru's tags (kept for the next time).
+var FIND_ON = "sourcerer.find.on";
+function findHint() {
+  var on = $("find-on").value;
+  $("find-q").placeholder = on ? "An artist or a tag" : "A name or @handle";
+  $$("#dlg-find [data-find-hint]").forEach(function (p) { p.classList.toggle("hidden", (p.dataset.findHint === "tags") !== !!on); });
   $("find-list").innerHTML = "";
+}
+$("find-on").addEventListener("change", function () {
+  try { localStorage.setItem(FIND_ON, this.value); } catch (e) {}
+  findHint();
+  if ($("find-q").value.trim()) $("form-find").requestSubmit();
+});
+$("br-find").addEventListener("click", function () {
+  findHint();
   $("dlg-find").showModal();
   $("find-q").focus();
+  if ($("find-on").options.length > 1) return;
+  api("GET", "/api/search/tags").then(function (d) {
+    $("find-on").insertAdjacentHTML("beforeend", '<optgroup label="Tags of a booru">' + d.boorus.map(function (b) {
+      return '<option value="' + esc(b.host) + '">' + esc(b.name) + "</option>"; }).join("") + "</optgroup>");
+    try { $("find-on").value = localStorage.getItem(FIND_ON) || ""; } catch (e) {}
+    if ($("find-on").selectedIndex < 0) $("find-on").value = "";
+    findHint();
+  }).catch(fail);
 });
 $("form-find").addEventListener("submit", function (e) {
   e.preventDefault();
-  var q = $("find-q").value.trim();
+  var q = $("find-q").value.trim(), on = $("find-on").value, site = on && $("find-on").selectedOptions[0].textContent;
   if (q.length < 2) return;
   $("find-list").innerHTML = '<p class="hint">Searching…</p>';
-  api("POST", "/api/search", { q: q }).then(function (d) {
+  (on ? api("GET", "/api/search/tags?on=" + encodeURIComponent(on) + "&q=" + encodeURIComponent(q)) : api("POST", "/api/search", { q: q })).then(function (d) {
+    if ($("find-on").value !== on) return;             // (another place was chosen meanwhile: its answer is on the way)
     FIND = d.found || [];
     var known = {};
     S.artists.forEach(function (a) { (a.sources || []).forEach(function (s) { known[(s.url || "").toLowerCase()] = a; }); });
-    $("find-list").innerHTML = FIND.length ? FIND.map(function (f, n) {
+    $("find-list").innerHTML = (d.note ? '<p class="hint">' + esc(d.note) + " Save it under Manage Accounts first.</p>" : "") + (FIND.length ? FIND.map(function (f, n) {
       var have = known[f.url.toLowerCase()];
       return '<div class="find-item">' + (f.avatar ? '<img src="' + esc(f.avatar) + '" alt="" referrerpolicy="no-referrer">' : avatarHtml({ name: f.name })) +
-        '<span class="who"><b>' + esc(f.name) + "</b><small>" + esc(f.handle + " · " + f.site) + "</small></span>" +
-        '<button type="button" data-find-follow="' + n + '"' + findFollow(f) + "</button>" +
+        '<span class="who"><b>' + esc(f.name) + "</b><small>" + esc(on ? [f.kind, plural(f.count, "post"), f.handle, site].filter(Boolean).join(" · ") : f.handle + " · " + f.site) + "</small></span>" +
+        (on ? "" : '<button type="button" data-find-follow="' + n + '"' + findFollow(f) + "</button>") +
         (have ? '<button type="button" data-find-open="' + have.id + '">Open card</button>'
               : '<button type="button" class="primary" data-find-add="' + n + '">' + icon("plus") + " Add card</button>") + "</div>";
-    }).join("") : '<p class="hint">Nothing found -- or no login of Mastodon, Misskey or Bluesky is saved (Manage Accounts).</p>';
+    }).join("") : '<p class="hint">' + (on ? esc(site) + " has no tag like this." : "Nothing found -- or no login of Mastodon, Misskey or Bluesky is saved (Manage Accounts).") + "</p>");
   }).catch(function (err) { $("find-list").innerHTML = ""; fail(err); });
 });
 $("find-list").addEventListener("click", function (e) {

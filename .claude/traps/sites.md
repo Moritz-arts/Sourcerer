@@ -105,6 +105,9 @@ Read before working on a new site module, `remote_key`, Mastodon, Misskey, Insta
   can get the artist's tag years later, deep in the id order where the
   early stop never looks: booru sources are walked all the way once a week
   (`FULL_WALK_DAYS`, `sources.walked`).
+- **Find an artist or a tag asks one booru at a time** (v1.132, `booru.find`, `/api/search/tags`): the site's tag list (`tags.json`, Moebooru's `tag.json`) or what its
+  own search box suggests (`autocomplete2`, `autocomplete.php`, rule34.us' `autocomplete/index`), all without a key. Gelbooru's old software matches only
+  the beginning of a name and does not say which tag is an artist. A result is the search's address as a card stores it. ATF Booru shows a guest its check page.
 - **rule34.us has no API and is no Gelbooru** (`booru.py`, engine `rule34us`; not rule34.xxx: other ids, other files): its search pages are HTML,
   42 posts each, paged with `id:<N`, without a login. A listing names the small picture (whose name holds the file's md5) and the tags, but no file, type,
   size or date; the post's page names the file, so `booru.resolve` asks it when the file is fetched (kept per post: the viewer, then the
