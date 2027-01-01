@@ -3,9 +3,14 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v1.131 — 2027-01-01
+## v1.132 — 2027-01-01
 
 - Android: Sourcerer is an app for phones too (Sourcerer-Android.apk)
+- Find an artist: an artist you already follow says Following, and a click unfollows
+- Gallery: new posts of an artist appear at once when you open it, without pressing a button
+- Recommended: artists are shown with their newest pictures, open in the gallery before you follow them, and each site's list folds
+- Pawchive: its creators can be added, like Kemono's
+- Find an artist: a booru's tags can be searched and added as a card
 
 ## v1.130 — 2026-12-29
 
