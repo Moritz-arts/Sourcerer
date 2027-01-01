@@ -1386,20 +1386,30 @@ function galHead() {
   var loading = galLoading(G), n = G && G.newPosts || 0;
   $("gal-spin").classList.toggle("hidden", !loading);
   $("gal-new").classList.toggle("hidden", !n);
-  $("gal-new").textContent = n ? plural(n, "new post") + " · show" : "";
-  if (n) galAutoShow();
+  $("gal-new").textContent = n ? "↑ " + plural(n, "new post") : "";
+  if (G && G.newPosts) galTakeNew(G);
 }
-// What the live check found that the snapshot did not is shown at once when nobody has started to look -- the grid is at its top, no picture is open and nothing is
-// ticked: the new posts come in at the top, where they belong, and nothing jumps. Otherwise the button waits (the pictures one looks at must stay where they are).
-// Once a minute per artist at most, so a site that keeps finding "new" posts cannot open the gallery again and again.
-var GAL_AUTO = {};
-function galAutoShow() {
-  var g = G;
-  if (!g || !g.id || S.view !== "gallery" || g.view >= 0 || S.brSelect || (g.sel && g.sel.size)) return;
-  if ($("gal-body").scrollTop > 120 || Date.now() - (GAL_AUTO[g.key] || 0) < 60000) return;
-  GAL_AUTO[g.key] = Date.now();
-  browseOpen(S.brArtist, true);
+// What the live check found that the snapshot did not joins the open gallery at once, at its place by date (the user, 2027-01-01: "why must I press a button, I
+// clicked the artist for the newest"). Nothing is opened again and no site is asked. Somebody who has scrolled on keeps the pictures in front of them where they
+// are: the new ones come in above, and the pill says so until the top is reached. The items go to the end of g.items -- an index is a tile's and the viewer's name.
+function galTakeNew(g) {
+  if (g.taking || !g.id) return;
+  g.taking = true;
+  api("POST", "/api/gallery/new", { gallery: g.id }).then(function (d) {
+    g.taking = false; g.newPosts = d.new_posts;
+    var start = g.items.length;
+    g.items = g.items.concat(d.items);
+    if (g !== G || !d.items.length) return;      // (kept aside: galResume draws them all)
+    var body = $("gal-body"), grid = $("gal-grid"), edge = body.getBoundingClientRect().top, hold = null, at = 0;
+    if (body.scrollTop > 120) hold = $$("#gal-grid .gal-tile").filter(function (t) { return t.offsetParent && t.getBoundingClientRect().bottom > edge; })[0];
+    if (hold) at = hold.getBoundingClientRect().top;
+    grid.insertAdjacentHTML("afterbegin", d.items.map(function (it, k) { return tileHtml(it, start + k); }).join(""));
+    galWatch(); galDays(); galLayout();
+    if (hold) { body.scrollTop += hold.getBoundingClientRect().top - at; g.above = (g.above || 0) + d.items.length; }
+    galHead(); galEnd(g);
+  }).catch(function () { g.taking = false; });
 }
+$("gal-body").addEventListener("scroll", function () { if (G && G.above && this.scrollTop < 120) { G.above = 0; galHead(); } }, { passive: true });
 
 // The state of the sources while the page waits for them: a spinner per site, green once asked.
 // It asks nobody and only runs while the gallery is shown; it slows down the longer a site takes.
@@ -2503,7 +2513,7 @@ galFit(S.brFit, false);
 $("br-edit").addEventListener("click", function () { artistAct("edit", G && G.artist); });
 $("br-refresh").addEventListener("click", function () { artistAct("sync", G && G.artist); });
 $("br-folder").addEventListener("click", function () { artistAct("folder", G && G.artist); });
-$("gal-new").addEventListener("click", function () { browseOpen(S.brArtist, true); });
+$("gal-new").addEventListener("click", function () { $("gal-body").scrollTop = 0; });
 // A picture open: arrows step, Esc closes it, D downloads it and O opens its post. Ahead of the page's own keys.
 document.addEventListener("keydown", function (e) {
   if (document.querySelector("dialog[open]") || $("gal-view").classList.contains("hidden")) return;
