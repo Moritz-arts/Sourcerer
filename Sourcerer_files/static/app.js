@@ -2591,6 +2591,9 @@ $("gal-react").addEventListener("click", function (e) {
 
 // Find an artist: the user's logins search their sites; a result is followed, or made a card, from here.
 var FIND = [];
+function findFollow(f) {
+  return f.following ? ' class="on" title="You follow this account -- click to unfollow">' + icon("user-check") + " Following" : ">" + icon("user-plus") + " Follow";
+}
 $("br-find").addEventListener("click", function () {
   $("find-list").innerHTML = "";
   $("dlg-find").showModal();
@@ -2609,7 +2612,7 @@ $("form-find").addEventListener("submit", function (e) {
       var have = known[f.url.toLowerCase()];
       return '<div class="find-item">' + (f.avatar ? '<img src="' + esc(f.avatar) + '" alt="" referrerpolicy="no-referrer">' : avatarHtml({ name: f.name })) +
         '<span class="who"><b>' + esc(f.name) + "</b><small>" + esc(f.handle + " · " + f.site) + "</small></span>" +
-        '<button type="button" data-find-follow="' + n + '">' + icon("user-plus") + " Follow</button>" +
+        '<button type="button" data-find-follow="' + n + '"' + findFollow(f) + "</button>" +
         (have ? '<button type="button" data-find-open="' + have.id + '">Open card</button>'
               : '<button type="button" class="primary" data-find-add="' + n + '">' + icon("plus") + " Add card</button>") + "</div>";
     }).join("") : '<p class="hint">Nothing found -- or no login of Mastodon, Misskey or Bluesky is saved (Manage Accounts).</p>';
@@ -2623,8 +2626,11 @@ $("find-list").addEventListener("click", function (e) {
   if (!f) return;
   b.disabled = true;
   if (b.dataset.findFollow) {
-    return api("POST", "/api/follow", { url: f.url, on: true }).then(function () {
-      b.innerHTML = icon("user-check") + " Following"; toast("Following " + f.handle);
+    return api("POST", "/api/follow", { url: f.url, on: !f.following }).then(function (d) {
+      f.following = d.following;
+      FOLLOWS = {};                              // (the open artist's own button asks again)
+      b.outerHTML = '<button type="button" data-find-follow="' + b.dataset.findFollow + '"' + findFollow(f) + "</button>";
+      toast((d.following ? "Following " : "Unfollowed ") + f.handle);
     }).catch(function (err) { b.disabled = false; fail(err); });
   }
   api("POST", "/api/artists", { name: f.name, folder: "", sources: [f.url], passwords: {}, layout: "together", dedupe: "best", master: "",

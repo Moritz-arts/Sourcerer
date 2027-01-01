@@ -815,6 +815,7 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .find-item .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .find-item .who b, .find-item .who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .find-item .who small { color: var(--text-secondary); }
+.find-item button.on { background: var(--bg-accent); color: var(--text-accent); border-color: transparent; }
 
 /* ---- fingers and phones --------------------------------------------------------------------------------------------------------------
    The mockups are a desktop window's; a phone (the Android app, a narrow window) keeps their parts and shows fewer at once. */

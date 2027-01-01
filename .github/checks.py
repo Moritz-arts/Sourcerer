@@ -5516,13 +5516,13 @@ def social_checks():
         if "accounts/lookup" in url:
             return {"id": "77"}
         if "accounts/relationships" in url:
-            return [{"following": "77" in st["follows"]}]
+            return [{"id": "77", "following": "77" in st["follows"]}]
         if "/api/v1/statuses/" in url:
             return {"id": url.rsplit("/", 1)[1], "favourited": st["mastodon_fav"], "favourites_count": 3}
         if "/api/v2/search" in url:
             if (params or {}).get("type") == "statuses":
                 return {"statuses": [{"id": "900", "favourited": st["mastodon_fav"], "favourites_count": 3}]}
-            return {"accounts": [{"url": "https://art.social/@artist", "display_name": "Artist", "acct": "artist@art.social"}]}
+            return {"accounts": [{"id": "77", "url": "https://art.social/@artist", "display_name": "Artist", "acct": "artist@art.social"}]}
         if "getProfile" in url:
             return {"did": "did:plc:artist", "viewer": {"following": "at://did:plc:me/app.bsky.graph.follow/f1"} if "bsky" in st["follows"] else {}}
         if "getPosts" in url:
@@ -5612,6 +5612,8 @@ def social_checks():
         check(any("deleteRecord" in u and p.get("rkey") == "l1" for _m, u, p in sent), "... and unliking deletes that record", sent)
         found = social.search("artist")
         check({f["site"] for f in found} >= {"Mastodon", "Bluesky"}, "the search asks every site with a login", found)
+        check(all(isinstance(f.get("following"), bool) for f in found) and any(f["following"] for f in found if f["site"] == "Mastodon"),
+              "... and says whom the login follows already (the page offered Follow for everyone)", found)
         try:
             social.follow("https://www.pixiv.net/users/1", True)
             check(False, "a cookie site is never followed from here")
