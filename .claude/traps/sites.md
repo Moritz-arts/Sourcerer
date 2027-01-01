@@ -52,6 +52,14 @@ Read before working on a new site module, `remote_key`, Mastodon, Misskey, Insta
   `original: True`** -- gallery-dl's default hands out its 640 px copies and leaves every attachment out; a file is keyed by its hash, and its API answers a
   program only with `Accept: text/css`. **Inkbunny's file host wants a Referer** (403 without), its pictures in the gallery too (`HEADERS`, also the
   avatar's). SubscribeStar's files are signed CloudFront links that run out within a day. `checks.py` (`more_sites_checks`).
+- **Pawchive** (v1.132, `sources/pawchive.py`, for a user's wish: Kemono's own file servers n1-n4 stopped answering, only its small pictures still come)
+  is listed like Kemono, by gallery-dl, without a login (its favourites are not read). **Its file servers answer 403 to every User-Agent that begins with
+  `Mozilla/`** -- `config.USER_AGENT` does -- and the refusal's text states the rules: an agent that names the program, one request a second, five downloads
+  at once, or a block. So `HEADERS` names Sourcerer plainly (the gallery's pictures go through Sourcerer too) and **all its file servers share one lane**
+  (`net.ONE_LANE`, previews included: a GIF in the grid is the file itself); only `img.` comes like any grid. Lately archived originals are signed links of six
+  hours (`temp_url`, `e=`): `resolve` asks the post again, once an hour per post; the file's sha256 is the hash in its `path`, signed or not, so the key never
+  changes. Posts it has only previews of are left out by gallery-dl. Listing, renewal and keys were seen working against the real site; its file servers reset
+  most connections from the data centre this was written on, whatever the TLS. Do not test against them in bulk. `checks.py` (`pawchive_checks`).
 - **Tumblr is read through its old read API** (v0.119, `sources/tumblr.py`, `/api/read/json` on `<blog>.tumblr.com`, no key): gallery-dl's v2 API key is
   shared by all its users and was used up for the day when it was tried. Today's posts are text with `<img srcset>` in it; a picture is keyed by the first
   part of its address (the same whatever the size), the largest copy is 2048 px, and a larger original is asked for at the download (`s99999x99999`

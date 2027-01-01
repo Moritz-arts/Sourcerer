@@ -2864,6 +2864,7 @@ def more_sites_checks():
             ("https://subscribestar.adult/artist-a", "subscribestar", "https://subscribestar.adult/artist-a"),
             ("https://www.subscribestar.com/artist-a?tab=posts", "subscribestar", "https://www.subscribestar.com/artist-a"),
             ("https://kemono.su/fanbox/user/123/post/9", "kemono", "https://kemono.cr/fanbox/user/123"),
+            ("https://www.pawchive.st/patreon/user/123?o=50", "pawchive", "https://pawchive.pw/patreon/user/123"),
             ("https://inkbunny.net/gallery/ArtistA", "inkbunny", "https://inkbunny.net/ArtistA")):
         check(sources.kind_of(link) == kind and sources.normalize(link) == want, "%s link %s is the profile" % (kind, link), (sources.kind_of(link), sources.normalize(link)))
     for link in ("https://www.artstation.com/artwork/abc", "https://cdna.artstation.com/p/x.jpg", "https://www.tumblr.com/dashboard", "https://64.media.tumblr.com/a/b.jpg",
@@ -2918,6 +2919,44 @@ def more_sites_checks():
         check(tumblr.profile("https://artist-a.tumblr.com")["name"] == "Blog A", "Tumblr: the blog's title names it")
     finally:
         net.get_text = real_get
+
+
+def pawchive_checks():
+    """v1.132: Pawchive is listed like Kemono, under Sourcerer's own name (its file servers refuse a browser's) and within the limits the site states:
+    one request a second, five downloads, over all its file servers. A signed link that ran out is asked for again, once per post."""
+    from sourcerer.sources import _gdl, pawchive
+    ha, hb, post = "a" * 64, "b" * 64, "https://pawchive.pw/patreon/user/1/post/9"
+    old = "https://t4.pawchive.pw/f/1/a.jpg?e=1700000000&s=x"
+    batch = [{"url": old, "key": ha, "ext": "jpg", "name": "a", "date": "2026-11-01T10:00:00Z", "post_url": post, "thumb": "https://img.pawchive.pw/thumbnail/data/aa/%s.jpg" % ha},
+             {"url": "https://file.pawchive.pw/data/bb/bb/%s.zip" % hb, "key": hb, "ext": "zip", "name": "pack", "date": "None", "post_url": post, "thumb": "https://img.pawchive.pw/x.zip"},
+             {"url": "https://t1.pawchive.pw/f/2/c.jpg?e=1700000000&s=x", "key": "", "ext": "jpg", "name": "c", "date": "None", "post_url": post, "thumb": "https://img.pawchive.pw/thumbnail/datahttps://t1"},
+             {"url": "ytdl:https://t1.pawchive.pw/v.m3u8", "key": "", "ext": "mp4", "name": "v", "date": "None", "post_url": post, "thumb": ""}]
+    asked, real = [], (_gdl.items, _gdl.available, net.get_json)
+    _gdl.items, _gdl.available = lambda *a, **k: iter([list(batch)]), lambda: True
+    answer = {"file": {"name": "a.jpg", "path": "/aa/%s.jpg" % ha, "preview_only": True, "temp_url": "https://t2.pawchive.pw/f/1/a.jpg?e=9999999999&s=y"},
+              "attachments": [{"name": "pack.zip", "path": "/bb/%s.zip" % hb}, {"name": "c.jpg", "temp_url": "https://t3.pawchive.pw/f/2/c.jpg?e=9999999999&s=y"},
+                              {"name": "d.jpg", "path": "/cc/%s.jpg" % ("c" * 64), "preview_only": True}]}
+    net.get_json = lambda url, *a, **k: (asked.append((url, k.get("headers"))), answer)[1]
+    pawchive._links.cache_clear()
+    try:
+        got = [m for page in pawchive.pages("https://pawchive.pw/patreon/user/1") for m in page]
+        check([m.remote_key for m in got] == ["pawchive:" + ha, "pawchive:" + hb, "pawchive:9_c.jpg"], "Pawchive: a file is keyed by its hash, one without a hash by its post and name", got)
+        check(got[0].thumb and not got[1].thumb and not got[2].thumb and all(m.headers == m.preview_headers == pawchive.HEADERS for m in got)
+              and not pawchive.HEADERS["User-Agent"].startswith("Mozilla"), "... fetched under Sourcerer's own name, never a browser's", got[0].headers)
+        new = [pawchive.resolve(m) for m in got]
+        check(new == [("https://t2.pawchive.pw/f/1/a.jpg?e=9999999999&s=y", None), None, ("https://t3.pawchive.pw/f/2/c.jpg?e=9999999999&s=y", None)],
+              "a link that ran out is replaced, a file with a lasting one is left alone", new)
+        check([a[0] for a in asked] == ["https://pawchive.pw/api/v1/patreon/user/1/post/9"] and asked[0][1] == pawchive.HEADERS, "... with one request for the whole post", asked)
+        check("c" * 64 not in pawchive._links(post, int(time.time() // 3600)), "a file the site holds only a preview of has no address")
+        net.get_json = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("404"))
+        pawchive._links.cache_clear()
+        check(pawchive.resolve(got[0]) is None, "a post that is gone leaves the listed address")
+    finally:
+        _gdl.items, _gdl.available, net.get_json = real
+        pawchive._links.cache_clear()
+    lanes = [net._Polite(u, preview=p) for u, p in (("https://t1.pawchive.pw/a", False), ("https://file.pawchive.pw/b", True), ("https://img.pawchive.pw/c", True), ("https://pawchive.pw/api", False))]
+    check([(l.host, l.preview) for l in lanes] == [(".pawchive.pw", False), (".pawchive.pw", False), ("img.pawchive.pw", True), ("pawchive.pw", False)]
+          and net.HOSTS[".pawchive.pw"] == (5, 1.0), "its file servers share one lane, the gallery's large views too; the small pictures do not", [(l.host, l.preview) for l in lanes])
 
 
 def name_login_checks():
@@ -6539,7 +6578,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()
