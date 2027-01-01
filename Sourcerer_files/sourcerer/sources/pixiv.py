@@ -139,9 +139,17 @@ def suggestions():
         log.warning("pixiv: discovery/users answered with %s, and no user could be read from it",
                     "an object with " + ", ".join(sorted(map(str, body))[:12]) if isinstance(body, dict) else type(body).__name__)
         raise RuntimeError("pixiv's suggestions could not be read")
+    # The page shows a few works under every user it recommends, so the answer carries them: the pictures of the Recommended rows, at no request of their own.
+    works, shown = {}, body.get("thumbnails")
+    for w in (shown.get("illust") if isinstance(shown, dict) else None) or []:
+        try:
+            works.setdefault(str(w["userId"]), []).extend(_media(w))
+        except Exception:                         # (an advert, a shape that does not fit: that one is left out)
+            continue
+    from . import bio_links
     return [{"url": "https://www.pixiv.net/users/%s" % u["userId"], "name": u.get("name") or u.get("userName") or str(u["userId"]),
              "handle": "pixiv.net/users/%s" % u["userId"], "avatar": u.get("imageBig") or u.get("image") or u.get("profileImageUrl") or "",
-             "avatar_headers": REFERER, "note": u.get("comment") or ""}
+             "avatar_headers": REFERER, "note": u.get("comment") or "", "mentions": bio_links(u.get("comment")), "works": works.get(str(u["userId"]))}
             for u in users if isinstance(u, dict) and str(u.get("userId") or "").isdigit() and not (u.get("isFollowed") or u.get("following"))]
 
 

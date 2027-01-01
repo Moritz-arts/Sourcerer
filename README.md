@@ -64,7 +64,7 @@ On macOS the script is blocked once: Control-click › *Open*.
 2. **Log in where a site needs it** (**Manage Accounts**). With *Automatically add artists I follow* on, the accounts a login follows
    appear as cards by themselves — nothing is read or downloaded for them until you open one.
 3. **Browse.** The artist list is on the left, their posts on the right, newest first, straight from the sites;
-   **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (the artists your logged-in sites suggest — follow them, make a card, or dismiss them).
+   **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (the artists your logged-in sites suggest, with their newest pictures — click one to see everything, follow it, make a card, or dismiss it).
 4. **Refresh** looks for new posts and says how many are missing. **Download** fetches them. Turn on
    **Auto-download** for an artist (a green cloud in the list) and a refresh downloads by itself; those artists are
    refreshed on their own (*Settings › Auto-download*: every 3, 6, 8, 12 hours, a day or a week — 8 by default; off if you like), at every

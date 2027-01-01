@@ -233,12 +233,15 @@ class _Twins:
     (`apart`), whatever the evidence."""
     MIN = 3                                   # a shorter name says too little (and CJK names are short)
 
-    def __init__(self, asks=0):
+    def __init__(self, asks=0, cards=True):       # cards=False: begins empty (recommend.py joins its suggestions by the same rules)
         self.names, self.handles, self.kinds, self.listed, self.attached = {}, {}, {}, {}, 0
         self.owner, self.urls, self.declared, self.named_by, self.alias = {}, {}, {}, {}, {}
         self.keys, self.hkeys, self.close = {}, {}, {}  # card -> its name keys / account-name keys; variant -> cards (`near`)
         self.mentions, self.pictures, self.wearers, self.looked, self.asks = {}, {}, {}, set(), asks   # asks: pictures it may fetch (`_picture`)
         self.stems = {}                           # stem -> [(card, whether the account is the plain stem)]
+        self.apart = set()
+        if not cards:
+            return
         with db.connect() as c:
             for r in c.execute("SELECT id, name, listed, avatar_hash FROM artists ORDER BY id"):
                 self.register(r["id"], r["name"], bool(r["listed"]))

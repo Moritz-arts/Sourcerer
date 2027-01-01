@@ -124,14 +124,14 @@
     <div id="av-list" class="av-list"></div>
   </section>
 
-  <!-- Recommended: what the sites you are logged in to suggest (recommend.py) -- follow one, make a card of it, or dismiss it. -->
+  <!-- Recommended: what the sites you are logged in to suggest (recommend.py), a row per artist like Artists -- look at one in the gallery, follow it, make a card of it, or dismiss it. -->
   <section id="recommended-view" class="recommended-view hidden" aria-label="Recommended">
     <div class="av-head rec-head">
-      <p class="muted small" id="rec-sites">Artists the sites you are logged in to suggest. Asked when you open this view, and with Refresh.</p>
+      <p class="muted small" id="rec-sites">Artists the sites you are logged in to suggest. Click one to see all its pictures. Asked when you open this view, and with Refresh.</p>
       <button type="button" id="rec-back" class="hidden" title="Show the suggestions you dismissed again">Bring back dismissed</button>
       <button type="button" id="rec-refresh" title="Ask the sites again"><svg class="ic"><use href="#i-refresh"/></svg> Refresh</button>
     </div>
-    <div id="rec-list" class="rec-list"></div>
+    <div id="rec-list" class="av-list rec-list"></div>
   </section>
 
   <!-- Browse: the artists on the left, their posts from every source on the right. -->
