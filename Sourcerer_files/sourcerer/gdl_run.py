@@ -11,6 +11,9 @@ the two runs that read who the login follows -- two more things are added, both 
 * a way round gallery-dl's own reading of a list of users: it looks for them at one place and ends quietly when X moved them
   (the KeyError in `_pagination_users`). Users are looked for anywhere in the answer, and the page after it by the bottom cursor.
 
+When it is "follow" or "unfollow" -- the user clicked Follow on an X account -- the read of its profile (`<account>/info`) sends one more request,
+the follow itself, through gallery-dl's own X client (`follow()`).
+
 When it is "xenforo" -- the listings of a forum's media -- two things are added (`xenforo()`): the date each picture's tile shows in
 the list page is handed to gallery-dl's own record of the picture (`date`), which it throws away without `metadata` (one more
 request per picture), and so is the tile's small picture (`thumb`) -- the grid shows that, a few KB, and not the original of every picture.
@@ -173,6 +176,29 @@ def install():
     api._call, api._pagination_users = call, users
 
 
+def follow(on):
+    """A profile that is read is followed (or unfollowed) too: the request X's own page makes, with the headers gallery-dl's client has for the
+    login. Sent once; whatever X says against it ends the run with X's words."""
+    from gallery_dl.extractor import twitter
+    plain = twitter.TwitterInfoExtractor.items
+
+    def items(self):
+        messages = list(plain(self))
+        url = "https://x.com/i/api/1.1/friendships/%s.json" % ("create" if on else "destroy")
+        self.api._transaction_id(url, "POST")
+        response = self.request(url, method="POST", data={"user_id": str(messages[-1][-1]["id"]), "skip_status": "1"}, fatal=None,
+                                headers=dict(self.api.headers, **{"content-type": "application/x-www-form-urlencoded"}))
+        try:
+            errors = response.json().get("errors") or []
+        except (ValueError, AttributeError):
+            errors = []
+        if (response.status_code >= 400 or errors) and not any(e.get("code") == 160 for e in errors):      # (160: asked to follow already, a private account)
+            raise self.exc.AbortExtraction("%d %s" % (response.status_code, ", ".join(e.get("message") or "" for e in errors) or response.reason))
+        return iter(messages)
+
+    twitter.TwitterInfoExtractor.items = items
+
+
 # One tile of a forum's media list, as gallery-dl cuts them (the same marker it splits the page at): the address of the picture's page,
 # then somewhere in the tile the time it was made as XenForo writes it, <time ... datetime="2020-05-01T12:00:00+0000">.
 TILE = '<div class="itemList-item js-inlineModContainer'
@@ -330,9 +356,13 @@ def main():
                 xenforo()
             else:
                 limits()
-                if mode != "limits":
+                if mode in ("follow", "unfollow"):
+                    follow(mode == "follow")
+                elif mode != "limits":
                     install()
         except Exception as e:                                   # a gallery-dl that changed: plain, as before
+            if mode in ("follow", "unfollow"):
+                raise                                            # (a profile read without a word would look like a follow)
             sys.stderr.write("[sourcerer][trace] not installed: %s\n" % e)
     import gallery_dl
     return gallery_dl.main()

@@ -1,6 +1,6 @@
 # Logins
 
-Read before working on `accounts.py`, Manage Accounts, the five ways to log in, expired logins, writes on token logins. Part of the project notes (`.claude/CLAUDE.md`); keep it honest in the same commit as the change.
+Read before working on `accounts.py`, Manage Accounts, the five ways to log in, expired logins, following and reacting as a login. Part of the project notes (`.claude/CLAUDE.md`); keep it honest in the same commit as the change.
 
 - **Logins are made in "Manage your accounts" (`#dlg-accounts`) and nowhere
   else**: one row per login that exists (saved, or being made in a window), one
@@ -36,9 +36,19 @@ Read before working on `accounts.py`, Manage Accounts, the five ways to log in, 
   source: `renderSources` keeps a row with a link, `filledRows` still saves it.
 - **`net.LOGIN` is only a message; code matches `net.LOGIN_PREFIX`.** Errors
   stored by older versions end differently, and the dot must still read them.
-- **Following, reactions and "Find artist" act as the user's login on Mastodon, Misskey and Bluesky only** (v0.94, `social.py`; each site module has `relation`,
-  `follow`, `reactions`, `react`, `search`): their APIs are made for clients with a token and publish their limits. **Never on a cookie login** (X, pixiv, Patreon,
-  Instagram, forums): a write through a browser's session is what gets an account flagged -- `social.Unsupported`, and `checks.py` (`social_checks`) says so. Every call
+- **Reactions and "Find artist" act as the user's login on Mastodon, Misskey and Bluesky only** (v0.94, `social.py`; each site module has `relation`,
+  `follow`, `reactions`, `react`, `search`): their APIs are made for clients with a token and publish their limits. **Following is also done through the browser's login on pixiv,
+  pixivFanbox and X since v1.133** (`social.BY_COOKIE`; the user decided it, 2027-01-01: "I should be able to follow every artist regardless of source" -- until then no cookie login was ever
+  written to, because a write through a browser's session is what gets an account flagged). What keeps the risk small, and must stay: one click is one follow, never a sweep and never
+  "follow all"; the write goes through the careful lane, is sent once and not while the site rests (`net._stopped`); a refusal is passed on and the button becomes a link to the artist's page -- **no bot
+  check is answered or got round** (pixiv's page may add a reCAPTCHA score to a follow: none is made up). The requests were read from the sites' own public scripts (2027-01-01), **none was run
+  with a login here**: pixiv `POST /bookmark_add.php` (`mode=add, type=user, user_id, tag, restrict=0, format=json`; `[]` is the yes) and `/rpc_group_setting.php` (`mode=del, type=bookuser, id`;
+  answers the `user_id`), `x-csrf-token` = the `token` in the page's `__NEXT_DATA__`; pixivFanbox `POST api.fanbox.cc/follow.create` / `follow.delete` (JSON `creatorUserId`, from `creator.get`),
+  `X-CSRF-Token` = `csrfToken` in the page's `<meta name="metadata">`, `already_followed` is a yes; X `POST /i/api/1.1/friendships/create.json` / `destroy.json` (`user_id`), sent by gallery-dl's X client
+  after it read the profile (`gdl_run.follow`, trace mode `follow` / `unfollow`; code 160 = asked already). Patreon (a follow is a free membership there), Instagram, Fantia, PoiPiku (a toggle that wants the
+  login's own id from a page nobody here has seen) and the forums have no request that could be checked: the page opens the artist there. **Whether such a login follows an account is never asked**
+  (an opened artist would be a request each time): the follow list's table `followed` says it, and this run's clicks (`social._clicked`). A follow is *not* written into `followed`: the next look at the list must find
+  it new, that is what makes its card. `checks.py` (`social_checks`, `cookie_follow_checks`). Every call
   is one click of the user's, nothing runs by itself; a write goes through `net.post_json` (sent once, never retried like a read). **The artist may live on another
   server than the login**: the login's server is asked for its own copy (Mastodon `accounts/lookup` with `user@host`, else `/api/v2/search?resolve=true`; Misskey
   `users/show` with `host`, else `ap/show`), and a post likewise (Mastodon search by the post's address, Misskey `ap/show`). **Logins made before v0.94 can only read**

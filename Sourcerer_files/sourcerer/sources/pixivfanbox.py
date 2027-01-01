@@ -420,6 +420,33 @@ def _unread(skipped):
     raise RuntimeError("pixivFanbox could not read %d posts (%s); they are tried again at the next look" % (len(skipped), why[:160]))
 
 
+_TOKEN = re.compile(r'"csrfToken"\s*:\s*"([0-9a-f]{16,})"')
+
+
+def follow(url, on):
+    """Follow or unfollow as the login, with the request the site's own page sends (`follow.create` / `follow.delete`, read from its script,
+    2027-01-01; never run with a login here) and the token its page carries."""
+    from . import LoginRequired
+    origin = {"Origin": HOME}
+    try:
+        creator = net.get_json(API + "creator.get", {"creatorId": _creator(url)}, headers=origin)["body"]
+        token = _TOKEN.search(_html.unescape(net.get_text(HOME + "/")[0]))
+        if not token:
+            raise RuntimeError("pixivFanbox's page holds no token to follow with")
+        net.post_json(API + ("follow.create" if on else "follow.delete"), json={"creatorUserId": str(creator["user"]["userId"])},
+                      headers=dict(origin, **{"X-CSRF-Token": token.group(1)}))
+    except requests.HTTPError as e:
+        try:
+            said = e.response.json()["body"]["type"]
+        except (AttributeError, KeyError, TypeError, ValueError):
+            said = ""
+        if said == ("already_followed" if on else "follow_already_deleted"):
+            return
+        if e.response is not None and e.response.status_code == 401:
+            raise LoginRequired("pixivFanbox: log in again") from e
+        raise
+
+
 def _api(what, params=None):
     """A request of Sourcerer's own to FANBOX's API, as it makes the follow lists': its honest headers (Origin), the login's cookie, the lane's pace and the day's budget.
     what: an endpoint, or an address the site gave (a page of a creator's list) -- followed only on the API's own host, never where a page points."""

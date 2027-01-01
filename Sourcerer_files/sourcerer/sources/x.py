@@ -298,6 +298,16 @@ def profile(url):
             "mentions": _mentions(user)}
 
 
+def follow(url, on):
+    """Follow or unfollow as the login, with the request X's own page sends: gallery-dl's X client makes it after it read the profile
+    (gdl_run.py, `follow`). Never run with a login here."""
+    if not _gdl.available():
+        raise RuntimeError("X needs gallery-dl, which did not install: Settings > Repair")
+    messages = _run(lambda: _gdl.info("https://x.com/%s/info" % _name(url), "twitter", dict(_options(), retries=0),
+                                       verbose="follow" if on else "unfollow", site="https://x.com"))
+    _remembered(_name(url), next((m[-1].get("id") for m in messages if m and m[0] == 2 and isinstance(m[-1], dict)), None))
+
+
 def pages(url):
     from . import LoginRequired, Media
     if not _gdl.available():
