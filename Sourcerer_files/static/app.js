@@ -853,6 +853,7 @@ function refreshTwinDot() {
   var key = twinSignature();
   if (key === TD.key) return;
   TD.key = key;
+  moreLook();                                    // (the same things decide it: the cards' accounts and what their profiles name)
   var n = 0;
   try { n = findTwins().length; } catch (e) { console.error("merge suggestions:", e); }
   $("br-combine-dot").classList.toggle("hidden", !n);
@@ -2536,14 +2537,16 @@ document.addEventListener("keydown", function (e) {
 $("br-search").addEventListener("input", renderBrowseList);
 $("br-add").addEventListener("click", function () { openCard(null); });
 
-// ---- following, reactions, finding an artist (v0.94; Mastodon, Misskey, Bluesky through the user's own logins: social.py) ----
-var SOCIAL = { mastodon: 1, misskey: 1, bluesky: 1 };
+// ---- following, reactions, finding an artist (v0.94; through the user's own logins: social.py) ----
+var SOCIAL = { mastodon: 1, misskey: 1, bluesky: 1 };            // reactions
+var FOLLOWABLE = { mastodon: 1, misskey: 1, bluesky: 1, pixiv: 1, pixivfanbox: 1, x: 1 };      // (social.FOLLOWS)
 var FOLLOWS = {};                                 // artist id -> {at, list}: asked when the artist is opened, kept two minutes
 function brFollows(id) {
   var box = $("br-follows");
   box.innerHTML = "";
   var a = id ? artistById(id) : null;
-  if (!a || !(a.sources || []).some(function (s) { return SOCIAL[(s.kind || "").toLowerCase()] || /^(Mastodon|Misskey|Bluesky)$/.test(s.label); })) return;
+  moreDraw(id);
+  if (!a || !(a.sources || []).some(function (s) { return FOLLOWABLE[s.kind]; })) return;
   var kept = FOLLOWS[id];
   if (kept && Date.now() - kept.at < 120000) return brFollowsDraw(id, kept.list);
   api("POST", "/api/artists/" + id + "/follows", {}).then(function (list) {
@@ -4126,11 +4129,13 @@ $("views").addEventListener("click", function (e) {
   if (b) setView(b.dataset.view);
 });
 
-// What the sites the user is logged in to suggest (recommend.py): asked when the view opens (the server keeps a login's list for half an hour) and
-// by Refresh; each suggestion can be followed (Mastodon, Misskey, Bluesky: their APIs are made for it), made a card of, or dismissed for good.
-// It looks like Artists (the user, 2027-01-01): a row per artist with the newest pictures, in a group per login that folds, and a click opens the artist in the
-// gallery without a card (S.preview). A row's pictures are one look at its account, so only a row in sight asks, one at a time per login (recPump).
-var REC = { data: null, asking: false, following: {}, works: {}, queue: [], flight: {} };      // following: account url -> true (a click, until the next listing); works: artist url -> pictures
+// What the sites the user is logged in to suggest and the further accounts of the user's own artists (recommend.py): asked when the view opens (the server keeps a
+// login's list for half an hour) and by Refresh; each can be followed on every site it is on (from here where a login can, else on the artist's page), made a card of --
+// or added to the one there is -- or dismissed for good.
+// It looks like Artists (the user, 2027-01-01): a row per artist with the newest pictures, one list whatever site an artist comes from, and a click opens the artist in the
+// gallery without a card (S.preview). A row's pictures may be a look at its accounts, so only a row in sight asks, one at a time per site asked first (recPump).
+var REC = { data: null, asking: false, all: false, following: {}, refused: {}, works: {}, failed: {}, queue: [], flight: {} };      // following, refused: account url -> true (a click, until the next listing); works: artist url -> pictures, failed: why there are none
+var REC_FIRST = 6, REC_SEEN = "sourcerer.rec.seen", MORE = [];                            // further accounts shown before "Show all"; how many the user has seen (the tab's dot); what /api/recommended/more found
 var recNear = new IntersectionObserver(function (entries) {
   entries.forEach(function (e) {
     if (!e.isIntersecting) return;
@@ -4142,25 +4147,27 @@ var recNear = new IntersectionObserver(function (entries) {
 function recPump() {
   REC.queue = REC.queue.filter(function (c) { return c.isConnected; });
   REC.queue.slice().forEach(function (card) {
-    var login = card.dataset.login, url = card.dataset.url;
-    if (REC.flight[login]) return;
-    REC.flight[login] = true;
+    var lane = card.dataset.lane, url = card.dataset.url;
+    if (REC.flight[lane]) return;
+    REC.flight[lane] = true;
     REC.queue.splice(REC.queue.indexOf(card), 1);
-    api("GET", "/api/recommended/works?u=" + encodeURIComponent(url)).then(function (items) { REC.works[url] = items; recFill(url, "No pictures in the newest posts"); })
-      .catch(function (e) { recFill(url, "Could not be read: " + e.message); })
-      .then(function () { delete REC.flight[login]; recPump(); });
+    api("GET", "/api/recommended/works?u=" + encodeURIComponent(url)).then(function (items) { REC.works[url] = items; REC.failed[url] = "No pictures in the newest posts"; })
+      .catch(function (e) { REC.works[url] = []; REC.failed[url] = "Could not be read: " + e.message; })
+      .then(function () { recFill(url); delete REC.flight[lane]; recPump(); });
   });
 }
-function recFill(url, none) {
-  $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === url) avFill(c, REC.works[url] || [], none); });
+function recFill(url) {
+  $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === url) avFill(c, REC.works[url], REC.failed[url]); });
 }
 function renderRecommended(fresh) {
   if (REC.asking) return;
   if (!REC.data || fresh) {
     REC.asking = true;
     if (!REC.data || fresh) $("rec-list").innerHTML = '<div class="rec-empty"><span class="spin"></span> Asking the sites…</div>';
-    api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) { REC.data = d; REC.following = {}; REC.works = {}; })
-      .catch(function (e) { REC.data = REC.data || { logins: [], dismissed: 0 }; fail(e); })
+    api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) {
+      REC.data = d; REC.all = false; REC.following = {}; REC.refused = {}; REC.works = {}; REC.failed = {};
+      moreTake(d.more);
+    }).catch(function (e) { REC.data = REC.data || { logins: [], notes: [], more: [], items: [], dismissed: 0 }; fail(e); })
       .then(function () { REC.asking = false; drawRecommended(); });
     return;
   }
@@ -4170,28 +4177,58 @@ function recAvatar(it) {
   return it.picture == null ? initialsHtml(it.name, "avatar") :
     '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + REC.data.generation + "/" + it.picture + '">';
 }
-// What can be done with a suggestion, in its row and above its open gallery alike: follow it (each of its accounts a login can), make a card of all its accounts, dismiss it.
-function recActs(it) {
-  var can = it.sites.filter(function (s) { return s.follow; });
-  return can.map(function (s) {
-    var on = can.length > 1 ? " · " + esc(s.site) : "";
-    return REC.following[s.url] ? '<button type="button" class="done" disabled>' + icon("check") + " Following" + on + "</button>"
-      : '<button type="button" data-rec="follow" data-follow-url="' + esc(s.url) + '">' + icon("user-plus") + " Follow" + on + "</button>";
-  }).join("") + (it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
-    : '<button type="button" class="primary" data-rec="card" title="Make a card of ' + (it.sites.length > 1 ? "these accounts" : "this account") + '">' + icon("plus") + " Make a card</button>") +
-    '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest this artist again">Dismiss</button>';
+// Follow the artist on each of its sites: a button that does it with the login, or -- a site without a login, one Sourcerer cannot follow on, one that
+// just refused -- one that opens the artist's page there.
+function recFollow(it) {
+  var many = it.sites.length > 1;
+  var buttons = it.sites.map(function (s) {
+    var mark = siteLogo(s.site, s.kind, s.host) || esc(s.site), name = esc(s.site), label = many ? mark : (it.more ? " Follow on " + name : " Follow");
+    if (REC.following[s.url]) return '<button type="button" class="done" disabled title="Following on ' + name + '">' + icon("check") + (many ? mark : " Following") + "</button>";
+    if (s.follow && !REC.refused[s.url]) return '<button type="button"' + (it.more && !many ? ' class="primary"' : "") + ' data-rec="follow" data-url="' + esc(s.url) + '" title="Follow on ' + name + " as your login" +
+      (it.more ? " and add the account to the card" : "") + '">' + icon("user-plus") + label + "</button>";
+    return '<button type="button" data-rec="page" data-url="' + esc(s.url) + '" title="Open the artist\'s page on ' + name + " to follow there" +
+      (REC.refused[s.url] ? ": the site did not take it from Sourcerer" : FOLLOWABLE[s.kind] ? ": from here it needs the login (Manage Accounts)" : ": Sourcerer cannot do it for you on this site") + '">' +
+      (many ? mark : "Follow on " + name + " ") + icon("external") + "</button>";
+  }).join("");
+  return many ? '<span class="rec-on">Follow on ' + buttons + "</span>" : buttons;
 }
-function recItem(it, login) {
-  return '<article class="av-card rec-row" tabindex="0" data-url="' + esc(it.url) + '" data-login="' + esc(login) + '" aria-label="' + esc(it.name) + '"><div class="rec-who">' +
-    '<div class="av-who">' + recAvatar(it) + '<div class="av-text"><div class="av-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
-    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + '<div class="av-sites">' + avSites({ sources: it.sites }) + "</div></div></div>" +
-    (it.note ? '<p class="rec-note" title="' + esc(it.note) + '">' + esc(it.note) + "</p>" : "") + '<div class="rec-acts">' + recActs(it) + "</div></div>" +
+// What can be done with a suggestion, in its row and above its open gallery alike: follow it, make a card of all its accounts (or add them to the card there is), dismiss it.
+function recActs(it) {
+  return recFollow(it) + (it.more ? '<button type="button" data-rec="add"' + (it.added ? " disabled>" + icon("check") + " On the card" : ">" + icon("plus") + " Add to the card") + "</button>"
+    : it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
+    : '<button type="button" class="primary" data-rec="card" title="Make a card of ' + (it.sites.length > 1 ? "these accounts" : "this account") + '">' + icon("plus") + " Make a card</button>") +
+    '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest this ' + (it.more ? "account" : "artist") + ' again">Dismiss</button>';
+}
+function recAlso(it) {
+  return "Also on " + it.sites.map(function (s) { return s.site + " (" + s.why + ")"; }).join(", ");
+}
+function recItem(it) {
+  var card = it.more && artistById(it.card), note = it.more ? recAlso(it) : it.note;
+  return '<article class="av-card rec-row" tabindex="0" data-url="' + esc(it.url) + '" data-lane="' + esc(it.lane) + '" aria-label="' + esc(it.name) + '"><div class="rec-who">' +
+    '<div class="av-who">' + (card ? avatarHtml(card) : recAvatar(it)) + '<div class="av-text"><div class="av-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
+    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + '<div class="av-sites">' + avSites(card || { sources: it.sites }) + "</div></div></div>" +
+    (note ? '<p class="rec-note' + (it.more ? " also" : "") + '" title="' + esc(note) + '">' + esc(note) + "</p>" : "") + '<div class="rec-acts">' + recActs(it) + "</div></div>" +
     '<div class="av-pics">' + AV_BLANK + "</div></article>";
 }
 function recFind(url) {
-  var found = null;
-  ((REC.data || {}).logins || []).forEach(function (l) { (l.items || []).forEach(function (it) { if (it.url === url) found = it; }); });
-  return found;
+  var d = REC.data || { more: [], items: [] };
+  return d.more.concat(d.items).filter(function (it) { return it.url === url; })[0];
+}
+// Further accounts of the artists on the cards: the dot on the view's tab until the user has seen them, and a line above the open artist's gallery.
+function moreTake(list) {
+  MORE = list;
+  MORE.forEach(function (it) { it.more = true; });
+  var seen = 0;
+  try { seen = +localStorage.getItem(REC_SEEN) || 0; } catch (e) {}
+  if (S.view === "recommended" || MORE.length < seen) try { localStorage.setItem(REC_SEEN, seen = MORE.length); } catch (e) {}
+  $("rec-dot").classList.toggle("hidden", MORE.length <= seen);
+  moreDraw();
+}
+function moreLook() { return api("GET", "/api/recommended/more").then(moreTake).catch(function () {}); }
+function moreOf(id) { return id > 0 ? MORE.filter(function (it) { return it.card === id; })[0] : null; }
+function moreDraw(id) {
+  var it = moreOf(id || S.brArtist);
+  $("br-more").innerHTML = it ? '<span class="muted small" title="' + esc(recAlso(it)) + '">' + (it.sites.length > 1 ? "More accounts" : "Another account") + " found:</span>" + recActs(it) : "";
 }
 // The artist in the gallery, without a card: what the row offers stands above it (the list on the left marks nobody).
 function previewOpen(it) {
@@ -4201,33 +4238,37 @@ function previewOpen(it) {
   browseOpen(PREVIEW, true);
 }
 function previewDraw() {
+  $("br-more").innerHTML = "";
   $("br-follows").innerHTML = '<button type="button" data-rec="back">' + icon("chevron-left") + " Recommended</button>" + recActs(S.preview);
 }
 // A row's buttons and the preview's are redrawn in place: the list built anew would ask for its pictures again and lose its place.
 function recRedraw(it) {
   $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === it.url) c.querySelector(".rec-acts").innerHTML = recActs(it); });
   if (G && G.preview === it) previewDraw();
+  moreDraw();
 }
 function drawRecommended() {
   if (!REC.data) return;
-  var d = REC.data, html = "";
+  var d = REC.data, html = "", says = function (bad) {
+    return d.notes.filter(function (n) { return n.bad === bad; }).map(function (n) { return '<p class="rec-say' + (bad ? " bad" : "") + '">' + esc(n.text) + "</p>"; }).join("");
+  };
+  function group(key, name, items, rows, after) {
+    var open = !S.brFolded[key];
+    html += brGroupHead(key, "<span>" + name + "</span><small>" + items.length + "</small>", open, " av-group") + (open ? rows.map(recItem).join("") + (after || "") : "");
+  }
   $("rec-back").classList.toggle("hidden", !d.dismissed);
   $("rec-back").textContent = "Bring back " + d.dismissed + " dismissed";
-  d.logins.forEach(function (l) {
-    var items = l.items || [], fold = "rec:" + l.key, open = !S.brFolded[fold];
-    html += brGroupHead(fold, (siteLogo(l.kind === "x" ? "X" : l.label.replace(/ \(.*\)$/, ""), l.kind) || "") + "<span>" + esc(l.label) + "</span>" +
-      (items.length ? "<small>" + items.length + "</small>" : ""), open, " av-group");
-    if (!open) return;
-    if (l.none) html += '<p class="rec-say">' + esc(l.none) + ".</p>";
-    else if (l.error) html += '<p class="rec-say bad">Could not be read: ' + esc(l.error) + "</p>";
-    else if (!items.length) html += '<p class="rec-say">Nothing to suggest right now.</p>';
-    else html += items.map(function (it) { return recItem(it, l.key); }).join("");
-  });
-  if (!d.logins.length) html = '<div class="rec-empty">Log in to Bluesky, Mastodon, Misskey, pixiv or pixivFanbox to see what they suggest.<br><br>' +
+  html += says(true);
+  if (d.more.length) group("rec:more", "More accounts of artists you have", d.more, REC.all ? d.more : d.more.slice(0, REC_FIRST),
+    REC.all || d.more.length <= REC_FIRST ? "" : '<button type="button" class="rec-all" data-rec="all">Show all ' + d.more.length + "</button>");
+  if (d.items.length) group("rec:new", "Artists you may like", d.items, d.items);
+  else if (d.logins.length) html += '<div class="rec-empty">No new artists to suggest right now.</div>';
+  else html += '<div class="rec-empty">Log in to Bluesky, Mastodon, Misskey, pixiv or pixivFanbox to see what they suggest.<br><br>' +
     '<button type="button" class="primary" data-rec="accounts">Manage Accounts</button></div>';
+  html += says(false);
   recNear.disconnect(); REC.queue = [];
   $("rec-list").innerHTML = html;
-  $$("#rec-list .rec-row").forEach(function (c) { if (REC.works[c.dataset.url]) avFill(c, REC.works[c.dataset.url]); else recNear.observe(c); });
+  $$("#rec-list .rec-row").forEach(function (c) { var u = c.dataset.url; if (REC.works[u]) avFill(c, REC.works[u], REC.failed[u]); else recNear.observe(c); });
 }
 $("rec-refresh").addEventListener("click", function () { renderRecommended(true); });
 $("rec-back").addEventListener("click", function () {
@@ -4239,12 +4280,27 @@ function recAct(b, it) {
   if (act === "accounts") return openAccounts();
   if (act === "back") return setView("recommended");
   if (act === "open") return avOpen(+b.dataset.id);
+  if (act === "page") return api("POST", "/api/open-url", { url: b.dataset.url }).catch(fail);
+  if (act === "all") { REC.all = true; return drawRecommended(); }
   b.disabled = true;
+  // (an account found for a card joins it: followed or not, that is what the user said yes to)
+  function onCard(urls) {
+    return urls.reduce(function (p, u) { return p.then(function () { return api("POST", "/api/artists/" + it.card + "/accounts", { url: u }); }); }, Promise.resolve()).then(function () {
+      FOLLOWS = {}; galDrop(it.card);
+      if (S.brArtist === it.card) brFollows(it.card);
+      return load();
+    });
+  }
   if (act === "follow") {
-    api("POST", "/api/follow", { url: b.dataset.followUrl }).then(function (r) {
-      if (r && r.following) REC.following[b.dataset.followUrl] = true;
-      recRedraw(it);
-    }).catch(failed);
+    var at = b.dataset.url;
+    api("POST", "/api/follow", { url: at }).then(function (r) {
+      if (!r || !r.following) return;
+      REC.following[at] = true;
+      toast("Following " + it.name + " on " + it.sites.filter(function (s) { return s.url === at; })[0].site);
+      if (it.more) return onCard([at]);
+    }).then(function () { recRedraw(it); }).catch(function (err) { REC.refused[at] = !REC.following[at]; recRedraw(it); fail(err); });
+  } else if (act === "add") {
+    onCard(it.sites.map(function (s) { return s.url; })).then(function () { it.added = true; toast("Added to the card of " + it.name); recRedraw(it); }).catch(failed);
   } else if (act === "card") {
     api("POST", "/api/artists", { sources: it.sites.map(function (s) { return s.url; }) }).then(function (r) {
       it.card = r.id;
@@ -4254,9 +4310,10 @@ function recAct(b, it) {
       return load().then(function () { if (G && G.preview === it && S.view === "gallery") browseOpen(r.id); });
     }).catch(failed);
   } else if (act === "dismiss") {
-    api("POST", "/api/recommended/dismiss", { url: it.url }).then(function (r) {
-      REC.data.logins.forEach(function (l) { if (l.items) l.items = l.items.filter(function (x) { return x !== it; }); });
-      REC.data.dismissed = r.dismissed;
+    api("POST", "/api/recommended/dismiss", { urls: it.more ? it.sites.map(function (s) { return s.url; }) : [it.url] }).then(function (r) {
+      var others = function (x) { return x.url !== it.url; };
+      if (REC.data) { REC.data.more = REC.data.more.filter(others); REC.data.items = REC.data.items.filter(others); REC.data.dismissed = r.dismissed; }
+      moreTake(MORE.filter(others));
       drawRecommended();
       if (G && G.preview === it) setView("recommended");
     }).catch(failed);
@@ -4265,6 +4322,10 @@ function recAct(b, it) {
 $("br-follows").addEventListener("click", function (e) {
   var b = e.target.closest("[data-rec]");
   if (b) recAct(b, S.preview);
+});
+$("br-more").addEventListener("click", function (e) {
+  var b = e.target.closest("[data-rec]"), it = moreOf(S.brArtist);
+  if (b && it) recAct(b, it);
 });
 $("rec-list").addEventListener("click", function (e) {
   var b = e.target.closest("[data-rec]"), grp = e.target.closest("[data-grp]"), row = e.target.closest(".rec-row"), it = row && recFind(row.dataset.url);

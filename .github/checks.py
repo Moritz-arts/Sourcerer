@@ -4124,12 +4124,14 @@ def security_gate_checks():
 
 def recommend_checks():
     """v0.106, the Recommended view: what the logins' sites suggest, asked when the view opens (kept half an hour) or by Refresh -- each login side by side, a site that
-    fails says so in its group, X and Patreon say they give none -- with a card's account marked, dismissed ones kept out for good, bios as plain text and pictures by number."""
+    fails says so, X and Patreon say they give none -- dismissed ones kept out for good, bios as plain text and pictures by number. Since v1.133 one list whatever the site,
+    a row's pictures from any account that can be read, and further accounts of the artists on a card offered for that card."""
     import io
     from unittest import mock
     from PIL import Image
     from sourcerer import recommend
-    from sourcerer.sources import bluesky, mastodon, misskey, pixiv, pixivfanbox
+    from sourcerer.sources import bluesky, mastodon, misskey, patreon, pixiv, pixivfanbox, x as xsite
+    from sourcerer import snapshots
     # the sites' own answers, read by each module
     with mock.patch.object(bluesky, "_me", lambda: "did:plc:me"), mock.patch.object(bluesky, "_get", lambda m, p: {"actors": [
             {"handle": "artist-a.bsky.social", "displayName": "Artist A", "description": "draws"}, {"handle": "known.bsky.social", "viewer": {"following": "at://x"}}]}):
@@ -4165,32 +4167,47 @@ def recommend_checks():
         if key == "pixiv":
             raise RuntimeError("pixiv's suggestions could not be read")
         if key == "bluesky":
-            return [{"url": "https://bsky.app/profile/rec-a.bsky.social", "name": "Rec A", "avatar": "https://cdn.example/a.jpg",
-                     "links": ["https://www.pixiv.net/users/77"], "mentions": ["https://x.com/rec_a", "https://x.com/friend"]},
-                    {"url": "https://bsky.app/profile/rec-b.bsky.social", "name": "Rec B", "avatar": "http://127.0.0.1/x.jpg"}]
+            return [{"url": "https://bsky.app/profile/rec-a.bsky.social", "name": "Rec A", "links": ["https://www.pixiv.net/users/77"], "mentions": ["https://x.com/rec_a", "https://x.com/friend"]},
+                    {"url": "https://bsky.app/profile/rec-b.bsky.social", "name": "Rec B", "avatar": "http://127.0.0.1/x.jpg"},
+                    {"url": "https://bsky.app/profile/rec-d.bsky.social", "name": "Rec D", "avatar": "https://cdn.example/a.jpg",
+                     "links": ["https://www.pixiv.net/users/88", "https://www.patreon.com/rec_d"], "mentions": ["https://x.com/rec_d", "https://x.com/friend"]},
+                    {"url": "https://bsky.app/profile/rec-e.bsky.social", "name": "Rec E"}]
         return [{"url": "https://art.example/@rec_c", "name": "Rec C", "note": "<p>Paints <b>cats</b><br>and dogs &amp; more</p>"}]
     png = io.BytesIO()
     Image.new("RGB", (300, 300), (200, 30, 30)).save(png, "PNG")
     with db.connect() as con:
         aid = con.execute("INSERT INTO artists (name) VALUES ('rec card')").lastrowid
         con.execute("INSERT INTO sources (artist_id, kind, url) VALUES (?, 'bluesky', 'https://bsky.app/profile/rec-a.bsky.social')", (aid,))
+        xid = con.execute("INSERT INTO artists (name) VALUES ('inkfox')").lastrowid
+        sid = con.execute("INSERT INTO sources (artist_id, kind, url, links, mentions) VALUES (?, 'x', 'https://x.com/inkfox', ?, ?)", (xid, json.dumps(
+            ["https://www.pixiv.net/users/501", "https://x.com/inkfox_alt", "https://www.patreon.com/inkfox", "https://fantia.jp/fanclubs/501", "https://bsky.app/profile/rec-a.bsky.social"]),
+            json.dumps(["https://bsky.app/profile/inkfox.bsky.social", "https://mastodon.social/@friend"]))).lastrowid
+        con.execute("INSERT INTO followed (url, login) VALUES ('https://www.patreon.com/inkfox', 'patreon')")
     was = db.get_setting(recommend.SETTING)
+    recommend.dismiss("https://fantia.jp/fanclubs/501")
     recommend._kept.clear()
     try:
         with mock.patch.object(recommend.accounts, "accounts", lambda: logins), mock.patch.object(recommend, "_ask", ask), \
                 mock.patch.object(recommend.net, "public_https", lambda u: u.startswith("https://")), \
-                mock.patch.object(recommend.net, "fetch_picture", lambda url, **k: ("image/png", png.getvalue())):
+                mock.patch.object(recommend.net, "fetch_picture", lambda url, **k: ("image/png", png.getvalue())), mock.patch.object(server, "_background", lambda *a: None):
             d = recommend.get()
-            by = {l["key"]: l for l in d["logins"]}
-            check(sorted(asked) == ["bluesky", "mastodon:masto.example", "pixiv"] and "fantia" not in by and by["x"].get("none"),
-                  "each login with suggestions is asked; X says it gives none, a site without any is not listed", (asked, list(by)))
-            check("could not be read" in by["pixiv"].get("error", ""), "a site that fails says so in its group", by["pixiv"])
-            a, b = by["bluesky"]["items"]
-            check(a["card"] == aid and a["sites"][0]["follow"] and a["picture"] == 0 and b["picture"] is None and by["mastodon:masto.example"]["label"] == "Mastodon (masto.example)",
-                  "an account on a card says so; Follow on a token site; only a public https picture gets a number", by["bluesky"])
-            check(by["mastodon:masto.example"]["items"][0]["note"] == "Paints cats and dogs & more", "a bio is plain text", by["mastodon:masto.example"]["items"][0])
-            check([s["url"] for s in a["sites"]] == ["https://bsky.app/profile/rec-a.bsky.social", "https://www.pixiv.net/users/77", "https://x.com/rec_a"]
-                  and not a["sites"][1]["follow"], "a suggestion comes with the accounts its profile declares and the one of its name its bio names, not with a friend's", a["sites"])
+            check(sorted(asked) == ["bluesky", "mastodon:masto.example", "pixiv"] and d["logins"] == ["Bluesky", "Mastodon (masto.example)", "Pixiv"],
+                  "each login with suggestions is asked, a site without any is not listed", (asked, d["logins"]))
+            check([n["bad"] for n in d["notes"]] == [True, False] and "could not be read" in d["notes"][0]["text"] and d["notes"][1]["text"].startswith("X gives no list"),
+                  "a site that fails says so; X says it gives none", d["notes"])
+            check([i["name"] for i in d["items"]] == ["Rec B", "Rec C", "Rec D", "Rec E"], "one list, the logins' suggestions in turns", [i["name"] for i in d["items"]])
+            b, c, dd = d["items"][:3]
+            check(dd["picture"] == 0 and b["picture"] is None and dd["sites"][0]["follow"], "Follow where a login can; only a public https picture gets a number", dd)
+            check(c["note"] == "Paints cats and dogs & more", "a bio is plain text", c)
+            check([(s["url"], s["follow"]) for s in dd["sites"]] == [("https://bsky.app/profile/rec-d.bsky.social", True), ("https://www.pixiv.net/users/88", True), ("https://www.patreon.com/rec_d", False),
+                                                                     ("https://x.com/rec_d", True)],
+                  "a suggestion comes with the accounts its profile declares and the one of its name its bio names, not with a friend's; cookie logins can follow too, Patreon cannot", dd["sites"])
+            # further accounts of the artists on a card
+            o = {m["card"]: m for m in d["more"]}
+            check(set(o) == {aid, xid} and [(s["url"], s["why"]) for s in o[aid]["sites"]] == [("https://www.pixiv.net/users/77", "recommended by Bluesky"), ("https://x.com/rec_a", "recommended by Bluesky")],
+                  "a suggested artist who has a card is no new one: its other accounts are offered for the card", d["more"])
+            check([(s["url"], s["why"]) for s in o[xid]["sites"]] == [("https://www.pixiv.net/users/501", "named in their profile"), ("https://bsky.app/profile/inkfox.bsky.social", "named in their bio")],
+                  "what a card's profile names and no card has is offered -- not a friend, a second account of a site, one followed already or dismissed", o[xid]["sites"])
             recommend.get()
             check(len(asked) == 3, "opened again within the half hour: no site is asked", asked)
             recommend.get(fresh=True)
@@ -4203,13 +4220,13 @@ def recommend_checks():
             except KeyError:
                 check(True, "an older listing's number fetches nothing")
             client = server.app.test_client()
-            check(client.post("/api/recommended/dismiss", json={"url": "https://Art.example/@rec_c"}).get_json()["dismissed"] == 1, "a suggestion is dismissed")
+            check(client.post("/api/recommended/dismiss", json={"urls": ["https://Art.example/@rec_c", "https://www.pixiv.net/users/77"]}).get_json()["dismissed"] == 3, "a suggestion is dismissed, and an account found for a card")
             d = client.get("/api/recommended").get_json()
-            check(not [l for l in d["logins"] if l["key"].startswith("mastodon:")][0]["items"] and d["dismissed"] == 1, "... and kept out", d["dismissed"])
-            check(client.post("/api/recommended/dismiss", json={"url": "javascript:x"}).status_code == 400, "only an https address can be dismissed")
+            check("Rec C" not in [i["name"] for i in d["items"]] and [s["kind"] for m in d["more"] if m["card"] == aid for s in m["sites"]] == ["x"] and d["dismissed"] == 3, "... and kept out", d["dismissed"])
+            check(client.post("/api/recommended/dismiss", json={"urls": ["javascript:x"]}).status_code == 400, "only an https address can be dismissed")
             client.post("/api/recommended/dismiss", json={"on": False})
             d = client.get("/api/recommended").get_json()
-            check(d["dismissed"] == 0 and [l for l in d["logins"] if l["key"].startswith("mastodon:")][0]["items"], "Bring back: every dismissed one is offered again")
+            check(d["dismissed"] == 0 and "Rec C" in [i["name"] for i in d["items"]], "Bring back: every dismissed one is offered again")
             check(client.get("/api/recommended/picture/0/99").status_code == 404, "the picture route answers only for the listing's own numbers")
 
             # two sites suggest one artist: one row, under the first
@@ -4245,13 +4262,55 @@ def recommend_checks():
                 check(client.post("/api/gallery/download", json={"gallery": opened["gallery"], "item": 1}).status_code == 502, "... and downloads nothing: there is no card to save into")
                 client.post("/api/gallery/close", json={"gallery": opened["gallery"]})
                 check([con.execute("SELECT COUNT(*) FROM " + t).fetchone()[0] for t in ("artists", "sources", "snapshots", "files")] == before, "... and nothing of it is written")
+
+            # a row's pictures come from whatever account can be read, a card's from its snapshots
+            def posts(prefix, count):
+                def pages(url, *a, **k):
+                    looks.append(prefix)
+                    yield [Media(remote_key="%s:%d" % (prefix, n), url="https://cdn.example/%s%d.jpg" % (prefix, n), thumb="https://cdn.example/%s%d.jpg" % (prefix, n), post_url="",
+                                 posted="2026-11-%02dT10:00:00Z" % n, name=str(n)) for n in range(count, 0, -1)]
+                return pages
+
+            def refuses(url, *a, **k):
+                looks.append("refused")
+                raise RuntimeError("showed a bot check")
+                yield
+            rec_d = "https://bsky.app/profile/rec-d.bsky.social"
+            del looks[:]
+            with mock.patch.object(bluesky, "pages", refuses), mock.patch.object(pixiv, "pages", posts("pix", 9)), mock.patch.object(xsite, "pages", posts("x", 9)):
+                row = client.get("/api/recommended/works", query_string={"u": rec_d}).get_json()
+                check(looks == ["refused", "pix"] and len(row) == 8 and "k=pix%3A9" in row[0]["thumb"] and client.get(row[0]["thumb"]).status_code == 200,
+                      "an account that cannot be read is passed over: the next one of the artist gives the row its pictures, and no further one is asked", (looks, row[:1]))
+            recommend._artists[rec_d]["looks"] = []
+            del looks[:]
+            with mock.patch.object(bluesky, "pages", posts("sky", 1)), mock.patch.object(pixiv, "pages", posts("pix", 9)), mock.patch.object(xsite, "pages", posts("x", 9)):
+                row = client.get("/api/recommended/works", query_string={"u": rec_d}).get_json()
+                check(looks == ["sky", "pix"] and len(row) == 8 and not any("k=sky" in r["thumb"] for r in row), "an account with a picture or two is not enough: the next one fills the row, newest first", (looks, row))
+            recommend._artists[rec_d]["looks"] = []
+            with mock.patch.multiple(bluesky, pages=refuses), mock.patch.multiple(pixiv, pages=refuses), mock.patch.multiple(xsite, pages=refuses), mock.patch.multiple(patreon, pages=refuses):
+                r = client.get("/api/recommended/works", query_string={"u": rec_d})
+                check(r.status_code == 502 and r.get_json()["error"].startswith("Bluesky: showed a bot check; Pixiv:"), "only when none can be read does the row say why, site by site", r.get_json())
+            snapshots.save(sid, list(next(posts("kept", 5)("")))); del looks[:]
+            with mock.patch.multiple(pixiv, pages=refuses), mock.patch.multiple(bluesky, pages=refuses):
+                row = client.get("/api/recommended/works", query_string={"u": "https://www.pixiv.net/users/501"}).get_json()
+                check(len(row) == 5 and not looks, "a card's row shows what its own snapshots hold: no site is asked", (row, looks))
+
+            # an account found joins the card
+            add = lambda card, url: client.post("/api/artists/%d/accounts" % card, json={"url": url})
+            check(add(xid, "https://www.pixiv.net/users/88").status_code == 404 and add(aid, "https://www.pixiv.net/users/501").status_code == 404 and add(xid, "https://x.com/friend").status_code == 404,
+                  "only an account that was offered for the card is added to it")
+            check(add(xid, "https://www.pixiv.net/users/501").status_code == 200 and add(xid, "https://www.pixiv.net/users/501").status_code == 200, "an account that was offered is added (once)")
+            with db.connect() as con:
+                check([r[0] for r in con.execute("SELECT url FROM sources WHERE artist_id = ? ORDER BY id", (xid,))] == ["https://x.com/inkfox", "https://www.pixiv.net/users/501"], "... and is on the card")
+            check("https://www.pixiv.net/users/501" not in json.dumps(client.get("/api/recommended/more").get_json()) and len(asked) == 6, "... and offered no more; the offers alone ask no site", asked)
     finally:
         db.set_setting(recommend.SETTING, was or "[]")
         recommend._kept.clear()
         with db.connect() as con:
-            con.execute("DELETE FROM artists WHERE id = ?", (aid,))
+            con.execute("DELETE FROM artists WHERE id IN (?, ?)", (aid, xid))
+            con.execute("DELETE FROM followed WHERE url = 'https://www.patreon.com/inkfox'")
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
-    check("recommended: pre.url" in js and "brGroupHead(fold" in js, "a row opens the artist in the gallery, a login's group folds")
+    check("recommended: pre.url" in js, "a row opens the artist in the gallery")
     check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")
 
 
