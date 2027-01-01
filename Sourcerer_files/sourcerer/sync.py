@@ -85,7 +85,7 @@ _used = {}                   # careful login site -> (artist id, when its last c
 _focused = set()             # queued cards that Browse opened: they go first, and wait less
 WORKERS = 3                  # cards worked on at once -- only cards that share no site where requests must go one at a time
 GDL_KINDS = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku", "instagram", "deviantart",
-             "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "inkbunny")      # read through gallery-dl: one listing per site at a time (_gdl._busy)
+             "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "pawchive", "inkbunny")      # read through gallery-dl: one listing per site at a time (_gdl._busy)
 _running = {}                # artist id -> what its sync is doing, for the window (in the order they began)
 _cancels = {}                # artist id -> the Event that cancels its running sync
 _workers = set()             # the worker threads

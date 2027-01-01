@@ -85,7 +85,12 @@ HOSTS = {"www.pixiv.net": (1, 1.5), "i.pximg.net": (2, 0.4), "www.patreon.com": 
          # at 2 at once and 0.6 s apart a page of 60 thumbnails took 18 s.
          "poipiku.com": (1, 5.0),
          # Instagram locks accounts that read like a program: its pages one at a time, 6 s apart (gallery-dl's own pace); its CDN keeps the speed chosen.
-         "www.instagram.com": (1, 6.0), "i.instagram.com": (1, 6.0)}
+         "www.instagram.com": (1, 6.0), "i.instagram.com": (1, 6.0),
+         # Pawchive blocks who asks for more: one request a second and five downloads at once (its own words), over all its file servers (ONE_LANE).
+         "pawchive.pw": (1, 1.0), ".pawchive.pw": (5, 1.0)}
+# Domains of HOSTS whose file servers count as one host, previews included: the site's limit is for the visitor, not for each server. Its small pictures'
+# host (img.) is not meant: a grid of them comes like any other.
+ONE_LANE = (".pawchive.pw",)
 # Not retried on a 429 or a bot check. pixiv's terms forbid "large numbers of
 # actions within a short period"; tools that kept retrying there had accounts restricted.
 STOP_HOSTS = {"www.pixiv.net"}
@@ -349,11 +354,11 @@ _SITES = {"pixiv.net": "pixiv", "pximg.net": "pixiv", "patreon.com": "patreon",
           "poipiku.com": "poipiku", "instagram.com": "instagram", "cdninstagram.com": "instagram", "deviantart.com": "deviantart",
           "artstation.com": "artstation", "tumblr.com": "tumblr", "newgrounds.com": "newgrounds", "ngfiles.com": "newgrounds",
           "furaffinity.net": "furaffinity", "itaku.ee": "itaku", "subscribestar.com": "subscribestar", "subscribestar.adult": "subscribestar",
-          "kemono.cr": "kemono", "kemono.su": "kemono", "inkbunny.net": "inkbunny", "metapix.net": "inkbunny"}
+          "kemono.cr": "kemono", "kemono.su": "kemono", "pawchive.pw": "pawchive", "pawchive.st": "pawchive", "inkbunny.net": "inkbunny", "metapix.net": "inkbunny"}
 NAMES = {"pixiv": "Pixiv", "patreon": "Patreon", "x": "X", "bluesky": "Bluesky", "misskey": "Misskey.io",
          "pixivfanbox": "pixivFanbox", "fantia": "Fantia", "poipiku": "PoiPiku", "instagram": "Instagram", "deviantart": "DeviantArt",
          "artstation": "ArtStation", "tumblr": "Tumblr", "newgrounds": "Newgrounds", "furaffinity": "FurAffinity", "itaku": "Itaku",
-         "subscribestar": "SubscribeStar", "kemono": "Kemono", "inkbunny": "Inkbunny"}
+         "subscribestar": "SubscribeStar", "kemono": "Kemono", "pawchive": "Pawchive", "inkbunny": "Inkbunny"}
 PAUSED = []                 # callbacks(site, until, why), for the activity log
 NOTICES = []                # callbacks(site, text): something that is no rest but the activity log should say, once a day (_keep_for_browse)
 _noticed = set()            # (site, day) of the notices said
@@ -1138,6 +1143,9 @@ class _Polite:
         self.preview = preview and not login
         self.browse, self.bulk = browse and self.login, bulk and self.login
         self.host = urllib.parse.urlparse(url).hostname or ""
+        one = next((d for d in ONE_LANE if self.host.endswith(d) and self.host != "img" + d), None)
+        if one:
+            self.host, self.preview = one, False
 
     def __enter__(self):
         _stopped(self.url)

@@ -78,7 +78,7 @@ AHEAD = 24                   # a source with fewer pictures waiting than this is
 PREFETCH = 16                # grid pictures fetched at once before the page asks for them (the lanes' own limits hold them: 12 on Normal, 16 on Fast)
 POOL = 6                     # listings running at once, all galleries together
 SERIAL = ("x", "xenforo", "pixivfanbox", "fantia", "poipiku", "instagram", "deviantart",
-          "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "inkbunny")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
+          "artstation", "newgrounds", "furaffinity", "itaku", "subscribestar", "kemono", "pawchive", "inkbunny")    # sites gallery-dl reads: one source at a time (_gdl._busy would turn the rest away)
 _lock = threading.Lock()
 _galleries = {}
 _cache = collections.OrderedDict()       # (address, "" or what was made of it) -> (content type, bytes), for every gallery: reopening an artist asks no site

@@ -25,12 +25,12 @@ import urllib.parse
 from dataclasses import dataclass
 
 from . import (artstation, bluesky, booru, deviantart, fantia, furaffinity, inkbunny, instagram, itaku, kemono, mastodon, misskey, newgrounds,
-               patreon, pixiv, pixivfanbox, poipiku, subscribestar, tumblr, x, xenforo)
+               patreon, pawchive, pixiv, pixivfanbox, poipiku, subscribestar, tumblr, x, xenforo)
 
 # booru before mastodon: a booru's /users/ pages look like the fediverse's. misskey too: its profile
 # links are Mastodon's, told apart by the server (known or learned).
 SITES = [bluesky, pixiv, x, patreon, pixivfanbox, fantia, poipiku, instagram, deviantart, artstation, tumblr, newgrounds, furaffinity, itaku,
-         subscribestar, kemono, inkbunny, xenforo, booru, misskey, mastodon]
+         subscribestar, kemono, pawchive, inkbunny, xenforo, booru, misskey, mastodon]
 log = logging.getLogger(__name__)
 
 
