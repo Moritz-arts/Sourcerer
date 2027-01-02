@@ -171,6 +171,10 @@ Read before working on `follows.py`: listed cards, one card per artist across si
   ticks and no button that merges many (v0.48-v0.50 had both), a card that syncs says so and stays. A new button in this dialog must never act on more than the one card it sits on.
   The buttons of a card sit in two columns (`.twin .merge-acts`, a grid): *Open* over *Not the same* (red: `--dot-bad`), *Stays* / *Keep this one* over *Merge into* --
   the keeper has the first row only, so its *Open* and *Stays* line up with the members' *Open* and *Keep this one*.
+  **Below the groups: *More accounts of your artists*** (v1.134, the user: an account of a followed artist elsewhere belongs here, "with an option to follow"; `MORE`, `moreLook`, `moreRow`, `moreAct`): what
+  `recommend._more` finds from the cards' profiles (no request; `traps/sites.md`), under the card it belongs to. Each account has its own four buttons: *Open* (the browser), *Add to the card*, *Not the same*
+  (setting `rec_apart`, apart from Recommended's dismissals; *Offer them again* below clears it) and *Follow on ...*, which follows there and puts the account on the card -- or opens the page where Sourcerer
+  cannot follow or was refused. Both parts fold (`brGroupHead`, kept in `S.brFolded`); the dot counts both.
   **An orange dot in the corner of the *Merge sources* box says the dialog has something** (v0.77, `#br-combine-dot`, `refreshTwinDot`): it runs `findTwins()` itself, so the dot and the dialog never
   disagree, a moment after the page stopped reloading (`scheduleTwinDot`, 1.2 s; `load()`, `markApart` and `forgetApart` call it) and only when what the search reads changed (`twinSignature`: ids, names,
   accounts, links, mentions and the pairs marked apart -- 2 ms for 1500 cards, the search 150 ms), never at every poll of a running sync. It counts every group the dialog lists, the "two accounts of one site"

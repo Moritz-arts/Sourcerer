@@ -965,8 +965,8 @@ def _social(fn):
 
 @app.post("/api/artists/<int:artist_id>/follows")
 def artist_follows(artist_id):
-    """Whether the login follows each of the card's accounts on a site that can be followed from here. One request per account of Mastodon,
-    Misskey and Bluesky, asked when the artist is opened (the others: what their follow list said). With "source" and "on": follow or unfollow that one."""
+    """Whether the login follows each of the card's Mastodon, Misskey and Bluesky accounts: one request per account, asked when the artist is opened.
+    With "source" and "on": follow or unfollow that one. (The other sites' stay out of the gallery's head: the user, 2027-01-02.)"""
     body = _body()
     with db.connect() as con:
         rows = [dict(r) for r in con.execute("SELECT id, url FROM sources WHERE artist_id = ?", (artist_id,))]
@@ -1040,23 +1040,24 @@ def recommended_work():
 
 @app.post("/api/recommended/dismiss")
 def recommended_dismiss():
-    """Keep a suggestion's accounts ("urls") out for good; on: false with none brings every dismissed one back."""
+    """Keep a suggestion's accounts ("urls") out for good; on: false with none brings every dismissed one back. "apart": the accounts of Merge sources."""
     body = _body()
     urls, on = [u for u in body.get("urls") or [] if isinstance(u, str)], body.get("on", True) is not False
     if on and not (urls and all(u.startswith("https://") for u in urls)):
         abort(400)
-    return jsonify(dismissed=[recommend.dismiss(u, on) for u in urls or [""]][-1])
+    setting = recommend.APART if body.get("apart") else recommend.SETTING
+    return jsonify(dismissed=[recommend.dismiss(u, on, setting) for u in urls or [""]][-1])
 
 
 @app.get("/api/recommended/more")
 def recommended_more():
-    """Further accounts of the artists who have a card, from what their profiles said when they were read: no site is asked."""
+    """Merge sources: further accounts of the artists who have a card, from what their profiles said when they were read. No site is asked."""
     return jsonify(recommend.more())
 
 
 @app.post("/api/artists/<int:artist_id>/accounts")
 def add_account(artist_id):
-    """An account Recommended offered for this card ("url") joins it, as one from a follow list does: the card keeps everything else."""
+    """An account Merge sources offered for this card ("url") joins it, as one from a follow list does: the card keeps everything else."""
     try:
         url = recommend.listed(str(_body().get("url") or ""), artist_id)
     except KeyError:

@@ -47,8 +47,9 @@ Read before working on `accounts.py`, Manage Accounts, the five ways to log in, 
   `X-CSRF-Token` = `csrfToken` in the page's `<meta name="metadata">`, `already_followed` is a yes; X `POST /i/api/1.1/friendships/create.json` / `destroy.json` (`user_id`), sent by gallery-dl's X client
   after it read the profile (`gdl_run.follow`, trace mode `follow` / `unfollow`; code 160 = asked already). Patreon (a follow is a free membership there), Instagram, Fantia, PoiPiku (a toggle that wants the
   login's own id from a page nobody here has seen) and the forums have no request that could be checked: the page opens the artist there. **Whether such a login follows an account is never asked**
-  (an opened artist would be a request each time): the follow list's table `followed` says it, and this run's clicks (`social._clicked`). A follow is *not* written into `followed`: the next look at the list must find
-  it new, that is what makes its card. `checks.py` (`social_checks`, `cookie_follow_checks`). Every call
+  (an opened artist would be a request each time), so **the gallery's head has Follow / Following for Mastodon, Misskey and Bluesky alone** (`social.supported`, `SOCIAL` in app.js). v1.133 answered for
+  the others from the follow list's table `followed`; a list that was not read yet said "Follow" for somebody the user follows, and the head filled with buttons (the user, 2027-01-02: "as it was before").
+  A follow is *not* written into `followed`: the next look at the list must find it new, that is what makes its card. `checks.py` (`social_checks`, `cookie_follow_checks`). Every call
   is one click of the user's, nothing runs by itself; a write goes through `net.post_json` (sent once, never retried like a read). **The artist may live on another
   server than the login**: the login's server is asked for its own copy (Mastodon `accounts/lookup` with `user@host`, else `/api/v2/search?resolve=true`; Misskey
   `users/show` with `host`, else `ap/show`), and a post likewise (Mastodon search by the post's address, Misskey `ap/show`). **Logins made before v0.94 can only read**

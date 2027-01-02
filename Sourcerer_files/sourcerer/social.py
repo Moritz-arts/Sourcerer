@@ -18,7 +18,6 @@ log = logging.getLogger(__name__)
 SITES = {m.KIND: m for m in (bluesky, mastodon, misskey)}
 BY_COOKIE = {m.KIND: m for m in (pixiv, pixivfanbox, x)}       # followed through the browser's login; their KIND is the login's key
 FOLLOWS = {**SITES, **BY_COOKIE}
-_clicked = {}               # an account of BY_COOKIE -> what the last click here made of it (until the next start: then the follow list knows it)
 
 
 class Unsupported(ValueError):
@@ -33,8 +32,9 @@ def _site(url):
 
 
 def supported(url):
+    """Whether its site can be asked if the login follows the account. A cookie login is not: an artist opened would be a request on it each time."""
     site = site_for(url or "")
-    return bool(site and site.KIND in FOLLOWS)
+    return bool(site and site.KIND in SITES)
 
 
 def followable():
@@ -49,17 +49,9 @@ def _answer(got, site):
 
 
 def relation(url):
-    """Whether the login follows the account. A cookie site is not asked -- an artist opened would be a request on the login each time: its
-    list of follows, read anyway (follows.py), says it."""
+    """Whether the login follows the account: one of SITES, which can be asked (supported)."""
     site = _site(url)
-    if site.KIND not in BY_COOKIE:
-        return _answer(site.relation(url), site)
-    _answer(accounts.logged_in(site.KIND) or None, site)
-    key = normalize(url).lower()
-    if key not in _clicked:
-        with db.connect() as con:
-            return {"following": bool(con.execute("SELECT 1 FROM followed WHERE url = ? AND login IN (?, '')", (key, site.KIND)).fetchone()), "as": ""}
-    return {"following": _clicked[key], "as": ""}
+    return _answer(site.relation(url), site)
 
 
 def follow(url, on):
@@ -69,11 +61,9 @@ def follow(url, on):
         net._stopped("https://" + accounts.SITES[site.KIND][2][0])      # (a site that rests is not written to either)
         with net.interactive(), net.guess():
             site.follow(url, bool(on))
-        key = normalize(url).lower()
-        _clicked[key] = bool(on)
         if not on:                                  # (a follow is not noted: the site's own list must find it new, that is what makes its card)
             with db.connect() as con:
-                con.execute("DELETE FROM followed WHERE url = ? AND login IN (?, '')", (key, site.KIND))
+                con.execute("DELETE FROM followed WHERE url = ? AND login IN (?, '')", (normalize(url).lower(), site.KIND))
         got = {"following": bool(on), "as": ""}
     else:
         got = _answer(site.follow(url, bool(on)), site)

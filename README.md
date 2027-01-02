@@ -65,7 +65,7 @@ On macOS the script is blocked once: Control-click › *Open*.
 2. **Log in where a site needs it** (**Manage Accounts**). With *Automatically add artists I follow* on, the accounts a login follows
    appear as cards by themselves — nothing is read or downloaded for them until you open one.
 3. **Browse.** The artist list is on the left, their posts on the right, newest first, straight from the sites;
-   **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (the artists your logged-in sites suggest, with their newest pictures — click one to see everything, follow it, make a card, or dismiss it; and *more accounts of artists you have*: someone you follow on X whose profile names a pixiv account is offered there too).
+   **All artists** is one timeline over everyone. Three views: **Artists** (overview), **Gallery**, **Recommended** (the artists your logged-in sites suggest, with their newest pictures — click one to see everything, follow it, make a card, or dismiss it).
    *Follow* works from Sourcerer on Mastodon, Misskey, Bluesky, pixiv, pixivFanbox and X; elsewhere the button opens the artist's page. On pixiv, pixivFanbox and X it goes through your browser login, one follow per click: these sites do not like programs acting for an account, so use it sparingly.
 4. **Refresh** looks for new posts and says how many are missing. **Download** fetches them. Turn on
    **Auto-download** for an artist (a green cloud in the list) and a refresh downloads by itself; those artists are
@@ -74,6 +74,7 @@ On macOS the script is blocked once: Control-click › *Open*.
 
 Files keep the name the site gives them, with the artist in front (*Settings › Library*: a number instead, the date, a suffix …). A file you deleted is not downloaded again; one already in the folder
 is taken over, not copied twice. Two cards of the same artist can be merged (*Merge into…*, *Merge sources*).
+*Merge sources* also lists further accounts of your artists: someone you follow on X whose profile names a pixiv account can be followed there and put on the card.
 
 <details>
 <summary>Keys</summary>

@@ -1,5 +1,5 @@
-"""The Recommended view (v0.106): the artists the sites the user is logged in to suggest, and further accounts of the artists the user has -- each to
-look at, to follow (social.py; the artist's own page where Sourcerer cannot), to make a card of or add to one, or to dismiss.
+"""The Recommended view (v0.106): the artists the sites the user is logged in to suggest -- each to look at, to follow (social.py; the artist's
+own page where Sourcerer cannot), to make a card of, or to dismiss -- and, for Merge sources, further accounts of the artists the user has.
 
 Read only when the view is opened or its Refresh is pressed -- one click each, nothing runs by itself or in a sweep -- one thread per login,
 and kept KEPT seconds. What each login is asked (its site module's suggestions()):
@@ -22,7 +22,7 @@ Since v1.133 (the user: "not filtered by source") it is ONE list, the logins' su
 a card's are its snapshots, at no request; else the accounts are asked one after another until there are ENOUGH pictures, the site that refuses
 most last (_looked). An account that is suggested, or named by a card's profile, and belongs to an artist who has a card WITHOUT it is no new
 artist but a further account of that one (_more): "you have them on X, they are on Pixiv too". That takes no request either: what the profiles
-and bios name was kept when they were read (sources.links, sources.mentions).
+and bios name was kept when they were read (sources.links, sources.mentions). Since v1.134 the page shows those in Merge sources only.
 """
 import collections
 import concurrent.futures
@@ -46,6 +46,7 @@ MAX_DISMISSED = 3000
 NOTE_CHARS = 220
 NONE = {"x": "X", "patreon": "Patreon"}        # logins whose site gives no list of suggestions Sourcerer can read
 SETTING = "rec_dismissed"
+APART = "rec_apart"             # ... and the accounts marked "Not the same" in Merge sources: each list is brought back where it was made
 
 _lock = threading.Lock()
 _kept = {}                      # login key -> (when, {"items": [...]} or {"error": "..."})
@@ -95,23 +96,23 @@ def _plain(note):
     return text if len(text) <= NOTE_CHARS else text[:NOTE_CHARS - 1].rstrip() + "…"
 
 
-def dismissed():
+def dismissed(setting=SETTING):
     try:
-        got = json.loads(db.get_setting(SETTING) or "[]")
+        got = json.loads(db.get_setting(setting) or "[]")
     except ValueError:
         got = []
     return [u for u in got if isinstance(u, str)]
 
 
-def dismiss(url, on=True):
+def dismiss(url, on=True, setting=SETTING):
     """Keep a suggestion out (or, with on false and no url, bring every dismissed one back)."""
     with _lock:
-        have = dismissed()
+        have = dismissed(setting)
         if not on:
             have = [u for u in have if url and u != url.lower()]
         elif url.lower() not in have:
             have = (have + [url.lower()])[-MAX_DISMISSED:]
-        db.set_setting(SETTING, json.dumps(have))
+        db.set_setting(setting, json.dumps(have))
     return len(have)
 
 
@@ -146,9 +147,9 @@ def _alike(names, url):
     return bool(theirs) and any(theirs == k or follows.near(theirs, k) for k in names)
 
 
-def _sites(urls, can, why=None):
-    return [dict({"url": u, "site": sources.site_name(u), "kind": sources.kind_of(u), "host": sources._host(u), "follow": sources.kind_of(u) in can},
-                 **({"why": why[u]} if why else {})) for u in urls]
+def _sites(urls, can, followed):
+    return [{"url": u, "site": sources.site_name(u), "kind": sources.kind_of(u), "host": sources._host(u), "follow": sources.kind_of(u) in can,
+             "following": u.lower() in followed} for u in urls]
 
 
 def _keep(name, urls, card=None, media=None, fresh=False):
@@ -173,8 +174,11 @@ def _turn(url):
 
 
 def _known():
-    """What is in memory and in the cards, no site asked: (logins, {login: its answer}, the cards (follows._Twins), dismissed, [(artist, its card or None)])."""
-    logins, twins, gone = _logins(), follows._Twins(), set(dismissed())
+    """What is in memory and in the cards, no site asked: (logins, {login: its answer}, the cards (follows._Twins), dismissed, what the follow lists
+    name, [(artist, its card or None)])."""
+    logins, twins, gone = _logins(), follows._Twins(), set(dismissed()) | set(dismissed(APART))
+    with db.connect() as con:
+        followed = {r[0] for r in con.execute("SELECT url FROM followed")}
     with _lock:
         read = {a["key"]: _kept.get(a["key"], (0, {"items": []}))[1] for a in logins}
     artists = []
@@ -184,15 +188,14 @@ def _known():
         if card is None:                              # (by the rules an account of a follow list joins a card by: what the profiles name, a sure account name)
             card = twins.find(it.get("name") or "", {sources.kind_of(u) for u in urls}, urls[0], [u.lower() for u in urls[1:]])
         artists.append((artist, card))
-    return logins, read, twins, gone, artists
+    return logins, read, twins, gone, followed, artists
 
 
-def _more(twins, gone, artists, can):
-    """Further accounts of the artists who have a card: [{"card", "name", "url", "sites": [{..., "why"}], "lane"}], the user's own cards first. What the card's
+def _more(twins, gone, followed, artists, can):
+    """Further accounts of the artists who have a card: [{"card", "sites": [{..., "why"}]}], the user's own cards first. What the card's
     profiles name themselves, what a bio names under the same name, and what a login's site suggested -- less what a card has, a login follows or the user
     dismissed, and never a second account of one site (that is usually another person: follows.py)."""
     with db.connect() as con:
-        followed = {r[0] for r in con.execute("SELECT url FROM followed")}
         names = dict(con.execute("SELECT id, name FROM artists").fetchall())
     found = {}
     offers = itertools.chain(
@@ -210,30 +213,29 @@ def _more(twins, gone, artists, can):
     for card in sorted((c for c in found if found[c]), key=lambda c: (twins.listed[c], -c)):
         urls = list(found[card])
         _keep(names[card], urls, card)
-        out.append({"card": card, "name": names[card], "url": urls[0], "sites": _sites(urls, can, found[card]), "lane": _lane(urls, card)})
+        out.append({"card": card, "sites": [dict(s, why=found[card][s["url"]]) for s in _sites(urls, can, followed)]})
     return out
 
 
 def more():
-    """The further accounts alone, for the open artist's head and the dot on the view's tab: no site is asked."""
-    _logins_, _read_, twins, gone, artists = _known()
-    return _more(twins, gone, artists, social.followable())
+    """Merge sources: {"more": [...] (_more), "dismissed": how many accounts are marked "Not the same"}. No site is asked."""
+    _logins_, _read_, twins, gone, followed, artists = _known()
+    return {"more": _more(twins, gone, followed, artists, social.followable()), "dismissed": len(dismissed(APART))}
 
 
 def get(fresh=False):
-    """{"logins": [label], "notes": [{text, bad}], "more": [...] (_more), "items": [...], "dismissed": N, "generation"}: a login's suggestions from memory unless they are
+    """{"logins": [label], "notes": [{text, bad}], "items": [...], "dismissed": N, "generation"}: a login's suggestions from memory unless they are
     older than KEPT or fresh is asked; the logins side by side, their artists in turns. Items say whether a card has one of the accounts already (`card`) and,
-    per account (`sites`), whether Sourcerer can follow it (`follow`)."""
+    per account (`sites`), whether Sourcerer can follow it (`follow`) and a login does (`following`). One that is a further account of a card is in more()."""
     now = time.monotonic()
     with _lock:
         ask = [a["key"] for a in _logins() if a["key"].split(":", 1)[0] not in NONE and (fresh or now - _kept.get(a["key"], (-1e9,))[0] > KEPT)]
     if ask:
         with concurrent.futures.ThreadPoolExecutor(min(6, len(ask))) as pool:
             list(pool.map(_read, ask))
-    logins, read, twins, gone, artists = _known()
+    logins, read, twins, gone, followed, artists = _known()
     can = social.followable()
-    others = _more(twins, gone, artists, can)
-    offered = {(o["card"], s["url"].lower()) for o in others for s in o["sites"]}
+    offered = {(o["card"], s["url"].lower()) for o in _more(twins, gone, followed, artists, can) for s in o["sites"]}
     moved = {id(artist) for artist, card in artists if any((card, u.lower()) in offered for u in artist["urls"])}
     labels, notes, turns, pictures = [], [], [], []
     for a in logins:
@@ -255,7 +257,7 @@ def get(fresh=False):
                 pictures.append((it["avatar"], it.get("avatar_headers")))
             name = it.get("name") or urls[0]
             items.append({"url": urls[0], "name": name, "handle": it.get("handle") or "", "note": _plain(it.get("note")), "picture": n, "card": card,
-                          "sites": _sites(urls, can), "lane": _lane(urls, card)})
+                          "sites": _sites(urls, can, followed), "lane": _lane(urls, card)})
             _keep(name, urls, card, it.get("works"), fresh)
         turns.append(items)
     none = [NONE[k] for k in NONE if any(a["key"] == k for a in logins)]
@@ -265,8 +267,8 @@ def get(fresh=False):
         _pictures[0] += 1
         _pictures[1] = pictures
         generation = _pictures[0]
-    return {"logins": labels, "notes": notes, "more": others, "items": [it for turn in itertools.zip_longest(*turns) for it in turn if it],
-            "dismissed": len(gone), "generation": generation}
+    return {"logins": labels, "notes": notes, "items": [it for turn in itertools.zip_longest(*turns) for it in turn if it],
+            "dismissed": len(dismissed()), "generation": generation}
 
 
 def _artist(url):

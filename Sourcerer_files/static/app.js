@@ -842,7 +842,7 @@ function findTwins() {
 }
 // The orange dot on "Merge sources": the same search as the dialog's (findTwins), so the two never disagree, found some. It runs a moment after the page stopped reloading and
 // only when what the search reads changed -- the cards' names, accounts and links, and the pairs marked "not the same" -- not at every poll of a running sync.
-var TD = { key: "", timer: 0 };
+var TD = { key: "", timer: 0, groups: 0 };
 function twinSignature() {
   return S.artists.map(function (a) {
     return a.id + "\u0001" + a.name + "\u0001" + (a.avatar_hash || "") + "\u0001" + a.sources.map(function (s) { return [s.url, s.kind, s.alias, s.links, s.mentions].join("\u0002"); }).join("\u0003");
@@ -854,10 +854,55 @@ function refreshTwinDot() {
   if (key === TD.key) return;
   TD.key = key;
   moreLook();                                    // (the same things decide it: the cards' accounts and what their profiles name)
-  var n = 0;
-  try { n = findTwins().length; } catch (e) { console.error("merge suggestions:", e); }
-  $("br-combine-dot").classList.toggle("hidden", !n);
-  $("br-combine").title = n ? plural(n, "group") + " of cards look like one artist: open to compare and merge" : "Find cards that are the same artist and merge them";
+  TD.groups = 0;
+  try { TD.groups = findTwins().length; } catch (e) { console.error("merge suggestions:", e); }
+  twinDot();
+}
+function twinDot() {
+  var n = TD.groups, m = moreCount(), says = [];
+  if (n) says.push(plural(n, "group") + " of cards look like one artist");
+  if (m) says.push(plural(m, "more account") + " of your artists found");
+  $("br-combine-dot").classList.toggle("hidden", !says.length);
+  $("br-combine").title = says.length ? says.join(", ") + ": open to look at them" : "Find cards that are the same artist and merge them";
+}
+// Further accounts of the artists on the cards (recommend.py, no site is asked): what their profiles and bios name and no card has, each with Follow. They are
+// offered in Merge sources and nowhere else (the user, 2027-01-02: "so the gallery stays clean"; v1.133 had them in Recommended and above the open artist too).
+var MORE = { list: [], dismissed: 0, busy: false };
+function moreCount() { return MORE.list.reduce(function (n, it) { return n + it.sites.length; }, 0); }
+function moreLook() {
+  return api("GET", "/api/recommended/more").then(function (d) {
+    MORE.list = d.more; MORE.dismissed = d.dismissed;
+    twinDot();
+    if ($("dlg-twins").open) renderTwins();
+  }).catch(function () {});
+}
+function moreRow(s) {
+  var can = s.follow && !REC.refused[s.url], name = esc(s.site);
+  return '<div class="merge-row" data-url="' + esc(s.url) + '"><div class="br-item"><span class="avatar">' + (siteLogo(s.site, s.kind, s.host) || esc(initials(s.site))) + "</span>" +
+    '<span class="merge-text"><span class="merge-top"><span class="br-name" title="' + esc(s.url) + '">' + esc(s.url.replace(/^https:\/\/(www\.)?/, "")) + "</span></span>" +
+    '<small class="why">' + name + " account, " + esc(s.why) + '</small></span></div><span class="merge-acts">' +
+    '<button type="button" class="keep" data-more="page" title="Open this account in your browser">Open ' + icon("external") + "</button>" +
+    '<button type="button" class="keep" data-more="add" title="Put this account on the card, without following it">Add to the card</button>' +
+    '<button type="button" class="keep no" data-more="no" title="Do not offer this account again">Not the same</button>' +
+    '<button type="button" class="keep primary" data-more="' + (can ? "follow" : "page") + '" title="' + (can ? "Follow on " + name + " as your login, and put the account on the card" : esc(followElse(s))) + '">' +
+    "Follow on " + name + (can ? "" : " " + icon("external")) + "</button></span></div>";
+}
+// One button, one account, like every button of this dialog.
+function moreAct(act, url, card) {
+  var artist = artistById(card), s = MORE.list.filter(function (it) { return it.card === card; }).reduce(function (all, it) { return all.concat(it.sites); }, [])
+    .filter(function (x) { return x.url === url; })[0];
+  if (act === "page") return api("POST", "/api/open-url", { url: url }).catch(fail);
+  if (!artist || !s || MORE.busy) return;
+  MORE.busy = true;
+  $$("#twins-list [data-more]").forEach(function (b) { b.disabled = true; });
+  (act === "no" ? api("POST", "/api/recommended/dismiss", { urls: [url], apart: true }) : (act === "follow" ? api("POST", "/api/follow", { url: url }).catch(function (e) {
+    REC.refused[url] = true;                       // (from now on the button opens the page)
+    throw e;
+  }) : Promise.resolve()).then(function () { return api("POST", "/api/artists/" + card + "/accounts", { url: url }); }).then(function () {
+    toast((act === "follow" ? "Following " + artist.name + " on " + s.site + ". The account" : s.site + " account") + " is on the card now.");
+    FOLLOWS = {}; galDrop(card);
+    return load().then(function () { if (S.brArtist === card) brFollows(card); });
+  })).catch(fail).then(function () { MORE.busy = false; renderTwins(); return moreLook(); });
 }
 function scheduleTwinDot() { clearTimeout(TD.timer); TD.timer = setTimeout(refreshTwinDot, 1200); }
 function openTwins() {
@@ -865,6 +910,7 @@ function openTwins() {
   C = { groups: findTwins(), parked: false };
   renderTwins();
   $("dlg-twins").showModal();
+  moreLook();
 }
 // Back from comparing an artist: what was merged or deleted meanwhile is gone from the groups, the keepers stay.
 function resumeTwins() {
@@ -885,7 +931,7 @@ function twinsOpen(id) {
 function renderTwins() {
   var box = $("twins-list"), top = box.scrollTop, cards = 0;
   var open = function (a) { return '<button type="button" class="keep" data-open="' + a.id + '" title="Look at this artist in Sourcerer, then come back here">Open</button>'; };
-  box.innerHTML = C.groups.map(function (g, gi) {
+  var groups = C.groups.map(function (g, gi) {
     var stay = artistById(g.keep);
     cards += g.members.length;
     return '<div class="twin" data-g="' + gi + '">' + mergeRow(stay, true, "", open(stay) + '<span class="keeps">Stays</span>', true) +
@@ -895,10 +941,23 @@ function renderTwins() {
           '<button type="button" class="keep no" data-apart="' + a.id + '" title="Do not offer this card with these again">Not the same</button>' +
           '<button type="button" class="keep primary" data-merge="' + a.id + '" title="' + esc(a.name + " goes into " + stay.name + " and is gone; " + stay.name + " stays") + '">Merge into ' + esc(stay.name) + "</button>", true);
       }).join("") + "</div>";
-  }).join("") || '<p class="hint">No cards that look like one artist.</p>';
+  }).join("");
+  var found = MORE.list.filter(function (it) { return artistById(it.card); }).map(function (it) {
+    var a = artistById(it.card);
+    return '<div class="twin" data-card="' + a.id + '">' + mergeRow(a, true, "", open(a) + '<span class="keeps">Your card</span>', true) + it.sites.map(moreRow).join("") + "</div>";
+  }).join("");
+  function part(key, name, rows) {
+    var on = !S.brFolded[key];
+    return rows && brGroupHead(key, "<span>" + name + "</span>", on) + (on ? rows : "");
+  }
+  box.innerHTML = part("twins:cards", "Cards that look like one artist", groups) + part("twins:more", "More accounts of your artists", found) ||
+    '<p class="hint">No cards that look like one artist, and no further accounts of your artists.</p>';
   box.scrollTop = top;
   apartNote("twins-apart");
-  $("twins-sum").textContent = C.groups.length ? plural(C.groups.length, "group") + " · " + plural(cards, "card") + " to look at" : "";
+  if (MORE.dismissed) $("twins-apart").innerHTML += (S.apart && S.apart.size ? " " : "") + plural(MORE.dismissed, "account") +
+    ' marked as not the same artist. <button type="button" class="mini" data-more-clear>Offer them again</button>';
+  $("twins-sum").textContent = [C.groups.length ? plural(C.groups.length, "group") + " · " + plural(cards, "card") + " to look at" : "",
+    moreCount() ? plural(moreCount(), "more account") : ""].filter(Boolean).join(" · ");
 }
 // One card into the one that stays -- a single /merge call, then the list goes on without it. (A card that syncs says so and stays.)
 function twinsMerge(g, id) {
@@ -918,10 +977,12 @@ function twinsMerge(g, id) {
 }
 $("twins-list").addEventListener("click", function (e) {
   var g = e.target.closest("[data-g]"), k = e.target.closest("[data-keep]"), mg = e.target.closest("[data-merge]"),
-      o = e.target.closest("[data-open]"), no = e.target.closest("[data-apart]");
+      o = e.target.closest("[data-open]"), no = e.target.closest("[data-apart]"), more = e.target.closest("[data-more]"), head = e.target.closest("[data-grp]");
+  if (head) { brFold(head.dataset.grp); return renderTwins(); }
+  if (o) { twinsOpen(+o.dataset.open); return; }
+  if (more) return void moreAct(more.dataset.more, more.closest("[data-url]").dataset.url, +more.closest("[data-card]").dataset.card);
   if (!g) return;
   g = C.groups[+g.dataset.g];
-  if (o) { twinsOpen(+o.dataset.open); return; }
   if (mg) { twinsMerge(g, +mg.dataset.merge); return; }
   if (no) {                                          // this card is not one of these: kept for good, and out of the group
     var id = +no.dataset.apart, was = artistById(id), others = [g.keep].concat(g.members.map(function (x) { return x.id; })).filter(function (x) { return x !== id; });
@@ -942,6 +1003,7 @@ $("twins-list").addEventListener("click", function (e) {
   renderTwins();
 });
 $("twins-apart").addEventListener("click", function (e) {
+  if (e.target.closest("[data-more-clear]")) return void api("POST", "/api/recommended/dismiss", { on: false, apart: true }).then(moreLook).catch(fail);
   if (!e.target.closest("[data-apart-clear]")) return;
   forgetApart().then(function () { C.groups = findTwins(); renderTwins(); }).catch(fail);
 });
@@ -1327,7 +1389,7 @@ function brGroupHead(g, inner, open, extra) {
 function brFold(key) {
   if (S.brFolded[key]) delete S.brFolded[key]; else S.brFolded[key] = 1;
   try { localStorage.setItem(BR_FOLDED, JSON.stringify(S.brFolded)); } catch (e) {}
-  renderBrowseList(); renderArtists(); drawRecommended();
+  renderBrowseList(); renderArtists();
 }
 var BR_NO_FAVORITES = "No favorites set yet";
 function renderBrowseList() {
@@ -2538,15 +2600,14 @@ $("br-search").addEventListener("input", renderBrowseList);
 $("br-add").addEventListener("click", function () { openCard(null); });
 
 // ---- following, reactions, finding an artist (v0.94; through the user's own logins: social.py) ----
-var SOCIAL = { mastodon: 1, misskey: 1, bluesky: 1 };            // reactions
+var SOCIAL = { mastodon: 1, misskey: 1, bluesky: 1 };            // reactions, and Follow in an open artist's head (the other sites' stay out of it: the user, 2027-01-02)
 var FOLLOWABLE = { mastodon: 1, misskey: 1, bluesky: 1, pixiv: 1, pixivfanbox: 1, x: 1 };      // (social.FOLLOWS)
 var FOLLOWS = {};                                 // artist id -> {at, list}: asked when the artist is opened, kept two minutes
 function brFollows(id) {
   var box = $("br-follows");
   box.innerHTML = "";
   var a = id ? artistById(id) : null;
-  moreDraw(id);
-  if (!a || !(a.sources || []).some(function (s) { return FOLLOWABLE[s.kind]; })) return;
+  if (!a || !(a.sources || []).some(function (s) { return SOCIAL[s.kind]; })) return;
   var kept = FOLLOWS[id];
   if (kept && Date.now() - kept.at < 120000) return brFollowsDraw(id, kept.list);
   api("POST", "/api/artists/" + id + "/follows", {}).then(function (list) {
@@ -4129,13 +4190,11 @@ $("views").addEventListener("click", function (e) {
   if (b) setView(b.dataset.view);
 });
 
-// What the sites the user is logged in to suggest and the further accounts of the user's own artists (recommend.py): asked when the view opens (the server keeps a
-// login's list for half an hour) and by Refresh; each can be followed on every site it is on (from here where a login can, else on the artist's page), made a card of --
-// or added to the one there is -- or dismissed for good.
+// What the sites the user is logged in to suggest (recommend.py): asked when the view opens (the server keeps a login's list for half an hour) and by Refresh;
+// each can be followed on every site it is on (from here where a login can, else on the artist's page), made a card of, or dismissed for good.
 // It looks like Artists (the user, 2027-01-01): a row per artist with the newest pictures, one list whatever site an artist comes from, and a click opens the artist in the
 // gallery without a card (S.preview). A row's pictures may be a look at its accounts, so only a row in sight asks, one at a time per site asked first (recPump).
-var REC = { data: null, asking: false, all: false, following: {}, refused: {}, works: {}, failed: {}, queue: [], flight: {} };      // following, refused: account url -> true (a click, until the next listing); works: artist url -> pictures, failed: why there are none
-var REC_FIRST = 6, REC_SEEN = "sourcerer.rec.seen", MORE = [];                            // further accounts shown before "Show all"; how many the user has seen (the tab's dot); what /api/recommended/more found
+var REC = { data: null, asking: false, following: {}, refused: {}, works: {}, failed: {}, queue: [], flight: {} };      // following, refused: account url -> true (a click, until the next listing); works: artist url -> pictures, failed: why there are none
 var recNear = new IntersectionObserver(function (entries) {
   entries.forEach(function (e) {
     if (!e.isIntersecting) return;
@@ -4165,9 +4224,9 @@ function renderRecommended(fresh) {
     REC.asking = true;
     if (!REC.data || fresh) $("rec-list").innerHTML = '<div class="rec-empty"><span class="spin"></span> Asking the sites…</div>';
     api("GET", "/api/recommended" + (fresh ? "?fresh=1" : "")).then(function (d) {
-      REC.data = d; REC.all = false; REC.following = {}; REC.refused = {}; REC.works = {}; REC.failed = {};
-      moreTake(d.more);
-    }).catch(function (e) { REC.data = REC.data || { logins: [], notes: [], more: [], items: [], dismissed: 0 }; fail(e); })
+      REC.data = d; REC.following = {}; REC.refused = {}; REC.works = {}; REC.failed = {};
+      moreLook();                                  // (a suggestion may be a further account of an artist on a card)
+    }).catch(function (e) { REC.data = REC.data || { logins: [], notes: [], items: [], dismissed: 0 }; fail(e); })
       .then(function () { REC.asking = false; drawRecommended(); });
     return;
   }
@@ -4177,58 +4236,38 @@ function recAvatar(it) {
   return it.picture == null ? initialsHtml(it.name, "avatar") :
     '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + REC.data.generation + "/" + it.picture + '">';
 }
-// Follow the artist on each of its sites: a button that does it with the login, or -- a site without a login, one Sourcerer cannot follow on, one that
-// just refused -- one that opens the artist's page there.
+// Why Follow opens the artist's page instead: the site just refused, has no login, or Sourcerer cannot follow there at all.
+function followElse(s) {
+  return "Open the artist's page on " + s.site + " to follow there" +
+    (REC.refused[s.url] ? ": the site did not take it from Sourcerer" : FOLLOWABLE[s.kind] ? ": from here it needs the login (Manage Accounts)" : ": Sourcerer cannot do it for you on this site");
+}
+// Follow the artist on each of its sites a login does not follow it on yet: a button that does it with the login, or one that opens the artist's page there.
 function recFollow(it) {
-  var many = it.sites.length > 1;
-  var buttons = it.sites.map(function (s) {
-    var mark = siteLogo(s.site, s.kind, s.host) || esc(s.site), name = esc(s.site), label = many ? mark : (it.more ? " Follow on " + name : " Follow");
+  var open = it.sites.filter(function (s) { return !s.following; }), many = open.length > 1;
+  var buttons = open.map(function (s) {
+    var mark = siteLogo(s.site, s.kind, s.host) || esc(s.site), name = esc(s.site);
     if (REC.following[s.url]) return '<button type="button" class="done" disabled title="Following on ' + name + '">' + icon("check") + (many ? mark : " Following") + "</button>";
-    if (s.follow && !REC.refused[s.url]) return '<button type="button"' + (it.more && !many ? ' class="primary"' : "") + ' data-rec="follow" data-url="' + esc(s.url) + '" title="Follow on ' + name + " as your login" +
-      (it.more ? " and add the account to the card" : "") + '">' + icon("user-plus") + label + "</button>";
-    return '<button type="button" data-rec="page" data-url="' + esc(s.url) + '" title="Open the artist\'s page on ' + name + " to follow there" +
-      (REC.refused[s.url] ? ": the site did not take it from Sourcerer" : FOLLOWABLE[s.kind] ? ": from here it needs the login (Manage Accounts)" : ": Sourcerer cannot do it for you on this site") + '">' +
-      (many ? mark : "Follow on " + name + " ") + icon("external") + "</button>";
+    if (s.follow && !REC.refused[s.url]) return '<button type="button" data-rec="follow" data-url="' + esc(s.url) + '" title="Follow on ' + name + ' as your login">' +
+      icon("user-plus") + (many ? mark : " Follow") + "</button>";
+    return '<button type="button" data-rec="page" data-url="' + esc(s.url) + '" title="' + esc(followElse(s)) + '">' + (many ? mark : "Follow on " + name + " ") + icon("external") + "</button>";
   }).join("");
   return many ? '<span class="rec-on">Follow on ' + buttons + "</span>" : buttons;
 }
-// What can be done with a suggestion, in its row and above its open gallery alike: follow it, make a card of all its accounts (or add them to the card there is), dismiss it.
+// What can be done with a suggestion, in its row and above its open gallery alike: follow it, make a card of all its accounts, dismiss it.
 function recActs(it) {
-  return recFollow(it) + (it.more ? '<button type="button" data-rec="add"' + (it.added ? " disabled>" + icon("check") + " On the card" : ">" + icon("plus") + " Add to the card") + "</button>"
-    : it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
+  return recFollow(it) + (it.card ? '<button type="button" data-rec="open" data-id="' + it.card + '">Open card</button>'
     : '<button type="button" class="primary" data-rec="card" title="Make a card of ' + (it.sites.length > 1 ? "these accounts" : "this account") + '">' + icon("plus") + " Make a card</button>") +
-    '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest this ' + (it.more ? "account" : "artist") + ' again">Dismiss</button>';
-}
-function recAlso(it) {
-  return "Also on " + it.sites.map(function (s) { return s.site + " (" + s.why + ")"; }).join(", ");
+    '<button type="button" class="flat" data-rec="dismiss" title="Do not suggest this artist again">Dismiss</button>';
 }
 function recItem(it) {
-  var card = it.more && artistById(it.card), note = it.more ? recAlso(it) : it.note;
   return '<article class="av-card rec-row" tabindex="0" data-url="' + esc(it.url) + '" data-lane="' + esc(it.lane) + '" aria-label="' + esc(it.name) + '"><div class="rec-who">' +
-    '<div class="av-who">' + (card ? avatarHtml(card) : recAvatar(it)) + '<div class="av-text"><div class="av-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
-    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + '<div class="av-sites">' + avSites(card || { sources: it.sites }) + "</div></div></div>" +
-    (note ? '<p class="rec-note' + (it.more ? " also" : "") + '" title="' + esc(note) + '">' + esc(note) + "</p>" : "") + '<div class="rec-acts">' + recActs(it) + "</div></div>" +
+    '<div class="av-who">' + recAvatar(it) + '<div class="av-text"><div class="av-name" title="' + esc(it.name) + '">' + esc(it.name) + "</div>" +
+    (it.handle ? '<span class="rec-handle">' + esc(it.handle) + "</span>" : "") + '<div class="av-sites">' + avSites({ sources: it.sites }) + "</div></div></div>" +
+    (it.note ? '<p class="rec-note" title="' + esc(it.note) + '">' + esc(it.note) + "</p>" : "") + '<div class="rec-acts">' + recActs(it) + "</div></div>" +
     '<div class="av-pics">' + AV_BLANK + "</div></article>";
 }
 function recFind(url) {
-  var d = REC.data || { more: [], items: [] };
-  return d.more.concat(d.items).filter(function (it) { return it.url === url; })[0];
-}
-// Further accounts of the artists on the cards: the dot on the view's tab until the user has seen them, and a line above the open artist's gallery.
-function moreTake(list) {
-  MORE = list;
-  MORE.forEach(function (it) { it.more = true; });
-  var seen = 0;
-  try { seen = +localStorage.getItem(REC_SEEN) || 0; } catch (e) {}
-  if (S.view === "recommended" || MORE.length < seen) try { localStorage.setItem(REC_SEEN, seen = MORE.length); } catch (e) {}
-  $("rec-dot").classList.toggle("hidden", MORE.length <= seen);
-  moreDraw();
-}
-function moreLook() { return api("GET", "/api/recommended/more").then(moreTake).catch(function () {}); }
-function moreOf(id) { return id > 0 ? MORE.filter(function (it) { return it.card === id; })[0] : null; }
-function moreDraw(id) {
-  var it = moreOf(id || S.brArtist);
-  $("br-more").innerHTML = it ? '<span class="muted small" title="' + esc(recAlso(it)) + '">' + (it.sites.length > 1 ? "More accounts" : "Another account") + " found:</span>" + recActs(it) : "";
+  return (REC.data ? REC.data.items : []).filter(function (it) { return it.url === url; })[0];
 }
 // The artist in the gallery, without a card: what the row offers stands above it (the list on the left marks nobody).
 function previewOpen(it) {
@@ -4238,30 +4277,22 @@ function previewOpen(it) {
   browseOpen(PREVIEW, true);
 }
 function previewDraw() {
-  $("br-more").innerHTML = "";
   $("br-follows").innerHTML = '<button type="button" data-rec="back">' + icon("chevron-left") + " Recommended</button>" + recActs(S.preview);
 }
 // A row's buttons and the preview's are redrawn in place: the list built anew would ask for its pictures again and lose its place.
 function recRedraw(it) {
   $$("#rec-list .rec-row").forEach(function (c) { if (c.dataset.url === it.url) c.querySelector(".rec-acts").innerHTML = recActs(it); });
   if (G && G.preview === it) previewDraw();
-  moreDraw();
 }
 function drawRecommended() {
   if (!REC.data) return;
   var d = REC.data, html = "", says = function (bad) {
     return d.notes.filter(function (n) { return n.bad === bad; }).map(function (n) { return '<p class="rec-say' + (bad ? " bad" : "") + '">' + esc(n.text) + "</p>"; }).join("");
   };
-  function group(key, name, items, rows, after) {
-    var open = !S.brFolded[key];
-    html += brGroupHead(key, "<span>" + name + "</span><small>" + items.length + "</small>", open, " av-group") + (open ? rows.map(recItem).join("") + (after || "") : "");
-  }
   $("rec-back").classList.toggle("hidden", !d.dismissed);
   $("rec-back").textContent = "Bring back " + d.dismissed + " dismissed";
   html += says(true);
-  if (d.more.length) group("rec:more", "More accounts of artists you have", d.more, REC.all ? d.more : d.more.slice(0, REC_FIRST),
-    REC.all || d.more.length <= REC_FIRST ? "" : '<button type="button" class="rec-all" data-rec="all">Show all ' + d.more.length + "</button>");
-  if (d.items.length) group("rec:new", "Artists you may like", d.items, d.items);
+  if (d.items.length) html += d.items.map(recItem).join("");
   else if (d.logins.length) html += '<div class="rec-empty">No new artists to suggest right now.</div>';
   else html += '<div class="rec-empty">Log in to Bluesky, Mastodon, Misskey, pixiv or pixivFanbox to see what they suggest.<br><br>' +
     '<button type="button" class="primary" data-rec="accounts">Manage Accounts</button></div>';
@@ -4281,26 +4312,14 @@ function recAct(b, it) {
   if (act === "back") return setView("recommended");
   if (act === "open") return avOpen(+b.dataset.id);
   if (act === "page") return api("POST", "/api/open-url", { url: b.dataset.url }).catch(fail);
-  if (act === "all") { REC.all = true; return drawRecommended(); }
   b.disabled = true;
-  // (an account found for a card joins it: followed or not, that is what the user said yes to)
-  function onCard(urls) {
-    return urls.reduce(function (p, u) { return p.then(function () { return api("POST", "/api/artists/" + it.card + "/accounts", { url: u }); }); }, Promise.resolve()).then(function () {
-      FOLLOWS = {}; galDrop(it.card);
-      if (S.brArtist === it.card) brFollows(it.card);
-      return load();
-    });
-  }
   if (act === "follow") {
     var at = b.dataset.url;
     api("POST", "/api/follow", { url: at }).then(function (r) {
       if (!r || !r.following) return;
       REC.following[at] = true;
       toast("Following " + it.name + " on " + it.sites.filter(function (s) { return s.url === at; })[0].site);
-      if (it.more) return onCard([at]);
     }).then(function () { recRedraw(it); }).catch(function (err) { REC.refused[at] = !REC.following[at]; recRedraw(it); fail(err); });
-  } else if (act === "add") {
-    onCard(it.sites.map(function (s) { return s.url; })).then(function () { it.added = true; toast("Added to the card of " + it.name); recRedraw(it); }).catch(failed);
   } else if (act === "card") {
     api("POST", "/api/artists", { sources: it.sites.map(function (s) { return s.url; }) }).then(function (r) {
       it.card = r.id;
@@ -4310,10 +4329,9 @@ function recAct(b, it) {
       return load().then(function () { if (G && G.preview === it && S.view === "gallery") browseOpen(r.id); });
     }).catch(failed);
   } else if (act === "dismiss") {
-    api("POST", "/api/recommended/dismiss", { urls: it.more ? it.sites.map(function (s) { return s.url; }) : [it.url] }).then(function (r) {
-      var others = function (x) { return x.url !== it.url; };
-      if (REC.data) { REC.data.more = REC.data.more.filter(others); REC.data.items = REC.data.items.filter(others); REC.data.dismissed = r.dismissed; }
-      moreTake(MORE.filter(others));
+    api("POST", "/api/recommended/dismiss", { urls: [it.url] }).then(function (r) {
+      REC.data.items = REC.data.items.filter(function (x) { return x !== it; });
+      REC.data.dismissed = r.dismissed;
       drawRecommended();
       if (G && G.preview === it) setView("recommended");
     }).catch(failed);
@@ -4323,14 +4341,9 @@ $("br-follows").addEventListener("click", function (e) {
   var b = e.target.closest("[data-rec]");
   if (b) recAct(b, S.preview);
 });
-$("br-more").addEventListener("click", function (e) {
-  var b = e.target.closest("[data-rec]"), it = moreOf(S.brArtist);
-  if (b && it) recAct(b, it);
-});
 $("rec-list").addEventListener("click", function (e) {
-  var b = e.target.closest("[data-rec]"), grp = e.target.closest("[data-grp]"), row = e.target.closest(".rec-row"), it = row && recFind(row.dataset.url);
+  var b = e.target.closest("[data-rec]"), row = e.target.closest(".rec-row"), it = row && recFind(row.dataset.url);
   if (b) recAct(b, it);
-  else if (grp) brFold(grp.dataset.grp);
   else if (it) previewOpen(it);
 });
 $("rec-list").addEventListener("keydown", function (e) {
