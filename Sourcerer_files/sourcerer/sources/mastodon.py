@@ -30,13 +30,14 @@ SCOPES = "read write:follows write:favourites write:statuses"
 
 _URL = re.compile(r"^https?://([^/\s]+)/(?:@|users/)([^/@?#\s]+)(?:@([^/?#\s]+))?", re.I)
 # Sites whose profile links look like the fediverse's (/@name, /users/name)
-# but are not -- pixiv's /users/123 was once taken for a Mastodon account.
+# but are not -- pixiv's /users/123 was once taken for a Mastodon account, skeb's and postype's /@name were offered as one.
 _NOT_FEDIVERSE = {"youtube.com", "tiktok.com", "medium.com", "threads.net", "threads.com",
                   "bsky.app", "linktr.ee", "pixiv.net", "deviantart.com", "x.com",
                   "twitter.com", "patreon.com", "instagram.com", "facebook.com",
                   "reddit.com", "tumblr.com", "artstation.com", "github.com",
                   "donmai.us", "e621.net", "e926.net", "gelbooru.com", "rule34.xxx", "yande.re",
-                  "konachan.com", "konachan.net", "safebooru.org", "aibooru.online"}
+                  "konachan.com", "konachan.net", "safebooru.org", "aibooru.online",
+                  "skeb.jp", "postype.com", "substack.com", "archiveofourown.org"}
 # What Add account offers to pick for a Mastodon login, beside the servers the cards read (server -> the name it goes by). Any other server is typed in.
 KNOWN = {"mastodon.social": "mastodon.social", "pawoo.net": "Pawoo", "baraag.net": "Baraag", "aethy.com": "Aethy", "mstdn.jp": "mstdn.jp"}
 PAGE = 40   # the API's maximum
