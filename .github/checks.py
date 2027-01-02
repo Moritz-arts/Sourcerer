@@ -4529,6 +4529,28 @@ def redefined_checks():
     check(not found and scanned > 20, "no module of the program defines a name twice at its top level (%d looked at)" % scanned, "; ".join(found))
 
 
+def snapshot_fetch_checks():
+    """Every function a source gives its Media as `fetch` comes back out of a snapshot: ArtStation's and Tumblr's were missing from snapshots.ALLOWED until v1.137, so a
+    snapshot with one was refused ("... is not kept in a snapshot") and its pictures were missing in Browse until the site had answered."""
+    import functools
+    import importlib
+    import pickle
+    from sourcerer import snapshots
+    lost, found = [], []
+    for path in sorted((REPO / "Sourcerer_files" / "sourcerer" / "sources").glob("*.py")):
+        for name in re.findall(r"\bfetch\s*=\s*functools\.partial\((\w+)", path.read_text(encoding="utf-8")):
+            found.append("%s.%s" % (path.stem, name))
+            made = functools.partial(getattr(importlib.import_module("sourcerer.sources." + path.stem), name), "x")
+            try:
+                back = snapshots._Reader(io.BytesIO(pickle.dumps(made, protocol=4))).load()
+                ok = back.func is made.func and back.args == made.args
+            except pickle.UnpicklingError:
+                ok = False
+            if not ok:
+                lost.append(found[-1])
+    check(not lost and len(found) >= 4, "a snapshot gives back every site's fetch function (%s)" % ", ".join(found), ", ".join(lost))
+
+
 def undefined_checks():
     """A private name (`_x`) used but bound nowhere in its module: v0.106 to v1.123 called `_account_key_body()`, which never existed, so Manage Accounts' Check and
     Log out failed with a NameError -- py_compile and a start never show it, only pressing the button. Any binding anywhere in the module counts (a cheap guard, not a linter)."""
@@ -6815,7 +6837,7 @@ def disk_checks():
 
 
 def main():
-    for group in (redefined_checks, undefined_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, cookie_follow_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, booru_find_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
+    for group in (redefined_checks, undefined_checks, snapshot_fetch_checks, pool_checks, browse_download_checks, forum_checks, forum_paging_checks, tile_checks, speed_checks, refusal_checks, gateway_checks, reserve_checks, budget_checks, meter_checks, no_limit_checks, guard_checks, tune_checks, settings_checks, gallery_checks, media_checks, poipiku_checks, resume_checks, carry_on_checks, disk_checks, gdl_fetch_checks, walk_resume_checks, fanbox_feed_checks, sweep_checks, queue_checks, stream_checks, review_checks, fanbox_checks, avatar_checks, library_checks, cooling_checks, refresh_checks, naming_checks, numbering_checks, settings_move_checks, autostart_checks, autostart_unix_checks, installed_checks, login_ua_checks, login_gallery_checks, saved_refresh_checks, fanbox_stop_checks, background_blip_checks, site_icon_checks, social_checks, cookie_follow_checks, mastodon_via_checks, instagram_checks, deviantart_checks, rule34us_checks, more_sites_checks, pawchive_checks, booru_find_checks, name_login_checks, adopted_checks, security_gate_checks, twin_checks, login_choices_checks, login_ways_checks, login_ends_checks, cookie_keep_checks, forum_pass_checks, system_env_checks, android_checks, bundle_update_checks, recommend_checks, forum_refusal_checks, logout_follows_checks, gallery_order_checks, changelog_checks, release_checks, tray_checks, empty_folder_checks, log_view_checks):
         print("--", group.__name__, flush=True)
         try:
             group()

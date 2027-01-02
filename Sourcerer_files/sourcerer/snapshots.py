@@ -29,10 +29,12 @@ TAIL_AGE = 7 * 86400         # posts carried over a merge are dropped when they 
 SHAPE = ",".join(f.name for f in dataclasses.fields(Media))
 
 
-# What a snapshot may contain: Media, and the functions a Media of pixiv is fetched with (wrapped
-# in functools.partial). A new site whose Media carries a fetch must add its function here.
+# What a snapshot may contain: Media, and the functions a Media is fetched with (wrapped in functools.partial).
+# A new site whose Media carries a fetch must add its function here: ArtStation's and Tumblr's were missing until
+# v1.137, so their snapshots were refused and the pictures missing until the site had answered (checks.py: snapshot_fetch_checks).
 ALLOWED = {("functools", "partial"), ("sourcerer.sources", "Media"),
-           ("sourcerer.sources.pixiv", "_fetch_page"), ("sourcerer.sources.pixiv", "_fetch_ugoira")}
+           ("sourcerer.sources.pixiv", "_fetch_page"), ("sourcerer.sources.pixiv", "_fetch_ugoira"),
+           ("sourcerer.sources.artstation", "_fetch"), ("sourcerer.sources.tumblr", "_original")}
 
 
 class _Reader(pickle.Unpickler):
