@@ -273,16 +273,18 @@ def following(key):
     yield "home" if home else "", [out[i:i + 100] for i in range(0, len(out), 100)], note
 
 
-def profile(url):
-    """Who the account is. X shows this to guests too."""
+def profile(url, guest=False):
+    """Who the account is. X shows this to guests too. guest: asked without the login, whose budget it then does not touch (the pictures of Merge
+    sources: as many as the list is long); a limit X puts on guests is no reason for the login to rest either."""
     from . import note_total
     if not _gdl.available():
         raise RuntimeError("X needs gallery-dl, which did not install: Settings > Repair")
     net._stopped("https://x.com")
     try:
-        messages = _run(_gdl.info, "https://x.com/%s/info" % _name(url), "twitter", _options())
+        at = "https://x.com/%s/info" % _name(url)
+        messages = _gdl.info(at, "twitter", dict(OPTIONS, **{"sleep-request": OPEN_SLEEP})) if guest else _run(_gdl.info, at, "twitter", _options())
     finally:
-        if accounts.logged_in("x"):            # (a profile picture every week per card: a request the budget did not see -- failed ones too)
+        if not guest and accounts.logged_in("x"):            # (a profile picture every week per card: a request the budget did not see -- failed ones too)
             net.spend("https://x.com")
             net.note("https://x.com", "UserByScreenName")
     user = next((m[-1] for m in messages if m and m[0] == 2 and isinstance(m[-1], dict)), {})

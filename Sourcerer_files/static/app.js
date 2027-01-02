@@ -867,7 +867,7 @@ function twinDot() {
 }
 // Further accounts of the artists on the cards (recommend.py, no site is asked): what their profiles and bios name and no card has, each with Follow. They are
 // offered in Merge sources and nowhere else (the user, 2027-01-02: "so the gallery stays clean"; v1.133 had them in Recommended and above the open artist too).
-var MORE = { list: [], dismissed: 0, busy: false };
+var MORE = { list: [], dismissed: 0, busy: false, faces: {}, lanes: {} };      // faces: account url -> {picture, gone} or {why}; lanes: site -> the look it is at
 function moreCount() { return MORE.list.reduce(function (n, it) { return n + it.sites.length; }, 0); }
 function moreLook() {
   return api("GET", "/api/recommended/more").then(function (d) {
@@ -876,21 +876,54 @@ function moreLook() {
     if ($("dlg-twins").open) renderTwins();
   }).catch(function () {});
 }
+function moreSite(url, card) {
+  return MORE.list.filter(function (it) { return it.card === card; }).reduce(function (all, it) { return all.concat(it.sites); }, [])
+    .filter(function (x) { return x.url === url; })[0];
+}
+// The account's own profile picture, to hold against the card's above it (the user, 2027-01-02). Asked when the row is in sight and still is when its turn
+// comes, one at a time per site; what failed is asked again when the dialog is opened again.
+var moreNear = new IntersectionObserver(function (entries) {
+  entries.forEach(function (e) {
+    var row = e.target, url = row.dataset.url, lane = row.dataset.lane;
+    row.near = e.isIntersecting;
+    if (!row.near || row.waits) return;
+    row.waits = true;
+    MORE.lanes[lane] = (MORE.lanes[lane] || Promise.resolve()).then(function () {
+      row.waits = false;
+      if (!row.isConnected || !row.near || MORE.faces[url]) return;
+      return api("GET", "/api/recommended/face?card=" + row.closest("[data-card]").dataset.card + "&u=" + encodeURIComponent(url))
+        .catch(function (err) { return { why: err.message }; }).then(function (d) { MORE.faces[url] = d; moreFill(url); });
+    });
+  });
+}, { root: $("twins-list") });
+function moreFill(url) {
+  $$("#twins-list .merge-row[data-url]").forEach(function (row) {
+    var s = row.dataset.url === url && moreSite(url, +row.closest("[data-card]").dataset.card);
+    if (!s) return;
+    if (MORE.faces[url].gone) row.outerHTML = moreRow(s);
+    else row.querySelector(".avatar").outerHTML = moreFace(s);
+  });
+}
+function moreFace(s) {
+  var f = MORE.faces[s.url];
+  if (f && f.picture) return '<img class="avatar" alt="" src="' + f.picture + '">';
+  return initialsHtml(s.url.split("/").pop().replace("@", ""), "avatar", ' title="' + esc(!f ? "Looking for the profile picture…" : f.why ? "No profile picture: " + f.why : "No profile picture") + '"');
+}
 function moreRow(s) {
-  var can = s.follow && !REC.refused[s.url], name = esc(s.site);
-  return '<div class="merge-row" data-url="' + esc(s.url) + '"><div class="br-item"><span class="avatar">' + (siteLogo(s.site, s.kind, s.host) || esc(initials(s.site))) + "</span>" +
-    '<span class="merge-text"><span class="merge-top"><span class="br-name" title="' + esc(s.url) + '">' + esc(s.url.replace(/^https:\/\/(www\.)?/, "")) + "</span></span>" +
-    '<small class="why">' + name + " account, " + esc(s.why) + '</small></span></div><span class="merge-acts">' +
+  var gone = (MORE.faces[s.url] || {}).gone, off = gone ? " disabled" : "", can = s.follow && !REC.refused[s.url], name = esc(s.site);
+  return '<div class="merge-row" data-url="' + esc(s.url) + '" data-lane="' + esc(s.kind) + '"><div class="br-item">' + moreFace(s) +
+    '<span class="merge-text"><span class="merge-top"><span class="br-name" title="' + esc(s.url) + '">' + esc(s.url.replace(/^https:\/\/(www\.)?/, "")) + "</span>" +
+    '<span class="merge-sites">' + (siteLogo(s.site, s.kind, s.host) || '<span class="mk-name">' + name + "</span>") + "</span></span>" +
+    '<small class="why">' + (gone ? "There is no such account on " + name + " (any more)" : name + " account, " + esc(s.why)) + '</small></span></div><span class="merge-acts">' +
     '<button type="button" class="keep" data-more="page" title="Open this account in your browser">Open ' + icon("external") + "</button>" +
-    '<button type="button" class="keep" data-more="add" title="Put this account on the card, without following it">Add to the card</button>' +
-    '<button type="button" class="keep no" data-more="no" title="Do not offer this account again">Not the same</button>' +
-    '<button type="button" class="keep primary" data-more="' + (can ? "follow" : "page") + '" title="' + (can ? "Follow on " + name + " as your login, and put the account on the card" : esc(followElse(s))) + '">' +
+    '<button type="button" class="keep" data-more="add"' + off + ' title="Put this account on the card, without following it">Add to the card</button>' +
+    '<button type="button" class="keep no" data-more="no"' + off + ' title="Do not offer this account again">Not the same</button>' +
+    '<button type="button" class="keep primary" data-more="' + (can ? "follow" : "page") + '"' + off + ' title="' + (can ? "Follow on " + name + " as your login, and put the account on the card" : esc(followElse(s))) + '">' +
     (can ? "Follow &amp; add to card" : "Follow on " + name + " " + icon("external")) + "</button></span></div>";
 }
 // One button, one account, like every button of this dialog.
 function moreAct(act, url, card) {
-  var artist = artistById(card), s = MORE.list.filter(function (it) { return it.card === card; }).reduce(function (all, it) { return all.concat(it.sites); }, [])
-    .filter(function (x) { return x.url === url; })[0];
+  var artist = artistById(card), s = moreSite(url, card);
   if (act === "page") return api("POST", "/api/open-url", { url: url }).catch(fail);
   if (!artist || !s || MORE.busy) return;
   MORE.busy = true;
@@ -908,6 +941,7 @@ function scheduleTwinDot() { clearTimeout(TD.timer); TD.timer = setTimeout(refre
 function openTwins() {
   if (C.parked) return resumeTwins();
   C = { groups: findTwins(), parked: false };
+  Object.keys(MORE.faces).forEach(function (u) { if (MORE.faces[u].why) delete MORE.faces[u]; });
   renderTwins();
   $("dlg-twins").showModal();
   moreLook();
@@ -953,6 +987,8 @@ function renderTwins() {
   box.innerHTML = part("twins:cards", "Cards that look like one artist", groups) + part("twins:more", "More accounts of your artists", found) ||
     '<p class="hint">No cards that look like one artist, and no further accounts of your artists.</p>';
   box.scrollTop = top;
+  moreNear.disconnect();
+  $$("#twins-list .merge-row[data-url]").forEach(function (row) { if (!MORE.faces[row.dataset.url]) moreNear.observe(row); });
   apartNote("twins-apart");
   if (MORE.dismissed) $("twins-apart").innerHTML += (S.apart && S.apart.size ? " " : "") + plural(MORE.dismissed, "account") +
     ' marked as not the same artist. <button type="button" class="mini" data-more-clear>Offer them again</button>';
