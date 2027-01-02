@@ -520,7 +520,6 @@ p.error:empty { display: none; }   /* p only: a status dot is .dot.error, and em
 .srcrow button { padding: 3px; border-color: transparent; }
 .srcrow .crown { color: var(--text-warning); }
 .srcrow .point { color: var(--text-muted); }
-.srcempty { padding: 10px; font-size: 13px; color: var(--text-muted); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .srcnote { display: flex; align-items: center; gap: 8px; margin: 0 6px 6px 38px; padding: 5px 6px 5px 10px; border-radius: var(--radius);
   background: var(--bg-warning); color: var(--text-warning); font-size: 12px; line-height: 1.4; }
 .srcnote span { flex: 1; min-width: 0; }

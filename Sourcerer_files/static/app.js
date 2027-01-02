@@ -2930,9 +2930,13 @@ function renderSources() {
   var master = F.dedupe === "master" ? F.master : "";
   // A site is listed once there is a login for it, or a link already on the card:
   // saving must never drop a source because its login is gone.
+  // One empty Link row is always there: most sites need no login, and without any login there was nowhere to paste.
+  var blank = function (r) { return !r.field && !r.url.trim(); };
+  if (!F.rows.some(blank)) F.rows.push(blankRow(null));
+  var spare = F.rows.filter(blank)[0];
   var html = F.rows.map(function (r, i) {
     var filled = !!r.url.trim(), field = S.fields.filter(function (f) { return f.label === r.field; })[0];
-    if (!filled && !(field && field.logged_in)) return "";
+    if (!filled && r !== spare && !(field && field.logged_in)) return "";
     var isMaster = filled && master && r.url === master;
     var mark = filled && r.supported
       ? '<button type="button" data-src="master" data-i="' + i + '" title="' + (isMaster ? "Master source" : "Make this the master source") + '">' +
@@ -2949,12 +2953,11 @@ function renderSources() {
       '<span class="site"><i class="dot ' + (filled ? r.status : "blank") + '" title="' + esc(filled ? statusText(r) : "") + '"></i>' +
       esc(r.field || (filled && r.label !== "…" ? r.label : "Link")) + "</span>" +
       '<input type="text" class="srcinput" data-row="' + i + '" value="' + esc(r.url) + '" autocomplete="off" spellcheck="false" placeholder="' +
-      esc(field ? field.example : "Link") + '">' + state +
-      (r.field ? "" : '<button type="button" data-src="remove" data-i="' + i + '" title="Remove">' + icon("x") + "</button>") + "</div>" +
+      esc(field ? field.example : "Paste a link") + '">' + state +
+      (r.field || !filled ? "" : '<button type="button" data-src="remove" data-i="' + i + '" title="Remove">' + icon("x") + "</button>") + "</div>" +
       (filled ? loginNote(r, i) + passNote(r, i) : "");
   }).join("");
-  $("src-list").innerHTML = html || '<div class="srcempty">You are not logged in to any site yet. ' +
-    '<button type="button" class="mini primary" data-act="accounts">Manage Accounts</button></div>';
+  $("src-list").innerHTML = html;
   if (at != null) {
     var again = document.querySelector('.srcinput[data-row="' + at + '"]');
     if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
