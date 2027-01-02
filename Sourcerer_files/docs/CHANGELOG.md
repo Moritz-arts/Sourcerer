@@ -3,9 +3,10 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v1.134 — 2027-01-02
+## v1.135 — 2027-01-02
 
 - Merge sources: more accounts of your artists are listed here, each with Follow, and the gallery's head is clean again
+- Merge sources: the button that follows a found account is called "Follow & add to card", because it does both
 
 ## v1.133 — 2027-01-01
 

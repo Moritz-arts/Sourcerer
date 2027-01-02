@@ -7,7 +7,7 @@
   </a>
 </p>
 
-# Sourcerer v1.134
+# Sourcerer v1.135
 
 [What changed](Sourcerer_files/docs/CHANGELOG.md) · [Planned](#planned) · [Releases](https://github.com/Moritz-arts/Sourcerer/releases)
 
