@@ -88,9 +88,13 @@ Sourcerer/                  what Sourcerer.zip unpacks to; move it freely
 ```
 
 Only in the repository, never in the archive (`export-ignore`): `.claude/` (these notes, `traps/`: the traps by area, `design/`: the mockups the window follows),
-`.github/` (the workflows; `checks.py`, `release.py`, `window_test.py`, `measure_speed.py`; `exe/`: `build.py`, `smoke.py`, `Sourcerer.iss`
+`.github/` (the workflows; `checks.py`, `release.py`, `window_test.py`, `measure_speed.py`; `screenshots/`: the README's pictures; `exe/`: `build.py`, `smoke.py`, `Sourcerer.iss`
 and the icons the builds use; `android/`: `build.py`, `smoke.py`, the app's `java/`, `res/`, `main.c` and `python/`), `.gitattributes`, `.gitignore`. The launchers stay thin -- finding Python differs per system, everything after
 that lives in `launch.py`, once. A file added, moved or dropped changes this section in the same commit.
+
+**The README's screenshots (`.github/screenshots/`, WebP) are the real page against real public accounts**, taken with Playwright (1440x900 and a 393x800 phone, at scale 2; `demo.webp` is
+animated: 0.5 MB where a GIF took 8). Only art that may be shown: public domain, or CC BY / BY-SA credited under them -- never another artist's work, a private person's account or anything not
+safe for work; look at every tile before committing. The README links them by their full address on `main`: the archive leaves `.github/` out, and a relative link would be broken there.
 
 The root stays short on purpose, so that starting Sourcerer means picking one
 of three obvious files: README.md, the three launchers (`start-windows.bat`,
