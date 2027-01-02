@@ -4128,10 +4128,11 @@ def recommend_checks():
     a row's pictures from any account that can be read, and further accounts of the artists on a card offered for that card (in Merge sources, v1.134)."""
     import io
     from unittest import mock
+    import requests
     from PIL import Image
     from sourcerer import recommend
     from sourcerer.sources import bluesky, mastodon, misskey, patreon, pixiv, pixivfanbox, x as xsite
-    from sourcerer import snapshots
+    from sourcerer import snapshots, sources
     # the sites' own answers, read by each module
     with mock.patch.object(bluesky, "_me", lambda: "did:plc:me"), mock.patch.object(bluesky, "_get", lambda m, p: {"actors": [
             {"handle": "artist-a.bsky.social", "displayName": "Artist A", "description": "draws"}, {"handle": "known.bsky.social", "viewer": {"following": "at://x"}}]}):
@@ -4310,6 +4311,31 @@ def recommend_checks():
                 row = client.get("/api/recommended/works", query_string={"u": "https://www.pixiv.net/users/501"}).get_json()
                 check(len(row) == 5 and not looks, "a card's row shows what its own snapshots hold: no site is asked", (row, looks))
 
+            # an offered account's profile picture, to compare it with the card's (the user, 2027-01-02)
+            face = lambda card, url: client.get("/api/recommended/face", query_string={"u": url, "card": card})
+            p501, psky, looked = "https://www.pixiv.net/users/501", "https://bsky.app/profile/inkfox.bsky.social", []
+
+            def profile(url, **k):
+                looked.append((url, k))
+                if "bsky" in url:
+                    raise requests.HTTPError(response=mock.Mock(status_code=404))
+                return {"avatar": "" if "x.com" in url else "https://cdn.example/face.png"}
+            with mock.patch.object(pixiv, "profile", profile), mock.patch.object(bluesky, "profile", profile), mock.patch.object(xsite, "profile", profile):
+                sources._profiles.clear()
+                got = [face(xid, p501).get_json() for _ in range(2)]
+                check(got[0] == got[1] and got[0]["picture"].startswith("data:image/jpeg;base64,") and not got[0]["gone"] and looked == [(p501, {})], "an offered account shows its profile picture, and its site is asked for it once", (looked, got[0]))
+                check(face(xid, "https://x.com/friend").status_code == 404 and face(aid, p501).status_code == 404 and len(looked) == 1, "... only one that was offered for the card")
+                check(face(xid, psky).get_json() == {"picture": "", "gone": True} and psky not in json.dumps(more()) and p501 in json.dumps(more()), "an account its site does not know is said to be gone, and offered no more", more())
+                recommend._keep("inkfox", ["https://x.com/inkfox_two"], xid)
+                check(face(xid, "https://x.com/inkfox_two").get_json() == {"picture": "", "gone": False} and looked[-1] == ("https://x.com/inkfox_two", {"guest": True}), "X is asked without the login", looked)
+            with mock.patch.object(xsite._gdl, "info", lambda at, section, options, **k: looked.append(options) or []), mock.patch.object(xsite.accounts, "logged_in", lambda k: True), \
+                    mock.patch.object(xsite.net, "spend", lambda *a: looked.append("spent")), mock.patch.object(xsite, "_remembered", lambda *a: None):
+                del looked[:]
+                xsite.profile("https://x.com/inkfox_two", guest=True)
+                check(len(looked) == 1 and "cookies" not in looked[0], "... no cookie goes along and the day's budget is not touched", looked)
+            check(not any(sources.site_for(u) for u in ("https://skeb.jp/@artist", "https://www.postype.com/@artist")) and sources.kind_of("https://art.example/@artist") == "mastodon",
+                  "a site whose /@name only looks like Mastodon's is offered as none")
+
             # an account found joins the card
             add = lambda card, url: client.post("/api/artists/%d/accounts" % card, json={"url": url})
             check(add(xid, "https://www.pixiv.net/users/88").status_code == 404 and add(aid, "https://www.pixiv.net/users/501").status_code == 404 and add(xid, "https://x.com/friend").status_code == 404,
@@ -4324,6 +4350,7 @@ def recommend_checks():
         with db.connect() as con:
             con.execute("DELETE FROM artists WHERE id IN (?, ?)", (aid, xid))
             con.execute("DELETE FROM followed WHERE url IN ('https://www.patreon.com/inkfox', 'https://www.patreon.com/rec_d')")
+            con.execute("DELETE FROM offered")
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
     check("recommended: pre.url" in js, "a row opens the artist in the gallery")
     check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")

@@ -1055,6 +1055,18 @@ def recommended_more():
     return jsonify(recommend.more())
 
 
+@app.get("/api/recommended/face")
+def recommended_face():
+    """The profile picture of one account Merge sources offers ("u") for a card ("card"): asked for when its row is in sight."""
+    _own_page()
+    try:
+        return jsonify(recommend.face(request.args.get("u") or "", request.args.get("card", type=int)))
+    except KeyError:
+        abort(404)
+    except Exception as e:
+        return jsonify(error=e.args[0] if isinstance(e, sources.LoginRequired) and e.args else net.reason(e)), 502
+
+
 @app.post("/api/artists/<int:artist_id>/accounts")
 def add_account(artist_id):
     """An account Merge sources offered for this card ("url") joins it, as one from a follow list does: the card keeps everything else."""

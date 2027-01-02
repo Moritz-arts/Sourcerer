@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS apart (
     b  INTEGER NOT NULL REFERENCES artists(id) ON DELETE CASCADE,
     PRIMARY KEY (a, b)
 );
+-- The accounts Merge sources offered and looked at (recommend.face), lower-cased: the profile picture, 128 px JPEG (NULL: it has none), or gone: the site
+-- says there is no such account, so it is offered no more. Kept a month, so no site is asked for it at every look.
+CREATE TABLE IF NOT EXISTS offered (
+    url   TEXT PRIMARY KEY,
+    data  BLOB,
+    gone  INTEGER NOT NULL DEFAULT 0,
+    at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS settings (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL

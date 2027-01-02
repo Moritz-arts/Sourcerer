@@ -22,8 +22,10 @@ Since v1.133 (the user: "not filtered by source") it is ONE list, the logins' su
 a card's are its snapshots, at no request; else the accounts are asked one after another until there are ENOUGH pictures, the site that refuses
 most last (_looked). An account that is suggested, or named by a card's profile, and belongs to an artist who has a card WITHOUT it is no new
 artist but a further account of that one (_more): "you have them on X, they are on Pixiv too". That takes no request either: what the profiles
-and bios name was kept when they were read (sources.links, sources.mentions). Since v1.134 the page shows those in Merge sources only.
+and bios name was kept when they were read (sources.links, sources.mentions). Since v1.134 the page shows those in Merge sources only; a row in
+sight there asks for the account's profile picture (face), to compare it with the card's.
 """
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -36,6 +38,8 @@ import re
 import threading
 import time
 import urllib.parse
+
+import requests
 
 from . import accounts, db, follows, gallery, imaging, net, snapshots, social, sources
 
@@ -56,6 +60,7 @@ _artists = {}                   # address of a suggestion -> {"name", "urls", "c
 MAX_ARTISTS = 3000              # ... of them kept: a few listings' worth
 WORKS = 8                       # pictures in a row (AV_PICS in app.js)
 ENOUGH = 4                      # ... after which no further account of the artist is asked for more
+FACE_DAYS = 30                  # the picture of an offered account is kept this long (table `offered`) before its site is asked again
 ASKED = ("bluesky", "mastodon", "misskey", "pixiv", "x")     # whose account is asked first for them; the rest after these (pixivFanbox: bot checks)
 
 
@@ -197,6 +202,7 @@ def _more(twins, gone, followed, artists, can):
     dismissed, and never a second account of one site (that is usually another person: follows.py)."""
     with db.connect() as con:
         names = dict(con.execute("SELECT id, name FROM artists").fetchall())
+        gone = gone | {r[0] for r in con.execute("SELECT url FROM offered WHERE gone")}      # (face: there is no such account)
     found = {}
     offers = itertools.chain(
         ((card, u, "named in their profile") for card, links in twins.declared.items() for u in sorted(links)),
@@ -286,6 +292,40 @@ def listed(url, card):
     return sources.normalize(url)
 
 
+def _patient(url):
+    """Around a request somebody looks at a row for. Nobody is stood waiting by a login that is read like a person (pixiv, pixivFanbox): its lane keeps
+    its pace and its breaks."""
+    return contextlib.nullcontext() if accounts.careful(sources.account_key(url)) else net.interactive()
+
+
+def face(url, card):
+    """The profile picture of an account Merge sources offers for this card, to compare it with the card's: {"picture": a data: address or "", "gone": there
+    is no such account}. From the suggestion that named it, else its site is asked, once in FACE_DAYS -- X without the login. KeyError: not offered."""
+    url, key = listed(url, card), url.lower()
+    with db.connect() as con:
+        row = con.execute("SELECT data, gone FROM offered WHERE url = ? AND at > datetime('now', ?)", (key, "-%d days" % FACE_DAYS)).fetchone()
+    data, gone = row or (None, 0)
+    if not row:
+        with _lock:
+            info = next((it for _at, got in _kept.values() for it in got.get("items") or [] if it["url"].lower() == key and it.get("avatar")), None)
+        try:
+            if not info:
+                with _patient(url):
+                    info = (sources.x.profile(url, guest=True) if sources.kind_of(url) == "x" else sources.profile(url)) or {}
+        except requests.HTTPError as e:
+            # Deleted, renamed, or a site whose /@name only looks like Mastodon's. Anything else says nothing about the account.
+            if e.response is None or e.response.status_code not in (404, 410):
+                raise
+            info, gone = {}, 1
+        if info.get("avatar") and net.public_https(info["avatar"]):
+            _ctype, raw = net.fetch_picture(info["avatar"], headers=info.get("avatar_headers"), limit=6 << 20, allow_video=False)
+            data = imaging.avatar(io.BytesIO(raw))
+        with db.connect() as con:
+            con.execute("DELETE FROM offered WHERE at < datetime('now', ?)", ("-%d days" % FACE_DAYS,))
+            con.execute("INSERT OR REPLACE INTO offered (url, data, gone) VALUES (?, ?, ?)", (key, data, gone))
+    return {"picture": "data:image/jpeg;base64," + base64.b64encode(data).decode() if data else "", "gone": bool(gone)}
+
+
 def _shown(looks):
     """The pictures of these looks that have a still, newest first."""
     return sorted((m for _u, snap in looks for m in snap.items if (m.thumb or m.large or m.url) and not gallery._no_still(m)),
@@ -305,8 +345,7 @@ def _looked(artist):
         if not looks:
             for url in sorted(artist["urls"], key=_turn):
                 try:
-                    # Nobody is stood waiting by a login that is read like a person (pixiv, pixivFanbox): its lane keeps its pace and its breaks.
-                    with contextlib.nullcontext() if accounts.careful(sources.account_key(url)) else net.interactive():
+                    with _patient(url):
                         with contextlib.closing(sources.site_for(url).pages(url)) as pages:
                             page, now = list(next(pages, [])), time.time()
                 except Exception as e:

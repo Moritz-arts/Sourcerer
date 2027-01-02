@@ -74,7 +74,7 @@ On macOS the script is blocked once: Control-click › *Open*.
 
 Files keep the name the site gives them, with the artist in front (*Settings › Library*: a number instead, the date, a suffix …). A file you deleted is not downloaded again; one already in the folder
 is taken over, not copied twice. Two cards of the same artist can be merged (*Merge into…*, *Merge sources*).
-*Merge sources* also lists further accounts of your artists: someone you follow on X whose profile names a pixiv account can be followed there and put on the card.
+*Merge sources* also lists further accounts of your artists: someone you follow on X whose profile names a pixiv account can be followed there and put on the card. Each shows its profile picture, to compare it with yours.
 
 <details>
 <summary>Keys</summary>
