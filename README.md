@@ -9,11 +9,46 @@
 
 # Sourcerer v1.137
 
-[What changed](Sourcerer_files/docs/CHANGELOG.md) · [Planned](#planned) · [Releases](https://github.com/Moritz-arts/Sourcerer/releases)
+[Download](#download) · [Sites](#sites) · [What changed](Sourcerer_files/docs/CHANGELOG.md) · [Planned](#planned) · [Releases](https://github.com/Moritz-arts/Sourcerer/releases)
 
 **One card per artist, every place they post.** Sourcerer follows an artist across sites, shows all their
 posts in one timeline, and downloads the originals into your library folder (a [TrackImage](https://github.com/Moritz-arts/TrackImage)
 library works as it is) — each picture once, even if it is posted on several sites. Windows, macOS, Linux, Android. Early development.
+
+<p align="center"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/artists.webp" alt="The Artists view: one row per artist with the newest pictures, favorites on top" width="900"></p>
+
+## A look at it
+
+**Posted on two sites, saved once.** This card follows Vincent van Gogh on Bluesky and on Mastodon, where the same paintings appear:
+140 pictures found, 100 saved, 40 recognised as copies. The better copy stays (green mark).
+
+<p align="center"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/demo.webp" alt="Animation: the card with its two sources, then the download with its progress, then a painting opened" width="900"></p>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/timeline.webp" alt="All artists: the newest posts of every artist in one grid, grouped by day" width="100%"><br><b>One timeline over everyone</b><br>The newest posts of all your artists, whatever site they come from.</td>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/artist.webp" alt="The gallery of one artist, pictures shown whole" width="100%"><br><b>One gallery per artist</b><br>All their sites together, as squares or whole pictures, in the size you like.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/viewer.webp" alt="An illustration opened large, with its site, date and size" width="100%"><br><b>Look first, then download</b><br>Pictures and videos open large, straight from the site. Take one, a selection, or the whole artist.</td>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/card.webp" alt="The card dialog: four sources with green dots, the folder, and what happens to duplicates" width="100%"><br><b>One card, every place they post</b><br>A dot per link shows whether it answers. Folder, layout and duplicates are set per artist.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/merge.webp" alt="Merge sources: two cards of the same artist, and further accounts their profile names" width="100%"><br><b>Finds the other accounts</b><br>Cards that look like the same artist, and accounts a profile names that no card has yet.</td>
+<td width="50%" valign="top"><img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/light.webp" alt="The gallery in the light theme" width="100%"><br><b>Light or dark</b><br>As your system has it, or as you choose.</td>
+</tr>
+</table>
+
+**And on your phone:**
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/phone-1.webp" alt="On a phone: the artists" width="32%">
+<img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/phone-2.webp" alt="On a phone: the timeline of all artists" width="32%">
+<img src="https://raw.githubusercontent.com/Moritz-arts/Sourcerer/main/.github/screenshots/phone-3.webp" alt="On a phone: a painting opened" width="32%">
+</p>
+
+<sub>Art in these pictures: "[2027](https://www.davidrevoy.com/article1194/2027)" (CC BY 4.0) and "[Destination Unknown](https://www.davidrevoy.com/article1193/destination-unknown)"
+(CC BY-SA 4.0) by David Revoy, which keep their licences; the paintings and prints are in the public domain. The accounts shown are public and have nothing to do with Sourcerer.</sub>
 
 ## Download
 
