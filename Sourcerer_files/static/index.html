@@ -89,7 +89,7 @@
     <div class="seg views" id="views" role="tablist" aria-label="Views">
       <button type="button" role="tab" data-view="artists" title="Every artist you follow, with the newest pictures">Artists</button>
       <button type="button" role="tab" data-view="gallery" title="The pictures: all artists, or one">Gallery</button>
-      <button type="button" role="tab" data-view="recommended" title="Artists your sites recommend, and more accounts of the artists you have">Recommended<span id="rec-dot" class="br-dot hidden" title="More accounts of your artists were found"></span></button>
+      <button type="button" role="tab" data-view="recommended" title="Artists the sites you are logged in to recommend">Recommended</button>
     </div>
     <span class="grow"></span>
     <button id="btn-accounts" title="Log in to your sites and keep the logins working"><svg class="ic"><use href="#i-key"/></svg> Manage Accounts<span id="acc-count" class="count hidden"></span></button>
@@ -124,10 +124,10 @@
     <div id="av-list" class="av-list"></div>
   </section>
 
-  <!-- Recommended: what the sites you are logged in to suggest and further accounts of your artists (recommend.py), a row per artist like Artists -- look at one in the gallery, follow it, make a card of it, or dismiss it. -->
+  <!-- Recommended: what the sites you are logged in to suggest (recommend.py), a row per artist like Artists -- look at one in the gallery, follow it, make a card of it, or dismiss it. -->
   <section id="recommended-view" class="recommended-view hidden" aria-label="Recommended">
     <div class="av-head rec-head">
-      <p class="muted small" id="rec-sites">Artists your sites suggest, and more accounts of the artists you have. Click one to see all its pictures. Asked when you open this view, and with Refresh.</p>
+      <p class="muted small" id="rec-sites">Artists the sites you are logged in to suggest. Click one to see all its pictures. Asked when you open this view, and with Refresh.</p>
       <button type="button" id="rec-back" class="hidden" title="Show the suggestions you dismissed again">Bring back dismissed</button>
       <button type="button" id="rec-refresh" title="Ask the sites again"><svg class="ic"><use href="#i-refresh"/></svg> Refresh</button>
     </div>
@@ -171,7 +171,6 @@
         <button type="button" id="br-refresh" class="icon flat hidden" aria-label="Refresh" title="Refresh: look for new posts of this artist (U)"><svg class="ic sm"><use href="#i-refresh"/></svg></button>
         <button type="button" id="br-folder" class="icon flat hidden" aria-label="Open downloaded files" title="Open the downloaded files (O)"><svg class="ic sm"><use href="#i-folder"/></svg></button>
         <span id="br-follows" class="br-follows"></span>
-        <span id="br-more" class="br-follows br-more"></span>
         <i id="gal-spin" class="spin hidden" title="Asking the sites…"></i>
         <span id="gal-sources" class="gal-sources"></span>
         <button type="button" id="gal-new" class="pill accent hidden" title="They came in above: scroll up to them"></button>
@@ -412,7 +411,8 @@
       same name or account name, names a letter or two apart. <b>Merge into&hellip;</b> puts that one card into the one marked Stays --
       one pair at a time, nothing merges by itself; <b>Keep this one</b> changes which card stays. <b>Open</b> shows an artist in Sourcerer so you
       can compare with your own eyes (a button brings you back here), <b>Not the same</b> is remembered and never offered again. Two cards with an
-      account on the same site are usually two people: they are offered with a warning.</p>
+      account on the same site are usually two people: they are offered with a warning. <b>More accounts of your artists</b> are accounts their profiles
+      name and no card has: <b>Follow on&hellip;</b> follows there as you and puts the account on the card, <b>Add to the card</b> only the second.</p>
     <div id="twins-list" class="merge-list twins"></div>
     <p id="twins-apart" class="hint apart-note"></p>
   </div>

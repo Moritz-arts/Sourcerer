@@ -477,6 +477,7 @@ button.linky:hover:not(:disabled) { background: none; color: var(--text-primary)
    keeper has the first row only. "Not the same" is red. */
 .twin .merge-acts { display: grid; grid-template-columns: 88px 150px; gap: 4px; max-width: none; justify-content: end; align-items: center; }
 .twin .merge-acts .keep, .twin .merge-acts .keeps { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .twin .merge-row { flex-wrap: wrap; justify-content: flex-end; } .twin .merge-row .br-item { flex-basis: 100%; } }
 .twin .keep.no { background: var(--dot-bad); color: #fff; border-color: transparent; }
 .twin .keep.no:hover:not(:disabled) { background: var(--dot-bad); filter: brightness(1.1); }
 .merge-row div.br-item { cursor: default; }
@@ -775,12 +776,7 @@ details summary { cursor: pointer; margin: 12px 0 6px; }
 .rec-acts button { font-size: 12.5px; padding: 4px 10px; }
 .rec-acts .done, .br-follows .done { color: var(--dot-ok); }
 .rec-on { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--text-muted); }
-.rec-acts .ic.logo, .br-more .ic.logo { width: 16px; height: 16px; }
-.rec-note.also { color: var(--text-primary); }
-.rec-all { align-self: center; }
-.br-more { align-items: center; }
-#views button { position: relative; }
-#rec-dot { top: 3px; right: 3px; width: 8px; height: 8px; box-shadow: none; }
+.rec-acts .ic.logo { width: 16px; height: 16px; }
 .rec-empty { padding: 40px 10px; text-align: center; color: var(--text-muted); }
 /* A suggestion open in the gallery has no card: nothing to download into. */
 .browse.preview :is(.gal-dl, .gal-pick, #gal-download) { display: none; }

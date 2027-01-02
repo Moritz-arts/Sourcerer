@@ -4125,7 +4125,7 @@ def security_gate_checks():
 def recommend_checks():
     """v0.106, the Recommended view: what the logins' sites suggest, asked when the view opens (kept half an hour) or by Refresh -- each login side by side, a site that
     fails says so, X and Patreon say they give none -- dismissed ones kept out for good, bios as plain text and pictures by number. Since v1.133 one list whatever the site,
-    a row's pictures from any account that can be read, and further accounts of the artists on a card offered for that card."""
+    a row's pictures from any account that can be read, and further accounts of the artists on a card offered for that card (in Merge sources, v1.134)."""
     import io
     from unittest import mock
     from PIL import Image
@@ -4182,7 +4182,7 @@ def recommend_checks():
         sid = con.execute("INSERT INTO sources (artist_id, kind, url, links, mentions) VALUES (?, 'x', 'https://x.com/inkfox', ?, ?)", (xid, json.dumps(
             ["https://www.pixiv.net/users/501", "https://x.com/inkfox_alt", "https://www.patreon.com/inkfox", "https://fantia.jp/fanclubs/501", "https://bsky.app/profile/rec-a.bsky.social"]),
             json.dumps(["https://bsky.app/profile/inkfox.bsky.social", "https://mastodon.social/@friend"]))).lastrowid
-        con.execute("INSERT INTO followed (url, login) VALUES ('https://www.patreon.com/inkfox', 'patreon')")
+        con.executemany("INSERT INTO followed (url, login) VALUES (?, 'patreon')", [("https://www.patreon.com/inkfox",), ("https://www.patreon.com/rec_d",)])
     was = db.get_setting(recommend.SETTING)
     recommend.dismiss("https://fantia.jp/fanclubs/501")
     recommend._kept.clear()
@@ -4203,9 +4203,13 @@ def recommend_checks():
                                                                      ("https://x.com/rec_d", True)],
                   "a suggestion comes with the accounts its profile declares and the one of its name its bio names, not with a friend's; cookie logins can follow too, Patreon cannot", dd["sites"])
             # further accounts of the artists on a card
-            o = {m["card"]: m for m in d["more"]}
+            client = server.app.test_client()
+            more = lambda: client.get("/api/recommended/more").get_json()
+            o = {m["card"]: m for m in more()["more"]}
+            check("more" not in d and all(s["following"] is (s["url"] == "https://www.patreon.com/rec_d") for i in d["items"] for s in i["sites"]),
+                  "Recommended has new artists only, and knows which of their accounts a login follows already", d["items"])
             check(set(o) == {aid, xid} and [(s["url"], s["why"]) for s in o[aid]["sites"]] == [("https://www.pixiv.net/users/77", "recommended by Bluesky"), ("https://x.com/rec_a", "recommended by Bluesky")],
-                  "a suggested artist who has a card is no new one: its other accounts are offered for the card", d["more"])
+                  "a suggested artist who has a card is no new one: its other accounts are offered for the card", o)
             check([(s["url"], s["why"]) for s in o[xid]["sites"]] == [("https://www.pixiv.net/users/501", "named in their profile"), ("https://bsky.app/profile/inkfox.bsky.social", "named in their bio")],
                   "what a card's profile names and no card has is offered -- not a friend, a second account of a site, one followed already or dismissed", o[xid]["sites"])
             recommend.get()
@@ -4219,14 +4223,25 @@ def recommend_checks():
                 check(False, "an older listing's number fetches nothing")
             except KeyError:
                 check(True, "an older listing's number fetches nothing")
-            client = server.app.test_client()
-            check(client.post("/api/recommended/dismiss", json={"urls": ["https://Art.example/@rec_c", "https://www.pixiv.net/users/77"]}).get_json()["dismissed"] == 3, "a suggestion is dismissed, and an account found for a card")
+            check(client.post("/api/recommended/dismiss", json={"urls": ["https://Art.example/@rec_c"]}).get_json()["dismissed"] == 2
+                  and client.post("/api/recommended/dismiss", json={"urls": ["https://www.pixiv.net/users/77"], "apart": True}).get_json()["dismissed"] == 1,
+                  "a suggestion is dismissed, and an account found for a card is not the same artist's: two lists")
             d = client.get("/api/recommended").get_json()
-            check("Rec C" not in [i["name"] for i in d["items"]] and [s["kind"] for m in d["more"] if m["card"] == aid for s in m["sites"]] == ["x"] and d["dismissed"] == 3, "... and kept out", d["dismissed"])
+            check("Rec C" not in [i["name"] for i in d["items"]] and [s["kind"] for m in more()["more"] if m["card"] == aid for s in m["sites"]] == ["x"]
+                  and (d["dismissed"], more()["dismissed"]) == (2, 1), "... and kept out", d["dismissed"])
             check(client.post("/api/recommended/dismiss", json={"urls": ["javascript:x"]}).status_code == 400, "only an https address can be dismissed")
             client.post("/api/recommended/dismiss", json={"on": False})
             d = client.get("/api/recommended").get_json()
             check(d["dismissed"] == 0 and "Rec C" in [i["name"] for i in d["items"]], "Bring back: every dismissed one is offered again")
+            check(more()["dismissed"] == 1 and client.post("/api/recommended/dismiss", json={"on": False, "apart": True}).get_json()["dismissed"] == 0
+                  and [s["kind"] for m in more()["more"] if m["card"] == aid for s in m["sites"]] == ["pixiv", "x"], "... and Offer them again in Merge sources brings back its own", more())
+            with mock.patch.object(server.social, "relation", lambda url: {"following": True, "as": "me"}):
+                with db.connect() as con:
+                    con.execute("INSERT INTO sources (artist_id, kind, url) VALUES (?, 'pixiv', 'https://www.pixiv.net/users/600')", (aid,))
+                rows = client.post("/api/artists/%d/follows" % aid, json={}).get_json()
+                check([r["site"] for r in rows] == ["Bluesky"], "the gallery's head asks about Mastodon, Misskey and Bluesky accounts only", rows)
+                with db.connect() as con:
+                    con.execute("DELETE FROM sources WHERE url = 'https://www.pixiv.net/users/600'")
             check(client.get("/api/recommended/picture/0/99").status_code == 404, "the picture route answers only for the listing's own numbers")
 
             # two sites suggest one artist: one row, under the first
@@ -4308,10 +4323,12 @@ def recommend_checks():
         recommend._kept.clear()
         with db.connect() as con:
             con.execute("DELETE FROM artists WHERE id IN (?, ?)", (aid, xid))
-            con.execute("DELETE FROM followed WHERE url = 'https://www.patreon.com/inkfox'")
+            con.execute("DELETE FROM followed WHERE url IN ('https://www.patreon.com/inkfox', 'https://www.patreon.com/rec_d')")
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
     check("recommended: pre.url" in js, "a row opens the artist in the gallery")
     check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")
+    head = js[js.index("function brFollows("):js.index("function brFollowsDraw(")]
+    check("SOCIAL[s.kind]" in head and "MORE" not in head and "MORE" not in js[js.index("function previewDraw("):js.index("function recAct(")], "further accounts are offered in Merge sources alone, not above the gallery or in Recommended")
 
 
 def changelog_checks():
@@ -5809,7 +5826,7 @@ def social_checks():
 
 def cookie_follow_checks():
     """v1.133, the user: every artist can be followed from here. pixiv, pixivFanbox and X through the browser's login: one click, one write, the request the site's own page sends, with
-    the token that page carries; what the site says against it is passed on, and the follow list answers "do I follow them" without a request."""
+    the token that page carries; what the site says against it is passed on."""
     from types import SimpleNamespace
     from unittest import mock
     import requests
@@ -5827,23 +5844,24 @@ def cookie_follow_checks():
 
     def text(url, params=None, headers=None):
         return (r'<script>{\"api\":{\"token\":\"%s\"}}</script>' % ("ab" * 16) if "pixiv.net" in url else "<meta content='{&quot;csrfToken&quot;:&quot;%s&quot;}'>" % ("cd" * 16)), url
-    with mock.patch.object(accounts, "logged_in", lambda key: key in ("pixiv", "pixivfanbox", "x")), mock.patch.object(net, "post_json", post), mock.patch.object(net, "get_text", text), \
+    with mock.patch.object(accounts, "logged_in", lambda key: key in ("pixiv", "pixivfanbox", "x")), \
+            mock.patch.object(accounts, "accounts", lambda: [{"key": k, "logged_in": True} for k in ("pixiv", "pixivfanbox", "x", "patreon")]), mock.patch.object(net, "post_json", post), mock.patch.object(net, "get_text", text), \
             mock.patch.object(net, "get_json", lambda url, params=None, headers=None: {"body": {"user": {"userId": "34"}}}):
         url = "https://www.pixiv.net/users/12"
         with db.connect() as con:
             con.execute("INSERT INTO followed (url, login) VALUES (?, 'pixiv')", (url,))
-        check(social.relation(url)["following"] and not social.relation("https://www.pixiv.net/users/13")["following"] and not sent, "whether a login follows an account comes from its follow list: no request")
+        check(not social.supported(url) and social.supported("https://bsky.app/profile/a.bsky.social") and social.followable() == {"pixiv", "pixivfanbox", "x"}, "a cookie login can follow, but is never asked whether it does", social.followable())
         check(not social.follow(url, False)["following"] and sent[-1][0].endswith("/rpc_group_setting.php") and sent[-1][1] == {"mode": "del", "type": "bookuser", "id": "12"}, "pixiv: unfollowed", sent[-1])
         with db.connect() as con:
-            check(not social.relation(url)["following"] and not con.execute("SELECT 1 FROM followed WHERE url = ?", (url,)).fetchone(), "... and it stays so at the next start")
-        check(social.follow(url, True)["following"] and sent[-1][1]["user_id"] == "12" and sent[-1][1]["mode"] == "add" and sent[-1][2]["x-csrf-token"] == "ab" * 16 and social.relation(url)["following"],
+            check(not con.execute("SELECT 1 FROM followed WHERE url = ?", (url,)).fetchone(), "... and it is off the follow list's rows")
+        check(social.follow(url, True)["following"] and sent[-1][1]["user_id"] == "12" and sent[-1][1]["mode"] == "add" and sent[-1][2]["x-csrf-token"] == "ab" * 16,
               "pixiv: followed, with the token its page carries", sent[-1])
         answer["pixiv"] = {"error": True}
         try:
             social.follow("https://www.pixiv.net/users/14", True)
             check(False, "pixiv: an answer that is no yes is an error")
         except RuntimeError:
-            check(not social.relation("https://www.pixiv.net/users/14")["following"], "pixiv: an answer that is no yes is an error, and nothing is followed")
+            check(True, "pixiv: an answer that is no yes is an error")
         check(social.follow("https://artist.fanbox.cc", True)["following"] and sent[-1][0].endswith("/follow.create") and sent[-1][1] == {"creatorUserId": "34"} and sent[-1][2]["x-csrf-token"] == "cd" * 16,
               "pixivFanbox: followed by the creator's user id, with the token its page carries", sent[-1])
         answer["fanbox"] = b'{"error": "follow_failure", "body": {"type": "already_followed"}}'
@@ -5893,7 +5911,6 @@ def cookie_follow_checks():
         check(callable(twitter.TwitterAPI._transaction_id), "gallery-dl's X client still has what the follow uses")
     finally:
         twitter.TwitterInfoExtractor.items = plain
-        social._clicked.clear()
         with db.connect() as con:
             con.execute("DELETE FROM followed WHERE url LIKE 'https://www.pixiv.net/users/1%'")
 
