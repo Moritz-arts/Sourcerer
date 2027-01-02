@@ -3,12 +3,13 @@
 Newest first, one section per day, named by the newest version that day made; it covers every version since the day before's.
 A version's lines are made from its commit subjects when it is made, so a subject is one short, plain sentence; they join the section of the day.
 
-## v1.136 — 2027-01-02
+## v1.137 — 2027-01-02
 
 - Merge sources: more accounts of your artists are listed here, each with Follow, and the gallery's head is clean again
 - Merge sources: the button that follows a found account is called "Follow & add to card", because it does both
 - Skeb, Postype, Substack and AO3 addresses are no longer taken for Mastodon accounts
 - Merge sources shows the profile picture of every further account it offers
+- Sites without a logo show their own icon, and suggestions without a picture get theirs fetched
 
 ## v1.133 — 2027-01-01
 
