@@ -283,6 +283,12 @@ def _artist(url):
         return _artists[url]
 
 
+def addresses():
+    """Every account suggested or offered so far: the icons of their sites may be fetched (server._icon_places)."""
+    with _lock:
+        return [u for a in _artists.values() for u in a["urls"]]
+
+
 def listed(url, card):
     """The account as a card keeps it, when it was offered for this card (_more). KeyError: it was not."""
     with _lock:
@@ -299,7 +305,8 @@ def _patient(url):
 
 
 def face(url, card):
-    """The profile picture of an account Merge sources offers for this card, to compare it with the card's: {"picture": a data: address or "", "gone": there
+    """The profile picture of an account Merge sources offers for this card, to compare it with the card's -- or of a suggestion whose list named none (card: the
+    one it has, or None): {"picture": a data: address or "", "gone": there
     is no such account}. From the suggestion that named it, else its site is asked, once in FACE_DAYS -- X without the login. KeyError: not offered."""
     url, key = listed(url, card), url.lower()
     with db.connect() as con:

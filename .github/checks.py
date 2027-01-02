@@ -4353,6 +4353,7 @@ def recommend_checks():
             con.execute("DELETE FROM offered")
     js = (REPO / "Sourcerer_files" / "static" / "app.js").read_text(encoding="utf-8")
     check("recommended: pre.url" in js, "a row opens the artist in the gallery")
+    check("if ((mark && !MANY_KINDS[kind]) || !host" in js and "return recFace(url)" in js, "a site the page has no mark of wears its own icon, a suggestion without a picture has its site asked for it")
     check('"/api/recommended"' in js and 'data-rec="follow"' in js and 'data-rec="card"' in js and 'data-rec="dismiss"' in js, "the view offers Follow, Make a card and Dismiss")
     head = js[js.index("function brFollows("):js.index("function brFollowsDraw(")]
     check("SOCIAL[s.kind]" in head and "MORE" not in head and "MORE" not in js[js.index("function previewDraw("):js.index("function recAct(")], "further accounts are offered in Merge sources alone, not above the gallery or in Recommended")
@@ -4609,6 +4610,7 @@ def site_icon_checks():
     <link rel="icon"> alone was tried. A forum in a folder (example.com/forum/) keeps its icon links on its own front page, where the root is another site or a bot check; and a page
     that names an SVG first, or several sizes, gave none. Now: each place a source sits at, its favicon.ico, then every icon its front page names, best first; the root last."""
     import threading
+    from sourcerer import recommend
     out = io.BytesIO()
     Image.new("RGBA", (32, 32), (200, 30, 30, 255)).save(out, "PNG")
     png = out.getvalue()
@@ -4680,6 +4682,11 @@ def site_icon_checks():
         asked.clear()
         check(client.get("/api/site-icon/social.example").status_code == 404 and not asked, "... and not asked again for an hour")
         check(client.get("/api/site-icon/nobody.example").status_code == 404 and not asked, "a host no source has is never fetched")
+        recommend._keep("Offered", ["https://offered.example/@name"], 960)
+        files["https://offered.example/favicon.ico"] = png
+        check(client.get("/api/site-icon/offered.example").status_code == 200, "a site an account was offered on shows its icon at once, before a card has it")
+        recommend._artists.pop("https://offered.example/@name")
+        files.clear()
 
         server._icons.clear()
         server._icon_failed.clear()
