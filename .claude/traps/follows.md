@@ -176,7 +176,7 @@ Read before working on `follows.py`: listed cards, one card per artist across si
   (setting `rec_apart`, apart from Recommended's dismissals; *Offer them again* below clears it) and *Follow & add to card*, which does both (the user, 2027-01-02: as "Follow on ..." the row
   vanished and nobody knew why) -- or, where Sourcerer cannot follow or was refused, *Follow on ...*, which only opens the page.
   **Each account shows its own profile picture** (2027-01-02, the user: "so I can better judge if they are identical"; the site's logo stands behind the name, as on the cards): `recommend.face`, asked for a
-  row in sight (`moreNear`), one at a time per site, kept 30 days in the table `offered`. From the suggestion that named it, else the site's `profile()`; **X as a guest** (`x.profile(guest=True)`: a list of hundreds
+  row in sight (`moreNear`), one at a time per site, kept 30 days in the table `offered` -- and for a suggestion in Recommended whose list named no picture (`recFace`). From the suggestion that named it, else the site's `profile()`; **X as a guest** (`x.profile(guest=True)`: a list of hundreds
   must not use up the login's `UserByScreenName` window). A 404 is kept as `gone`: no such account, offered no more -- that also weeds out sites whose `/@name` only looks like Mastodon's (skeb.jp and postype.com
   were offered as Mastodon accounts; known ones go into `mastodon._NOT_FEDIVERSE`). Both parts fold (`brGroupHead`, kept in `S.brFolded`); the dot counts both.
   **An orange dot in the corner of the *Merge sources* box says the dialog has something** (v0.77, `#br-combine-dot`, `refreshTwinDot`): it runs `findTwins()` itself, so the dot and the dialog never

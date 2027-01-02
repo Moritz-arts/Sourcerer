@@ -840,7 +840,7 @@ def _icon_places():
     places = {}
     with db.connect() as con:
         urls = [r[0] for r in con.execute("SELECT url FROM sources")]
-    for url in urls:
+    for url in urls + recommend.addresses():
         host = sources._host(url)
         base = sources.xenforo._base(url) if sources.xenforo.match(url) else "https://" + host
         if base not in places.setdefault(host, []):
@@ -850,14 +850,14 @@ def _icon_places():
 
 @app.get("/api/site-icon/<host>")
 def site_icon(host):
-    """The icon of a site that has a source (a Mastodon server, a forum, a booru), for the lists and chips that name it. Only
-    hosts of existing sources: a page cannot make Sourcerer fetch anywhere else. Memory only; the page falls back to the
+    """The icon of a site that has a source or was offered as one (a Mastodon server, a forum, a booru, a site the page has no mark of), for the
+    lists and chips that name it. Only those hosts: a page cannot make Sourcerer fetch anywhere else. Memory only; the page falls back to the
     software's own mark (siteLogo)."""
     host = host.lower()
     if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", host):
         abort(404)
     now = time.monotonic()
-    if now - _icon_hosts[0] > 60:
+    if now - _icon_hosts[0] > 60 or host not in _icon_hosts[1]:        # (a card or an offer of this minute: the page would show no icon for ten)
         _icon_hosts[1] = _icon_places()
         _icon_hosts[0] = now
     if host not in _icon_hosts[1]:

@@ -1675,7 +1675,7 @@ function proxyOf(it, size) {
   return "/api/gallery/" + G.id + "/" + it.id + "/" + size;
 }
 
-// A site's mark instead of its name; "" for a site without one (the caller writes the name then).
+// A site's mark instead of its name; the site's own icon where the sprite has none, "" when that did not load either (the caller writes the name then).
 var SITE_LOGOS = { Bluesky: "bluesky", Mastodon: "mastodon", Misskey: "misskey", Pixiv: "pixiv", Patreon: "patreon", X: "x", pixivFanbox: "pixivfanbox", Fantia: "fantia", PoiPiku: "poipiku", Instagram: "instagram", DeviantArt: "deviantart", ArtStation: "artstation", Tumblr: "tumblr",
   Newgrounds: "newgrounds", FurAffinity: "furaffinity", XenForo: "xenforo", Booru: "booru" };
 var MARKS = { bluesky: 1, mastodon: 1, misskey: 1, pixiv: 1, patreon: 1, x: 1, pixivfanbox: 1, fantia: 1, poipiku: 1, instagram: 1, deviantart: 1, artstation: 1, tumblr: 1, newgrounds: 1, furaffinity: 1, xenforo: 1, booru: 1 };
@@ -1686,7 +1686,7 @@ var ICON_RETRY = 10 * 60 * 1000;                                          // a f
 function siteLogo(label, kind, host) {
   var mark = SITE_LOGOS[label] || (MARKS[kind] ? kind : "");
   var svg = mark ? '<svg class="ic logo" role="img" aria-label="' + esc(label) + '"><use href="#l-' + mark + '"/></svg>' : "";
-  if (!MANY_KINDS[kind] || !host || (ICON_FAILED[host] && Date.now() - ICON_FAILED[host] < ICON_RETRY)) return svg;
+  if ((mark && !MANY_KINDS[kind]) || !host || (ICON_FAILED[host] && Date.now() - ICON_FAILED[host] < ICON_RETRY)) return svg;
   return '<img class="ic logo fav" referrerpolicy="no-referrer" alt="' + esc(label) + '" data-host="' + esc(host) + '" data-mark="' + mark +
     '" src="/api/site-icon/' + encodeURIComponent(host) + '">';
 }
@@ -2748,7 +2748,7 @@ $("form-find").addEventListener("submit", function (e) {
     $("find-list").innerHTML = (d.note ? '<p class="hint">' + esc(d.note) + " Save it under Manage Accounts first.</p>" : "") + (FIND.length ? FIND.map(function (f, n) {
       var have = known[f.url.toLowerCase()];
       return '<div class="find-item">' + (f.avatar ? '<img src="' + esc(f.avatar) + '" alt="" referrerpolicy="no-referrer">' : avatarHtml({ name: f.name })) +
-        '<span class="who"><b>' + esc(f.name) + "</b><small>" + esc(on ? [f.kind, plural(f.count, "post"), f.handle, site].filter(Boolean).join(" · ") : f.handle + " · " + f.site) + "</small></span>" +
+        '<span class="who"><b>' + esc(f.name) + (on ? "" : " " + siteLogo(f.site)) + "</b><small>" + esc(on ? [f.kind, plural(f.count, "post"), f.handle, site].filter(Boolean).join(" · ") : f.handle + " · " + f.site) + "</small></span>" +
         (on ? "" : '<button type="button" data-find-follow="' + n + '"' + findFollow(f) + "</button>") +
         (have ? '<button type="button" data-find-open="' + have.id + '">Open card</button>'
               : '<button type="button" class="primary" data-find-add="' + n + '">' + icon("plus") + " Add card</button>") + "</div>";
@@ -4248,7 +4248,7 @@ function recPump() {
     REC.queue.splice(REC.queue.indexOf(card), 1);
     api("GET", "/api/recommended/works?u=" + encodeURIComponent(url)).then(function (items) { REC.works[url] = items; REC.failed[url] = "No pictures in the newest posts"; })
       .catch(function (e) { REC.works[url] = []; REC.failed[url] = "Could not be read: " + e.message; })
-      .then(function () { recFill(url); delete REC.flight[lane]; recPump(); });
+      .then(function () { recFill(url); return recFace(url); }).then(function () { delete REC.flight[lane]; recPump(); });
   });
 }
 function recFill(url) {
@@ -4268,8 +4268,18 @@ function renderRecommended(fresh) {
   }
   drawRecommended();
 }
+// A suggestion whose list named no profile picture: its site is asked for it once its row was looked at.
+function recFace(url) {
+  var it = REC.data.items.filter(function (x) { return x.url === url; })[0];
+  if (!it || it.picture != null || MORE.faces[url]) return;
+  return api("GET", "/api/recommended/face?" + (it.card ? "card=" + it.card + "&" : "") + "u=" + encodeURIComponent(url)).catch(function (e) { return { why: e.message }; }).then(function (d) {
+    MORE.faces[url] = d;
+    $$("#rec-list .rec-row").forEach(function (row) { if (row.dataset.url === url) row.querySelector(".avatar").outerHTML = recAvatar(it); });
+  });
+}
 function recAvatar(it) {
-  return it.picture == null ? initialsHtml(it.name, "avatar") :
+  var own = (MORE.faces[it.url] || {}).picture;
+  return it.picture == null ? (own ? '<img class="avatar" alt="" src="' + own + '">' : initialsHtml(it.name, "avatar")) :
     '<img class="avatar" alt="" loading="lazy" decoding="async" data-name="' + esc(it.name) + '" onerror="avatarFail(this)" src="/api/recommended/picture/' + REC.data.generation + "/" + it.picture + '">';
 }
 // Why Follow opens the artist's page instead: the site just refused, has no login, or Sourcerer cannot follow there at all.
