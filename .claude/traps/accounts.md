@@ -32,7 +32,8 @@ Read before working on `accounts.py`, Manage Accounts, the five ways to log in, 
   `S.logins` (the ones that ran out) as a red count.
 - **The card dialog lists a site only when a login of it is saved**
   (`fields[].logged_in` in `/api/state`, an expired one counts) -- plus
-  every link already on the card. Hiding a row must never drop a saved
+  every link already on the card, and **always one empty *Link* row** (`spare` in `renderSources`): most sites need no login, and until v1.137
+  somebody without any login had no field to paste a link into. Hiding a row must never drop a saved
   source: `renderSources` keeps a row with a link, `filledRows` still saves it.
 - **`net.LOGIN` is only a message; code matches `net.LOGIN_PREFIX`.** Errors
   stored by older versions end differently, and the dot must still read them.

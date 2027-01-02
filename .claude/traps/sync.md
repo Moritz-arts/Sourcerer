@@ -59,8 +59,8 @@ Read before working on `sync.py`: refresh vs download, sweeps, the queue, stream
   Browse reads them. They are **pickled `Media`** (pixiv's
   `fetch` is a `functools.partial`; a closure or lambda would not pickle -- the
   snapshot is then simply not kept), read back through an unpickler that builds
-  only what `snapshots.ALLOWED` names (`Media`, pixiv's two fetch functions,
-  `functools.partial`) -- **a new site whose `Media` carries a `fetch` must add it there**; any
+  only what `snapshots.ALLOWED` names (`Media`, the fetch functions of pixiv, ArtStation and Tumblr,
+  `functools.partial`) -- **a new site whose `Media` carries a `fetch` must add it there** (`checks.py`, `snapshot_fetch_checks`; ArtStation's and Tumblr's were forgotten until v1.137: snapshots refused, nothing of them in Browse or the overview until the site had answered); any
   other callable of Sourcerer's own (`_gdl._start` is a bare `Popen`) would run a command out
   of a Userdata that somebody else made. Dropped when `Media`'s fields changed (`SHAPE`).
   `save` merges so that the newest page leads, older posts beyond its reach follow (while
