@@ -885,7 +885,7 @@ function moreRow(s) {
     '<button type="button" class="keep" data-more="add" title="Put this account on the card, without following it">Add to the card</button>' +
     '<button type="button" class="keep no" data-more="no" title="Do not offer this account again">Not the same</button>' +
     '<button type="button" class="keep primary" data-more="' + (can ? "follow" : "page") + '" title="' + (can ? "Follow on " + name + " as your login, and put the account on the card" : esc(followElse(s))) + '">' +
-    "Follow on " + name + (can ? "" : " " + icon("external")) + "</button></span></div>";
+    (can ? "Follow &amp; add to card" : "Follow on " + name + " " + icon("external")) + "</button></span></div>";
 }
 // One button, one account, like every button of this dialog.
 function moreAct(act, url, card) {
